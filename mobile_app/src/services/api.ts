@@ -214,7 +214,7 @@ export async function logout(): Promise<void> {
 }
 
 // Hàm đọc JSON an toàn tránh lỗi crash khi Backend trả về text thuần
-async function safeParseJson(response: Response): Promise<any> {
+export async function safeParseJson(response: Response): Promise<any> {
   const rawText = await response.text();
   try {
     return rawText ? JSON.parse(rawText) : {};
@@ -228,7 +228,7 @@ async function safeParseJson(response: Response): Promise<any> {
 }
 
 // Hàm dùng chung để xử lý response từ backend
-async function handleResponse(response: Response): Promise<any> {
+export async function handleResponse(response: Response): Promise<any> {
   const data: any = await safeParseJson(response);
 
   if (!response.ok) {
@@ -1158,6 +1158,15 @@ export async function fetchCheckupHistoryFromDB(
 
   const json = await handleResponse(res);
   return Array.isArray(json?.data) ? json.data : [];
+}
+
+export async function requireActivePregnancyProfileId(): Promise<string> {
+  const profile = await fetchPregnancyProfileFromDB(undefined, { throwOnError: true });
+  const profileId = profile?.id || profile?.profile_id || profile?.pregnancy_profile_id;
+  if (!profileId || !isUuid(String(profileId))) {
+    throw new Error('Hãy hoàn tất hồ sơ thai kỳ trước khi gửi kết quả.');
+  }
+  return String(profileId);
 }
 
 // Đảm bảo luôn lấy hoặc khởi tạo UUID thật trong bảng public.pregnancy_profiles trước khi Upload/Lưu DB
