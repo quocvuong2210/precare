@@ -1,4 +1,18 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
+import {
+  AlertCircle,
+  AlertTriangle,
+  ChevronDown,
+  ChevronUp,
+  Table2,
+  TrendingDown,
+  TrendingUp,
+} from 'lucide-react';
+import {
+  TrajectoryDeltaTable,
+  getClassificationLabel,
+  resolvePointSeverity,
+} from './TrajectoryDeltaTable';
 import {
   Area,
   CartesianGrid,
@@ -10,7 +24,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { AlertTriangle, TrendingDown, TrendingUp } from 'lucide-react';
+
 import {
   BiometricMetric,
   TrajectoryPoint,
@@ -115,7 +129,32 @@ const TrajectoryTooltip: React.FC<CustomTooltipProps> = ({ active, payload, unit
       </div>
 
       {pt ? (
-        <div className="space-y-1">
+        <div className="space-y-1.5">
+          {(() => {
+            const severity = resolvePointSeverity(pt);
+            return (
+              <div className="flex items-center justify-between gap-2">
+                <span
+                  className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                    severity === 'red'
+                      ? 'bg-rose-100 text-rose-800 border border-rose-200'
+                      : severity === 'yellow'
+                      ? 'bg-amber-100 text-amber-800 border border-amber-200'
+                      : 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                  }`}
+                >
+                  {severity === 'red'
+                    ? 'Red Flag (B?t th??ng)'
+                    : severity === 'yellow'
+                    ? 'Yellow Flag (Theo d?i)'
+                    : 'B?nh th??ng'}
+                </span>
+                <span className="text-[10px] font-medium text-slate-500">
+                  {getClassificationLabel(pt.classification)}
+                </span>
+              </div>
+            );
+          })()}
           <div className="flex items-center justify-between">
             <span className="text-slate-600">Giá trị đo:</span>
             <span className="font-black text-[#275248]">
@@ -194,23 +233,47 @@ const PatientMeasurementDot: React.FC<PatientDotProps> = ({ cx, cy, payload }) =
   if (typeof cx !== 'number' || typeof cy !== 'number' || !payload || payload.patient_val === null) {
     return null;
   }
-  const pt = payload.point;
-  let fill = '#0F766E';
-  if (pt?.is_trajectory_drop_alert || pt?.warning_level === 'red') {
-    fill = '#DC2626';
-  } else if (pt?.warning_level === 'yellow') {
-    fill = '#D97706';
-  }
+  const severity = resolvePointSeverity(payload.point);
+  const fill =
+    severity === 'red' ? '#DC2626' : severity === 'yellow' ? '#D97706' : '#0F766E';
+  const radius = severity === 'red' ? 6 : severity === 'yellow' ? 5.5 : 5;
 
   return (
-    <circle
-      cx={cx}
-      cy={cy}
-      r={pt?.is_trajectory_drop_alert ? 6.5 : 5}
-      fill={fill}
-      stroke="#FFFFFF"
-      strokeWidth={2}
-    />
+    <g>
+      {severity !== 'green' && (
+        <circle
+          cx={cx}
+          cy={cy}
+          r={severity === 'red' ? 10 : 9}
+          fill={fill}
+          fillOpacity={0.22}
+        />
+      )}
+      <circle
+        cx={cx}
+        cy={cy}
+        r={radius}
+        fill={fill}
+        stroke="#FFFFFF"
+        strokeWidth={2}
+      />
+    </g>
+  );
+};
+
+const PatientActiveDot: React.FC<PatientDotProps> = ({ cx, cy, payload }) => {
+  if (typeof cx !== 'number' || typeof cy !== 'number' || !payload || payload.patient_val === null) {
+    return null;
+  }
+  const severity = resolvePointSeverity(payload.point);
+  const fill =
+    severity === 'red' ? '#DC2626' : severity === 'yellow' ? '#D97706' : '#0F766E';
+
+  return (
+    <g>
+      <circle cx={cx} cy={cy} r={11} fill={fill} fillOpacity={0.25} />
+      <circle cx={cx} cy={cy} r={7} fill={fill} stroke="#FFFFFF" strokeWidth={2.5} />
+    </g>
   );
 };
 
@@ -305,6 +368,16 @@ export const TrajectoryChart: React.FC<TrajectoryChartProps> = ({
   }, [trajectory, biometricType, patientData]);
 
   const summary = trajectory?.summary;
+  const measurements = trajectory?.measurements ?? [];
+  const [showDeltaTable, setShowDeltaTable] = useState<boolean>(measurements.length > 0);
+  const redFlagCount = useMemo(
+    () => measurements.filter((m) => resolvePointSeverity(m) === 'red').length,
+    [measurements]
+  );
+  const yellowFlagCount = useMemo(
+    () => measurements.filter((m) => resolvePointSeverity(m) === 'yellow').length,
+    [measurements]
+  );
 
   return (
     <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
@@ -318,6 +391,18 @@ export const TrajectoryChart: React.FC<TrajectoryChartProps> = ({
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {redFlagCount > 0 && (
+            <span className="inline-flex items-center gap-1 rounded-full border border-rose-200 bg-rose-50 px-2.5 py-1 text-[11px] font-bold text-rose-700">
+              <AlertTriangle className="h-3.5 w-3.5" />
+              {redFlagCount} Red Flag
+            </span>
+          )}
+          {yellowFlagCount > 0 && (
+            <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] font-bold text-amber-800">
+              <AlertCircle className="h-3.5 w-3.5" />
+              {yellowFlagCount} Yellow Flag
+            </span>
+          )}
           {summary?.has_trajectory_drop_alert && (
             <span className="inline-flex items-center gap-1 rounded-full border border-rose-200 bg-rose-50 px-2.5 py-1 text-[11px] font-bold text-rose-700">
               <AlertTriangle className="h-3.5 w-3.5" />
@@ -446,12 +531,52 @@ export const TrajectoryChart: React.FC<TrajectoryChartProps> = ({
               stroke="#0F766E"
               strokeWidth={2.75}
               dot={<PatientMeasurementDot />}
-              activeDot={{ r: 7, fill: '#0F766E', stroke: '#FFFFFF', strokeWidth: 2 }}
+              activeDot={<PatientActiveDot />}
               connectNulls
             />
           </ComposedChart>
         </ResponsiveContainer>
       </div>
+
+      {/* Flag Legend & Delta Comparison Table Toggle */}
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
+        <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-600">
+          <span className="inline-flex items-center gap-1.5">
+            <span className="h-2.5 w-2.5 rounded-full bg-[#0F766E]" />
+            B?nh th??ng
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="h-2.5 w-2.5 rounded-full bg-[#D97706] ring-2 ring-amber-200" />
+            Yellow Flag (Theo d?i)
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="h-2.5 w-2.5 rounded-full bg-[#DC2626] ring-2 ring-rose-200" />
+            Red Flag (B?t th??ng / T?t &gt;20%ile)
+          </span>
+        </div>
+
+        {measurements.length > 0 && (
+          <button
+            type="button"
+            onClick={() => setShowDeltaTable((prev) => !prev)}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
+          >
+            <Table2 className="h-3.5 w-3.5 text-[#275248]" />
+            B?ng so s?nh Delta ({measurements.length} l?n)
+            {showDeltaTable ? (
+              <ChevronUp className="h-3.5 w-3.5" />
+            ) : (
+              <ChevronDown className="h-3.5 w-3.5" />
+            )}
+          </button>
+        )}
+      </div>
+
+      {showDeltaTable && measurements.length > 0 && (
+        <div className="mt-3">
+          <TrajectoryDeltaTable measurements={measurements} unit={unit} />
+        </div>
+      )}
     </div>
   );
 };
