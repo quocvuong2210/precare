@@ -1923,49 +1923,69 @@ async function getDoctorAuthToken(): Promise<string | null> {
         // Thử tài khoản tiếp theo
       }
     }
-      const putRes = await fetch(`${API_BASE_URL}/pregnancy-profiles/${validProfileId}`, {
-        method: 'PUT',
-        headers: userHeaders,
-        body: JSON.stringify(profileUpdateBody),
-      });
-      if (putRes.ok) {
-        savedEndpoints.push(`PUT /api/v1/pregnancy-profiles/${validProfileId} (CRL: ${crl}mm)`);
-      }
-    } catch (e) {
-      console.log('Lỗi cập nhật pregnancy_profiles:', e);
-    }
+  } catch (e) {
+    console.log('Lấy doctor token thất bại:', e);
   }
+  return null;
+}
 
-  // 4. Gọi Service Phân tích Hadlock + Safety Fusion (analysis_service trên cổng 8001)
-  const rootUrl = API_BASE_URL.replace(/\/api\/v1\/?$/, '');
-  const analysisServiceUrl = rootUrl.replace(':8000', ':8001');
-  try {
-    const analysisReqBody: Record<string, any> = {
-      gestational_age_days: totalGestationalDays,
-      ...(bpd !== null ? { bpd } : {}),
-      ...(hc !== null ? { hc } : {}),
-      ...(ac !== null ? { ac } : {}),
-      ...(fl !== null ? { fl } : {}),
-      ...(efw !== null ? { efw } : {}),
-    };
+// Lưu kết quả đối chiếu từ UploadScreen & ManualResultEntryScreen xuống PostgreSQL
+export async function saveVerifiedRecordToDatabase(
+  payload: SaveVerifiedAnalysisPayload
+): Promise<{
+  savedEndpoints: string[];
+  profileId: string;
+  checkupId: string | null;
+  biometricId: string | null;
+}> {
+  const userHeaders = await getIngestAuthHeaders(true);
+  const userToken =
+    currentAccessToken || (await getStoredAccessToken()) || '';
 
-    const predRes = await fetch(`${analysisServiceUrl}/api/v1/predict`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify(analysisReqBody),
-    });
+  const validProfileId =
+    payload.profileId && isUuid(payload.profileId)
+      ? payload.profileId
+      : await ensureActivePregnancyProfileId(payload.gestationalWeek);
 
-    if (predRes.ok) {
-      savedEndpoints.push(`POST ${analysisServiceUrl}/api/v1/predict (Hadlock & RACA-Net Fusion)`);
-    }
-  } catch {
-    // analysis_service tuỳ chọn
-  }
-
-  return {
-    savedEndpoints,
-    profileId: validProfileId,
-    checkupId: lastCreatedCheckupId,
-    biometricId: lastCreatedBiometricId,
+  const getNum = (k: string): number | null => {
+    const found = payload.metrics.find((m) => m.key.toLowerCase() === k);
+    if (!found) return null;
+    const match = String(found.value).replace(',', '.').match(/\d+(\.\d+)?/);
+    return match ? parseFloat(match[0]) : null;
   };
+
+  const bpd = getNum('bpd');
+  const hc = getNum('hc');
+  const ac = getNum('ac');
+  const fl = getNum('fl');
+  const efw = getNum('efw');
+  const fhr = getNum('fhr');
+  const afi = getNum('afi');
+  const hgb = getNum('hgb');
+  const glu = getNum('glu');
+  const pro = getNum('pro');
+  const weight = getNum('weight');
+  const crl = getNum('crl');
+
+  // Bóc tách huyết áp (VD: '118/76')
+  let bpSys: number | null = null;
+  let bpDia: number | null = null;
+  const bpFound = payload.metrics.find((m) => /^(bp|blood_pressure|huyet_ap)$/i.test(m.key));
+  if (bpFound) {
+    const parts = bpFound.value.split('/');
+    if (parts.length >= 2) {
+      const s = parseInt(parts[0].replace(/\D/g, ''), 10);
+      const d = parseInt(parts[1].replace(/\D/g, ''), 10);
+      if (!isNaN(s) && !isNaN(d) && s > d) {
+        bpSys = s;
+        bpDia = d;
+      }
+    }
+  }
+
+  const totalGestationalDays =
+    Math.max(12, payload.gestationalWeek || 24) * 7 + (payload.gestationalDays ?? 0);
+
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const checkupDateIso = payload.checkupDate || todayIso;
 }
