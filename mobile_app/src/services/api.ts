@@ -1813,61 +1813,61 @@ export async function retryIngestFile(
 ): Promise<{ success: boolean; message: string; data: string }> {
   console.log(
     `[API 8/8] Đang gửi yêu cầu thử lại trích xuất: ${fileId} (POST /api/v1/ingest/files/${fileId}/retry)...`
-
-  // Bóc tách huyết áp (VD: '118/76')
-  let bpSys: number | null = null;
-  let bpDia: number | null = null;
-  const bpFound = payload.metrics.find((m) => /^(bp|blood_pressure|huyet_ap)$/i.test(m.key));
-  if (bpFound) {
-    const parts = bpFound.value.split('/');
-    if (parts.length >= 2) {
-      const s = parseInt(parts[0].replace(/\D/g, ''), 10);
-      const d = parseInt(parts[1].replace(/\D/g, ''), 10);
-      if (!isNaN(s) && !isNaN(d) && s > d) {
-        bpSys = s;
-        bpDia = d;
-      }
+  );
+  const headers = await getIngestAuthHeaders(true);
+  const response = await fetch(
+    `${API_BASE_URL}/ingest/files/${encodeURIComponent(fileId)}/retry`,
+    {
+      method: 'POST',
+      headers,
     }
-  }
+  );
 
-  const totalGestationalDays =
-    Math.max(12, payload.gestationalWeek || 24) * 7 + (payload.gestationalDays ?? 0);
+  const data: any = await handleResponse(response);
+  console.log(`Thử lại trích xuất tài liệu (${fileId}) thành công!`);
+  return data;
+}
 
-  const todayIso = new Date().toISOString().slice(0, 10);
-  const checkupDateIso = payload.checkupDate || todayIso;
-  const savedEndpoints: string[] = [];
-  let lastCreatedCheckupId: string | null = isUuid(payload.checkupId)
-    ? payload.checkupId!
-    : null;
-  let lastCreatedBiometricId: string | null = null;
+// =========================================================================
+// --- ĐỒNG BỘ CHỈ SỐ SIÊU ÂM & KẾT QUẢ PHÂN TÍCH XUỐNG DATABASE POSTGRESQL ---
+// =========================================================================
 
-  // 1. Chuẩn bị payload chuẩn theo schema CreateCheckupRequest của Backend
-  const biometricsPayload: Record<string, number> = {};
-  if (bpd !== null && bpd >= 10.0 && bpd <= 120.0) biometricsPayload.bpd = bpd;
-  if (hc !== null && hc >= 50.0 && hc <= 400.0) biometricsPayload.hc = hc;
-  if (ac !== null && ac >= 50.0 && ac <= 450.0) biometricsPayload.ac = ac;
-  if (fl !== null && fl >= 5.0 && fl <= 95.0) biometricsPayload.fl = fl;
-  if (efw !== null && efw >= 50.0 && efw <= 6000.0) biometricsPayload.efw = efw;
+export interface SaveVerifiedAnalysisPayload {
+  fileId?: string;
+  profileId?: string;
+  checkupId?: string | null;
+  verificationUrl?: string;
+  checkupDate?: string;
+  gestationalWeek: number;
+  gestationalDays?: number;
+  overallSeverity: 'normal' | 'warning' | 'danger';
+  percentile?: number;
+  explanationDoctor: string;
+  explanationPatient: string;
+  disclaimerText: string;
+  ruleVersion: string;
+  modelVersion: string;
+  metrics: {
+    key: string;
+    label: string;
+    value: string;
+    originalValue?: string;
+    unit: string;
+    percentile?: number;
+    severity: 'normal' | 'warning' | 'danger';
+  }[];
+}
 
-  const checkupBody: Record<string, any> = {
-    pregnancy_profile_id: validProfileId,
-    checkup_date: checkupDateIso,
-    notes: payload.explanationPatient || 'Kết quả bóc tách đối chiếu từ phiếu khám cận lâm sàng',
-  };
+// Lấy dữ liệu bóc tách OCR từ verification_url sau khi Celery hoàn tất
+export async function fetchVerificationDataFromUrl(
+  verificationUrl?: string,
+  fileId?: string
+): Promise<any> {
+  const headers = await getIngestAuthHeaders(false);
+  const rootUrl = API_BASE_URL.replace(/\/api\/v1\/?$/, '');
+  const urlsToTry: string[] = [];
 
-  if (weight !== null && weight >= 30.0 && weight <= 200.0) {
-    checkupBody.weight_kg = weight;
-  }
-  if (bpSys !== null && bpDia !== null && bpSys >= 60 && bpSys <= 250 && bpDia >= 40 && bpDia <= 150 && bpSys > bpDia) {
-    checkupBody.blood_pressure_systolic = bpSys;
-    checkupBody.blood_pressure_diastolic = bpDia;
-  }
-  if (Object.keys(biometricsPayload).length > 0) {
-    checkupBody.biometrics = biometricsPayload;
-  }
-
-  // 2. Gửi request POST /api/v1/checkups ghi nhận lượt khám & bảng biometric_data vào Database
-  try {
+  if (verificationUrl) {
     let checkupRes = await fetch(`${API_BASE_URL}/checkups`, {
       method: 'POST',
       headers: {
