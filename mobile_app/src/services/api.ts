@@ -1648,61 +1648,61 @@ export async function ingestUploadBatch(
 ): Promise<{ success: boolean; data: IngestBatchResponseData; message: string }> {
   const validProfileId =
     profileId && profileId !== 'profile_demo_01'
+      ? profileId
+      : await ensureActivePregnancyProfileId();
 
-  const data: any = await handleResponse(response);
-  console.log(`Lấy danh sách tài liệu hồ sơ (${validProfileId}) thành công!`);
+  console.log(
+    `[API 2/8] Đang tải lên hàng loạt ${files.length} file (pregnancy_profile_id=${validProfileId})...`
+  );
+
+  const formData = new FormData();
+  files.forEach((f) => {
+    formData.append('files', {
+      uri: f.uri,
+      name: f.name,
+      type: f.type || 'application/pdf',
+    } as any);
+  });
+  formData.append('pregnancy_profile_id', validProfileId);
+
+  if (options?.checkupId) {
+    formData.append('checkup_id', options.checkupId);
+  }
+  if (options?.documentType) {
+    formData.append('document_type', options.documentType);
+  }
+
+  const data: any = await uploadParaclinicalFile(
+    `${API_BASE_URL}/ingest/upload-batch`,
+    formData
+  );
+
+  console.log(`Tải lên hàng loạt (${files.length} file) thành công!`);
   return data;
 }
 
-// 8. POST /api/v1/ingest/files/{file_id}/retry — Thử lại quá trình trích xuất nếu task Celery bị failed
-export async function retryIngestFile(
-  fileId: string
-): Promise<{ success: boolean; message: string; data: string }> {
+// 3. GET /api/v1/ingest/tasks/{task_id}/status — Polling tiến trình tác vụ Celery đơn lẻ
+export async function getIngestTaskStatus(
+  taskId: string
+): Promise<{ success: boolean; data: IngestTaskStatusData }> {
   console.log(
-    `[API 8/8] Đang gửi yêu cầu thử lại trích xuất: ${fileId} (POST /api/v1/ingest/files/${fileId}/retry)...`
+    `[API 3/8] Đang kiểm tra trạng thái Task Celery: ${taskId} (GET /api/v1/ingest/tasks/${taskId}/status)...`
   );
-  const headers = await getIngestAuthHeaders(true);
+  const headers = await getIngestAuthHeaders(false);
   const response = await fetch(
-    `${API_BASE_URL}/ingest/files/${encodeURIComponent(fileId)}/retry`,
+    `${API_BASE_URL}/ingest/tasks/${encodeURIComponent(taskId)}/status`,
     {
-      method: 'POST',
+      method: 'GET',
       headers,
     }
   );
 
   const data: any = await handleResponse(response);
-  console.log(`Thử lại trích xuất tài liệu (${fileId}) thành công!`);
+  console.log(`Kiểm tra trạng thái Task Celery (${taskId}) thành công!`);
   return data;
 }
 
-// =========================================================================
-// --- ĐỒNG BỘ CHỈ SỐ SIÊU ÂM & KẾT QUẢ PHÂN TÍCH XUỐNG DATABASE POSTGRESQL ---
-// =========================================================================
-
-export interface SaveVerifiedAnalysisPayload {
-  fileId?: string;
-  profileId?: string;
-  checkupId?: string | null;
-  verificationUrl?: string;
-  checkupDate?: string;
-  gestationalWeek: number;
-  gestationalDays?: number;
-  overallSeverity: 'normal' | 'warning' | 'danger';
-  percentile?: number;
-  explanationDoctor: string;
-  explanationPatient: string;
-  disclaimerText: string;
-  ruleVersion: string;
-  modelVersion: string;
-  metrics: {
-    key: string;
-    label: string;
-    value: string;
-    originalValue?: string;
-    unit: string;
-    percentile?: number;
-    severity: 'normal' | 'warning' | 'danger';
-  }[];
+// 4. GET /api/v1/ingest/batches/{batch_id}/status — Polling tiến trình tổng hợp của đợt tải hàng loạt
 }
 
 // Lấy dữ liệu bóc tách OCR từ verification_url sau khi Celery hoàn tất
