@@ -1208,61 +1208,61 @@ export interface ClinicalRuleResult {
   efw_percentile: number | null;
   anomaly_probability: number;
   warning_level: ClinicalWarningLevel;
-  name: string;
-  type: string;
+  explanation_doctor: string;
+  explanation_patient: string;
+  disclaimer_text: string;
+  analyzed_at: string;
+  flags: string[];
 }
 
-export interface IngestUploadResponseData {
-  file_id: string;
-  task_id: string;
+async function fetchGrowthData(path: string): Promise<Response> {
+  const token = currentAccessToken || (await getStoredAccessToken());
+  if (!token) {
+    throw new Error('Phiên đăng nhập đã hết. Vui lòng đăng nhập lại.');
+  }
+  return fetchWithTimeout(`${API_BASE_URL}${path}`, {
+    headers: { Accept: 'application/json', Authorization: `Bearer ${token}` },
+  });
+}
+
+export async function fetchGrowthReferenceCurve(
+  standard: GrowthStandard,
+  metric: GrowthMetric,
+  version?: string,
+): Promise<GrowthReferenceCurve | null> {
+  const versionQuery = version ? `&version=${encodeURIComponent(version)}` : '';
+  const response = await fetchGrowthData(`/growth-references/curves?standard=${standard}&metric=${metric}${versionQuery}`);
+  if (response.status === 404) return null;
+  const curve: GrowthReferenceCurve = await handleResponse(response);
+  if (curve?.standard !== standard || curve.metric !== metric || (version && curve.version !== version) || !Array.isArray(curve.points)) {
+    throw new Error('Dữ liệu đường tham chiếu không hợp lệ.');
+  }
+  return curve;
+}
+
+export interface TrajectoryPoint {
+  biometric_data_id: string;
+  checkup_id: string;
+  checkup_date: string | null;
+  ga_days: number;
+  ga_formatted: string;
+  value: number;
+  z_score: number | null;
+  percentile: number | null;
+  classification: string | null;
+  warning_level: string | null;
+  delta_from_median: number | null;
+  delta_from_median_pct: number | null;
+  delta_value_from_prev: number | null;
+  delta_ga_days_from_prev: number | null;
+  growth_velocity_per_week: number | null;
+  delta_percentile_from_prev: number | null;
+  is_trajectory_drop_alert: boolean;
+}
+
+export interface PregnancyTrajectory {
   pregnancy_profile_id: string;
-  checkup_id?: string | null;
-  file_name: string;
-  file_type: string;
-  file_size_bytes: number;
-  document_type: string;
-  status: string;
-  tracking_url: string;
-  created_at: string;
-  [key: string]: any;
-}
-
-export interface IngestBatchItem {
-  file_id: string;
-  task_id: string;
-  file_name: string;
-  file_size_bytes: number;
-  status: string;
-  [key: string]: any;
-}
-
-export interface IngestBatchResponseData {
-  batch_id: string;
-  total_files: number;
-  successful_enqueued: number;
-  failed_enqueued: number;
-  tracking_url: string;
-  items: IngestBatchItem[];
-  [key: string]: any;
-}
-
-export interface IngestTaskStatusData {
-  task_id: string;
-  file_id: string;
-  state: string;
-  status?: string;
-  progress_percentage: number;
-  current_stage: string;
-  stage_message: string;
-  estimated_seconds_remaining: number;
-  verification_url?: string;
-  error_code?: string;
-  can_retry: boolean;
-  [key: string]: any;
-}
-
-export interface IngestBatchStatusData {
-  batch_id: string;
+  patient_id: string;
   total_files: number;
   completed_files: number;
   failed_files: number;
