@@ -108,3 +108,113 @@ export function splitGrowthReferences(
     segments[segments.length - 1].push(point);
     previous = point;
   }
+  return segments;
+}
+
+export function getGrowthPosition(value: number, band: GrowthReferencePoint) {
+  if (value < band.p10) return 'below';
+  if (value > band.p90) return 'above';
+  return 'within';
+}
+
+const P95_Z = 1.6448536269514722;
+export const GROWTH_PERCENTILE_KEYS = ['p5', 'p50', 'p95'] as const;
+export type GrowthPercentileKey = (typeof GROWTH_PERCENTILE_KEYS)[number];
+export const GROWTH_PERCENTILE_LABELS = {
+  p5: { vi: 'Mốc thấp (P5)', en: 'Lower (P5)' },
+  p50: { vi: 'Trung bình (P50)', en: 'Median (P50)' },
+  p95: { vi: 'Mốc cao (P95)', en: 'Upper (P95)' },
+};
+export const GROWTH_PERCENTILE_SHORT_LABELS = {
+  p5: { vi: 'Mốc thấp', en: 'Lower' },
+  p50: { vi: 'Trung bình', en: 'Median' },
+  p95: { vi: 'Mốc cao', en: 'Upper' },
+};
+export const GROWTH_PERCENTILE_NOTES = {
+  p5: {
+    vi: 'Mốc thấp (P5): ngưỡng dưới để bác sĩ theo dõi nếu số đo nhỏ hơn mức này.',
+    en: 'Lower (P5): lower boundary doctors watch if measurements fall below.',
+  },
+  p50: {
+    vi: 'Mức trung bình (P50): mức phổ biến nhất của các bé ở cùng tuần tuổi thai.',
+    en: 'Median (P50): the typical middle value for babies at this gestational age.',
+  },
+  p95: {
+    vi: 'Mốc cao (P95): ngưỡng trên để bác sĩ theo dõi nếu số đo lớn hơn mức này.',
+    en: 'Upper (P95): upper boundary doctors watch if measurements rise above.',
+  },
+};
+export const MAX_GROWTH_ZOOM = 32;
+export const MIN_GROWTH_VIEW_DAYS = 3;
+
+export function pickPercentileAtVerticalPosition(
+  touchY: number,
+  percentileYs: Record<GrowthPercentileKey, number>,
+): GrowthPercentileKey | undefined {
+  if (!Number.isFinite(touchY)) return undefined;
+  let closestKey: GrowthPercentileKey | undefined;
+  let closestDistance = Number.POSITIVE_INFINITY;
+  for (const key of GROWTH_PERCENTILE_KEYS) {
+    const y = percentileYs[key];
+    if (!Number.isFinite(y)) continue;
+    const distance = Math.abs(touchY - y);
+    if (distance < closestDistance) {
+      closestDistance = distance;
+      closestKey = key;
+    }
+  }
+  return closestKey;
+}
+
+function valueFromLms(point: GrowthReferencePoint, z: number) {
+  const { l_value: l, m_value: m, s_value: s } = point;
+  if (!Number.isFinite(l) || !Number.isFinite(m) || !Number.isFinite(s) || m <= 0 || s <= 0) return;
+  if (Math.abs(l) < 1e-9) return m * Math.exp(s * z);
+  const base = 1 + l * s * z;
+  if (base > 0) return m * base ** (1 / l);
+}
+
+export function getGrowthPercentiles(point: GrowthReferencePoint) {
+  const p5 = valueFromLms(point, -P95_Z);
+  const p95 = valueFromLms(point, P95_Z);
+  if (
+    p5 === undefined || p95 === undefined ||
+    !Number.isFinite(p5) || !Number.isFinite(p95) ||
+    p5 <= 0 || p5 > point.p10 || p95 < point.p90 ||
+    !Number.isFinite(point.p50) || point.p50 < point.p10 || point.p50 > point.p90
+  ) return;
+  return { p5, p50: point.p50, p95 };
+}
+
+export function getGrowthHorizon(currentGaDays: number | undefined, measurements: readonly GrowthMeasurement[]) {
+  const latestMeasurementDays = measurements.reduce((latest, point) => Math.max(latest, point.gaDays), 0);
+  const startDays = currentGaDays !== undefined && Number.isInteger(currentGaDays) && currentGaDays >= 0
+    ? currentGaDays
+    : latestMeasurementDays;
+  return startDays + 2 * DAYS_PER_WEEK;
+}
+
+export function getGrowthViewport(firstDay: number, lastDay: number, focusDay: number, zoom: number) {
+  const fullSpan = lastDay - firstDay;
+  const span = Math.max(Math.min(fullSpan, MIN_GROWTH_VIEW_DAYS), Math.ceil(fullSpan / zoom));
+  const startDay = Math.max(firstDay, Math.min(lastDay - span, Math.round(focusDay - span / 2)));
+  return { startDay, endDay: startDay + span };
+}
+
+export function getGrowthDayAtPosition(offset: number, width: number, startDay: number, endDay: number) {
+  if (!Number.isFinite(offset) || width <= 0) return undefined;
+  const fraction = Math.max(0, Math.min(1, offset / width));
+  return Math.round(startDay + fraction * (endDay - startDay));
+}
+
+export function getGrowthLineValue(measurements: readonly GrowthMeasurement[], gaDays: number, selectedId?: string) {
+  const atDay = measurements.filter((point) => point.gaDays === gaDays);
+  const measured = atDay.find((point) => point.id === selectedId) ?? atDay.at(-1);
+  if (measured) return { value: measured.value, isMeasured: true };
+
+  // Interpolate the same straight segments drawn between the confirmed measurements.
+  for (let index = measurements.length - 1; index > 0; index -= 1) {
+    const previous = measurements[index - 1];
+    const next = measurements[index];
+    if (gaDays > Math.min(previous.gaDays, next.gaDays) && gaDays < Math.max(previous.gaDays, next.gaDays)) {
+      const fraction = (gaDays - previous.gaDays) / (next.gaDays - previous.gaDays);
