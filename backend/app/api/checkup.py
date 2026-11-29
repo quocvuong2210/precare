@@ -111,109 +111,67 @@ def list_profile_checkups(
     return CheckupHistoryResponse(data=items)
 
 
-def _checkup_age_info(gt_days: int) -> GestationalAgeInfo:
-    weeks = gt_days // 7
-    remaining_days = gt_days % 7
-    formatted = f"{weeks}w{remaining_days}d"
-
-    if gt_days <= 97:
-        trimester = 1
-    elif gt_days <= 195:
-        trimester = 2
-    else:
-        trimester = 3
-
-    return GestationalAgeInfo(
-        days=gt_days,
-        weeks=weeks,
-        remaining_days=remaining_days,
-        formatted=formatted,
-        trimester=trimester
-    )
-
-
 @router.post("", response_model=CheckupResponse, status_code=status.HTTP_201_CREATED)
 def create_checkup(
     payload: CreateCheckupRequest,
     request: Request,
     db: Session = Depends(get_db),
-    current_user: User = Depends(RoleChecker(["doctor", "pregnant_woman"]))
+    current_user: User = Depends(RoleChecker(["doctor", "pregnant_woman"])),
 ):
-    """
-    Ghi nhận một lần khám thai mới (Visit) kèm các chỉ số sinh hiệu và sinh trắc học siêu âm.
-    - Bác sĩ (Role: doctor): Ghi nhận lượt khám chính thức (status = 'verified').
-    - Thai phụ (Role: pregnant_woman): Gửi kết quả nhập tay tự khai báo (status = 'pending_verification').
-    Tuổi thai gt được tính tự động từ EDD của thai kỳ theo chuẩn lâm sàng ACOG.
-    """
     profile = get_checkup_profile(db, payload.pregnancy_profile_id, current_user)
 
-    # 2. Xác định bác sĩ phụ trách (doctor_id) & trạng thái sinh trắc học
-    if current_user.role == "doctor":
-        assigned_doctor_id = current_user.id
-        bio_verified_by = current_user.id
-        action_name = "CREATE_CHECKUP"
-        success_message = "Ghi nhận lần khám thành công"
-    else:
-        assigned_doctor_id = get_patient_checkup_doctor(db, profile)
-        bio_verified_by = None
-        action_name = "SUBMIT_MANUAL_CHECKUP"
-        success_message = "Đã gửi kết quả khám thành công. Dữ liệu đang chờ bác sĩ xác nhận."
+    is_doctor = current_user.role == "doctor"
+    doctor_id = current_user.id if is_doctor else get_patient_checkup_doctor(db, profile)
+    checkup = stage_checkup(
+        db,
+        profile,
+        payload,
+        doctor_id,
+        verifier_id=current_user.id if is_doctor else None,
+    )
 
-    new_checkup = stage_checkup(db, profile, payload, assigned_doctor_id, verifier_id=bio_verified_by)
-    ga_info = _checkup_age_info(new_checkup.gestational_age_days)
-    bio = new_checkup.biometrics
-    bio_response = None
-    if bio is not None:
-        bio_response = BiometricDataResponse(
-            id=bio.id,
-            bpd=float(bio.bpd) if bio.bpd else None,
-            hc=float(bio.hc) if bio.hc else None,
-            ac=float(bio.ac) if bio.ac else None,
-            fl=float(bio.fl) if bio.fl else None,
-            efw=float(bio.efw) if bio.efw else None,
-            status=bio.status
-        )
+    days = checkup.gestational_age_days
+    weeks, remaining_days = divmod(days, 7)
+    bio = checkup.biometrics
+    response = CheckupResponse(
+        data=CheckupDetailData(
+            id=checkup.id,
+            pregnancy_profile_id=profile.id,
+            doctor=DoctorSummary(id=checkup.doctor.id, full_name=checkup.doctor.full_name),
+            checkup_date=checkup.checkup_date,
+            gestational_age=GestationalAgeInfo(
+                days=days,
+                weeks=weeks,
+                remaining_days=remaining_days,
+                formatted=f"{weeks}w{remaining_days}d",
+                trimester=1 if days <= 97 else 2 if days <= 195 else 3,
+            ),
+            vitals=MaternalVitalsResponse(
+                weight_kg=checkup.weight_kg,
+                blood_pressure_systolic=checkup.blood_pressure_systolic,
+                blood_pressure_diastolic=checkup.blood_pressure_diastolic,
+                blood_pressure_status=evaluate_blood_pressure(
+                    checkup.blood_pressure_systolic, checkup.blood_pressure_diastolic
+                ),
+            ),
+            notes=checkup.notes,
+            biometric_data=BiometricDataResponse(
+                id=bio.id, bpd=bio.bpd, hc=bio.hc, ac=bio.ac, fl=bio.fl, efw=bio.efw, status=bio.status
+            ) if bio else None,
+            created_at=checkup.created_at,
+        ),
+        message=(
+            "Ghi nhận lần khám thành công" if is_doctor
+            else "Đã gửi kết quả khám thành công. Dữ liệu đang chờ bác sĩ xác nhận."
+        ),
+    )
 
-    db.commit()
-    db.refresh(new_checkup)
-
-    # 6. Ghi vết kiểm toán (Audit Trail)
     log_audit_event(
         db=db,
         user_id=current_user.id,
-        action=action_name,
+        action="CREATE_CHECKUP" if is_doctor else "SUBMIT_MANUAL_CHECKUP",
         target_table="checkups",
-        target_id=new_checkup.id,
-        request=request
+        target_id=checkup.id,
+        request=request,
     )
-
-    bp_status = evaluate_blood_pressure(new_checkup.blood_pressure_systolic, new_checkup.blood_pressure_diastolic)
-
-    doctor_info = DoctorSummary(
-        id=new_checkup.doctor.id,
-        full_name=new_checkup.doctor.full_name
-    ) if new_checkup.doctor else DoctorSummary(
-        id=current_user.id,
-        full_name=current_user.full_name
-    )
-
-    return CheckupResponse(
-        success=True,
-        data=CheckupDetailData(
-            id=new_checkup.id,
-            pregnancy_profile_id=new_checkup.pregnancy_profile_id,
-            doctor=doctor_info,
-            checkup_date=new_checkup.checkup_date,
-            gestational_age=ga_info,
-            vitals=MaternalVitalsResponse(
-                weight_kg=float(new_checkup.weight_kg) if new_checkup.weight_kg else None,
-                blood_pressure_systolic=new_checkup.blood_pressure_systolic,
-                blood_pressure_diastolic=new_checkup.blood_pressure_diastolic,
-                blood_pressure_status=bp_status
-            ),
-            notes=new_checkup.notes,
-            biometric_data=bio_response,
-            created_at=new_checkup.created_at
-        ),
-        message=success_message
-    )
+    return response
