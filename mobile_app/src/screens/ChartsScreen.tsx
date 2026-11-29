@@ -218,61 +218,61 @@ export default function ChartsScreen({ navigation }: BottomTabScreenProps<MainTa
   const selectedTrajectory = selected && trajectoryByCheckup.get(selected.id);
   const throughGaDays = getGrowthHorizon(data.status === 'ready' ? data.currentGaDays : undefined, points);
   const band = selected && selected.gaDays <= throughGaDays ? curve?.get(selected.gaDays) : undefined;
-                  { color: theme.tealText, backgroundColor: theme.tealSoft },
-                ]}
-              >
-                ~{value}{metric.unit}
-              </Text>
-            </View>
-            <GrowthChart metric={metric} selected={selected} onSelect={setSelected} />
-            <View style={s.legend}>
-              <View style={s.legendItem}>
-                <View style={[s.legendBox, { backgroundColor: theme.tealSoft }]} />
-                <Text style={[s.legendText, fontStyle(12.5, { min: 11.5 }), { color: theme.muted }]}>
-                  {isEn ? 'Reference band' : 'Khoảng minh họa'}
-                </Text>
-              </View>
-              <View style={s.legendItem}>
-                <View style={s.legendLine} />
-                <Text style={[s.legendText, fontStyle(12.5, { min: 11.5 }), { color: theme.muted }]}>
-                  {isEn ? 'Baby metrics' : 'Chỉ số của bé'}
-                </Text>
-              </View>
-            </View>
-          </View>
+  const position = selected && band ? getGrowthPosition(selected.value, band) : undefined;
+  const clinicalResults = clinical.status === 'ready' ? clinical.value : EMPTY_CLINICAL_RESULTS;
+  const savedResult = selected && getClinicalResult(clinicalResults, selected);
+  const savedLevel = savedResult?.warning_level;
+  const hasEvaluatedBiometrics = savedResult && METRICS.some(({ id }) => Number.isFinite(savedResult[`${id}_percentile`]));
+  const validSavedLevel = savedLevel === 'green' && !hasEvaluatedBiometrics ? undefined : savedLevel;
+  const warningLevel = getGrowthWarningLevel(position, validSavedLevel, Boolean(band && selectedTrajectory?.dropAlert));
+  const warningStyle = warningLevel === 'red'
+    ? { backgroundColor: theme.dangerBackground, borderColor: theme.dangerBorder }
+    : warningLevel === 'yellow' ? { backgroundColor: theme.badgeWarnBg, borderColor: theme.badgeWarnText }
+      : warningLevel === 'green' ? { backgroundColor: theme.tealSoft, borderColor: theme.tealBorder } : undefined;
+  const warningColor = warningLevel === 'red' ? theme.danger
+    : warningLevel === 'yellow' ? theme.badgeWarnText
+      : warningLevel === 'green' ? theme.badgeGreenText : theme.text;
+  const warningCopy = warningLevel && CLINICAL_COPY[warningLevel][language];
+  const pending = data.status === 'ready' && data.checkups.some(({ biometric_data, checkup_date }) =>
+    biometric_data?.status === 'pending_verification' && typeof biometric_data[metric.id] === 'number'
+    && (!selected || checkup_date >= selected.date),
+  );
 
-          <View style={[s.card, s.explanation, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-            <Text style={[s.cardTitle, fontStyle(16, { lineHeight: 22, min: 14.5 }), { color: theme.text }]}>
-              {isEn ? 'PreCare Clinical Notes:' : 'Chuyên gia PreCare giải thích:'}
-            </Text>
-            <Text style={[s.explanationText, fontStyle(15, { lineHeight: 23, min: 14 }), { color: theme.muted }]}>
-              {isEn
-                ? `At week ${weeks[selected]}, the illustrative ${metricLabel.toLowerCase()} is ${value} ${metric.unit}. Tap points on the chart to inspect weekly changes or choose another metric above.`
-                : `Ở tuần ${weeks[selected]}, ${metricLabel.toLowerCase()} trong ví dụ là ${value} ${metric.unit}. Chạm vào các mốc trên biểu đồ để xem sự thay đổi theo từng tuần, hoặc chọn chỉ số khác ở phía trên.`}
-            </Text>
-            <Text style={[s.explanationText, fontStyle(15, { lineHeight: 23, min: 14 }), { color: theme.muted }]}>
-              {isEn
-                ? 'This chart displays illustrative interface data. Confirmed checkup records and validated percentile ranges are required for clinical growth assessment.'
-                : 'Đây là dữ liệu minh họa giao diện. Cần có kết quả khám và khoảng tham chiếu đã được xác thực để đánh giá tăng trưởng của bé.'}
-            </Text>
-          </View>
-          <Text style={[s.footnote, fontStyle(12.5, { lineHeight: 18, min: 11.5 }), { color: theme.muted }]}>
-            {isEn
-              ? '* Disclaimer: Reference curves and figures are informational only and do not replace direct consultation with your obstetrician.'
-              : '* Khuyến cáo: Các chỉ số và thông số chỉ mang tính chất tham khảo dựa trên kết quả siêu âm định kỳ, không thay thế cho tư vấn trực tiếp của bác sĩ sản khoa phụ trách.'}
-          </Text>
-          <View style={s.demoNote}>
-            <Ionicons name="information-circle-outline" size={15} color={theme.muted} />
-            <Text style={[s.demoText, fontStyle(12.5, { min: 11.5 }), { color: theme.muted }]}>
-              {isEn ? 'Illustrative data · Not linked to checkup records' : 'Dữ liệu minh họa · Chưa kết nối hồ sơ khám'}
-            </Text>
-          </View>
-        </View>
-      </ScrollView>
+  const titleStyle = [styles.title, fontStyle(16, { lineHeight: 22, min: 14, max: 20 }), { color: theme.text }];
+  const bodyStyle = [fontStyle(15, { lineHeight: 22, min: 13.5, max: 18.5 }), { color: theme.textSecondary }];
+  const cardStyle = [styles.card, { backgroundColor: theme.surface, borderColor: theme.border }];
 
-      <Modal transparent visible={showInfo} animationType="fade" onRequestClose={() => setShowInfo(false)}>
-        <View style={[s.overlay, { backgroundColor: theme.overlay }]}>
-          <Pressable
+  const refresh = () => {
+    setData({ status: 'loading' });
+    setClinical({ status: 'loading' });
+    setReferences({});
+    setRefreshKey((key) => key + 1);
+  };
+
+  const selectMetric = (nextMetric: GrowthMetric) => {
+    const nextPoints = series.find((entry) => entry.metric.id === nextMetric)?.points;
+    setSelectedId(nextPoints?.some(({ id }) => id === selected?.id) ? selected.id : null);
+    setMetricId(nextMetric);
+  };
+
+  return (
+    <SafeAreaView style={[styles.container, { backgroundColor: theme.surface }]} edges={['top']}>
+      <StatusBar style={preferences.darkMode ? 'light' : 'dark'} />
+      <ScreenHeader
+        title={isEn ? 'Growth charts' : 'Biểu đồ tăng trưởng'}
+        onBack={() => (navigation.canGoBack() ? navigation.goBack() : navigation.navigate('Home'))}
+        rightIcon="help-circle-outline"
+        onRightPress={openGuide}
+        rightAccessibilityLabel={isEn ? 'How to read the chart' : 'Cách đọc biểu đồ'}
+      />
+      <ScrollView
+        style={{ backgroundColor: theme.background }}
+        contentContainerStyle={styles.content}
+        refreshControl={<RefreshControl refreshing={data.status === 'loading' && refreshKey > 0} onRefresh={refresh} tintColor={theme.tealText} colors={[theme.tealText]} />}
+      >
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
             style={StyleSheet.absoluteFill}
             accessibilityRole="button"
             accessibilityLabel={isEn ? 'Close info' : 'Đóng thông tin'}
