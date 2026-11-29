@@ -53,61 +53,61 @@ type RemoteData<T> =
 type ReferenceData = RemoteData<{
   references: ReadonlyMap<number, GrowthReferencePoint>;
   trajectory: PregnancyTrajectory | null;
-  const isEn = preferences.language === 'en';
-  const [width, setWidth] = useState(0);
-  const plotHeight = 144;
-  const plotWidth = Math.max(0, width - 58);
-  const x = (index: number) => 48 + (index / (weeks.length - 1)) * plotWidth;
-  const y = (value: number) => 16 + plotHeight * (1 - value / metric.max);
-  return (
-    <View
-      style={[s.chart, { backgroundColor: theme.surfaceAlt }]}
-      onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
-    >
-      {width > 58 && (
-        <>
-          <View
-            style={[
-              s.range,
-              {
-                backgroundColor: theme.tealSoft,
-                left: 44,
-                width: width - 54,
-                top: y(metric.range[1]),
-                height: y(metric.range[0]) - y(metric.range[1]),
-              },
-            ]}
-          />
-          {metric.ticks.map((tick) => (
-            <React.Fragment key={tick}>
-              <Text
-                style={[
-                  s.yLabel,
-                  {
-                    color: theme.muted,
-                    top: y(tick) - 6,
-                    fontSize: scaleText(10.5, { min: 10, max: 12 }),
-                  },
-                ]}
-              >
-                {tick}{metric.unit}
-              </Text>
-              <View style={[s.gridline, { backgroundColor: theme.tealBorder, top: y(tick), left: 44, width: width - 54 }]} />
-            </React.Fragment>
-          ))}
-          {metric.values.slice(0, -1).map((value, index) => {
-            const dx = x(index + 1) - x(index);
-            const dy = y(metric.values[index + 1]) - y(value);
-            const length = Math.hypot(dx, dy);
-            return (
-              <View
-                key={weeks[index]}
-                pointerEvents="none"
-                style={[
-                  s.segment,
-                  {
-                    left: (x(index) + x(index + 1)) / 2 - length / 2,
-                    top: (y(value) + y(metric.values[index + 1])) / 2 - 1,
+}>;
+const EMPTY_CLINICAL_RESULTS: readonly ClinicalRuleResult[] = [];
+
+const INTERGROWTH_TABLE_ROOT = 'https://intergrowth21.com/sites/default/files/2023-01/';
+const INTERGROWTH_TABLES: Record<GrowthMetric, string> = {
+  efw: 'grow_efw_ct_table_values.pdf',
+  bpd: 'grow_fetal-ct_bpd_table.pdf',
+  hc: 'grow_fetal-ct_hc_table.pdf',
+  ac: 'grow_fetal-ct_ac_table.pdf',
+  fl: 'grow_fetal-ct_fl_table.pdf',
+};
+
+const REFERENCES = [
+  { title: 'ISUOG (2019)', vi: 'Hướng dẫn đọc sinh trắc và tăng trưởng theo tuổi thai', en: 'Guidance on fetal biometry and growth', url: 'https://doi.org/10.1002/uog.20272' },
+  { title: 'INTERGROWTH-21st (2014)', vi: 'Kích thước thai theo các lần siêu âm', en: 'Fetal size from serial ultrasound measurements', url: 'https://pubmed.ncbi.nlm.nih.gov/25209488/' },
+  { title: 'INTERGROWTH-21st (2017)', vi: 'Tham chiếu cân nặng ước tính của thai', en: 'Estimated fetal weight standards', url: 'https://doi.org/10.1002/uog.17347' },
+  { title: 'Hadlock (1984)', vi: 'Ước tính cân nặng thai bằng siêu âm', en: 'Ultrasound estimation of fetal weight', url: 'https://pubmed.ncbi.nlm.nih.gov/6691115/' },
+  { title: 'Hadlock (1991)', vi: 'Tham chiếu cân nặng theo tuổi thai', en: 'Fetal weight reference by gestational age', url: 'https://pubmed.ncbi.nlm.nih.gov/1887021/' },
+  { title: 'Cole và Green (1992)', vi: 'Phương pháp LMS để tính đường phân vị', en: 'The LMS method for centile curves', url: 'https://pubmed.ncbi.nlm.nih.gov/1518992/' },
+  { title: 'NIST', vi: 'Mốc z của phân phối chuẩn cho P5 và P95', en: 'Standard normal z-scores for P5 and P95', url: 'https://www.itl.nist.gov/div898/handbook/eda/section3/eda3671.htm' },
+] as const;
+
+const CLINICAL_COPY = {
+  red: {
+    vi: { title: 'Cần bác sĩ xem sớm', body: 'Mẹ hãy liên hệ bác sĩ để được hướng dẫn về kết quả này.' },
+    en: { title: 'Needs prompt clinical review', body: 'Contact your care team to discuss this result.' },
+  },
+  yellow: {
+    vi: { title: 'Cần theo dõi thêm', body: 'Mẹ hãy trao đổi với bác sĩ về kết quả lần khám này.' },
+    en: { title: 'Needs follow-up', body: 'Discuss this scan result with your care team.' },
+  },
+  green: {
+    vi: { title: 'Theo dõi định kỳ', body: 'Mẹ có thể trao đổi về số đo này với bác sĩ trong lần khám định kỳ.' },
+    en: { title: 'Routine follow-up', body: 'You can discuss this measurement with your care team at your next scheduled visit.' },
+  },
+};
+
+export default function ChartsScreen({ navigation }: BottomTabScreenProps<MainTabParamList, 'Charts'>) {
+  const { preferences, theme, fontStyle } = useAppSettings();
+  const language = preferences.language;
+  const isEn = language === 'en';
+  const [data, setData] = useState<ChartData>({ status: 'loading' });
+  const [refreshKey, setRefreshKey] = useState(0);
+  const [clinical, setClinical] = useState<RemoteData<ClinicalRuleResult[]>>({ status: 'loading' });
+  const [references, setReferences] = useState<Partial<Record<GrowthMetric, ReferenceData>>>({});
+  const [metricId, setMetricId] = useState<GrowthMetric | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [showInfo, setShowInfo] = useState(false);
+  const [sourceLinkError, setSourceLinkError] = useState(false);
+
+  const openGuide = () => {
+    setSourceLinkError(false);
+    setShowInfo(true);
+  };
+
                     width: length,
                     backgroundColor: index < selected ? colors.primary : '#FB7185',
                     transform: [{ rotate: `${Math.atan2(dy, dx)}rad` }],
