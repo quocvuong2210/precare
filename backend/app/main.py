@@ -3,7 +3,8 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import settings
 from app.api.auth import router as auth_router
-from app.core.database import Base, engine
+from app.core.database import Base, SessionLocal, engine
+from app.services.growth_reference_seeder import seed_growth_references
 
 from app.models.pregnancy_profile import PregnancyProfile
 from app.api.pregnancy import router as pregnancy_router
@@ -25,6 +26,19 @@ from app.api.notifications import router as notifications_router
 
 # Initialize database tables
 Base.metadata.create_all(bind=engine)
+
+
+def _ensure_growth_references_seeded() -> None:
+    db = SessionLocal()
+    try:
+        seed_growth_references(db)
+    except Exception:
+        db.rollback()
+    finally:
+        db.close()
+
+
+_ensure_growth_references_seeded()
 
 app = FastAPI(
     title="PreCare Backend Gateway",
