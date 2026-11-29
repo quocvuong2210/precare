@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_db, RoleChecker
 from app.core.audit import log_audit_event
+from app.services.notification_service import create_notification
 from app.models.user import User
 from app.models.pregnancy_profile import PregnancyProfile
 from app.models.checkup import Checkup
@@ -272,6 +273,14 @@ def create_checkup(
     )
 
     bp_status = evaluate_blood_pressure(new_checkup.blood_pressure_systolic, new_checkup.blood_pressure_diastolic)
+    create_notification(
+        db=db,
+        user_id=current_user.id,
+        title="Ghi nhận lần khám thai mới",
+        content=f"Đã lưu kết quả khám thai {new_checkup.id} cho hồ sơ {new_checkup.pregnancy_profile_id}.",
+        notification_type="checkup_reminder",
+        commit=True,
+    )
 
     doctor_info = DoctorSummary(
         id=new_checkup.doctor.id,

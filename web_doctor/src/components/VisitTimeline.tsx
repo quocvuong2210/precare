@@ -20,6 +20,7 @@ import {
   createCheckup,
   fetchCheckupHistory,
 } from '../services/checkup.service';
+import { useNotify } from '../context/NotificationContext';
 import { CheckupDetailModal } from './CheckupDetailModal';
 import {
   ingestService,
@@ -89,6 +90,7 @@ export const VisitTimeline: React.FC<VisitTimelineProps> = ({
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [isCreateOpen, setIsCreateOpen] = useState(false);
+  const { notify } = useNotify();
   const [isSaving, setIsSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [checkupDate, setCheckupDate] = useState(todayInputValue);
@@ -199,8 +201,11 @@ export const VisitTimeline: React.FC<VisitTimelineProps> = ({
       setDiastolic('');
       setNotes('');
       await loadVisits();
+      notify.success('Đã ghi nhận lần khám thai mới thành công!');
     } catch (err: any) {
-      setFormError(getErrorMessage(err));
+      const errMsg = getErrorMessage(err);
+      setFormError(errMsg);
+      notify.error(errMsg);
     } finally {
       setIsSaving(false);
     }

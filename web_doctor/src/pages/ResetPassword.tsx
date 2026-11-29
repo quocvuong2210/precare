@@ -24,6 +24,7 @@ import {
 } from 'lucide-react';
 import { PreCareLogo } from '../components/PreCareLogo';
 import { authApi } from '../services/auth.service';
+import { useNotify } from '../context/NotificationContext';
 
 // ─── Sidebar ──────────────────────────────────────────────────────────────────
 const SIDEBAR = {
@@ -108,6 +109,7 @@ interface ResetPasswordProps {
 }
 
 export const ResetPassword: React.FC<ResetPasswordProps> = ({ onNavigateToLogin }) => {
+  const { notify } = useNotify();
   // ── Lấy thông tin từ sessionStorage (ForgotPassword đã lưu) ─────────────────
   const emailSaved   = sessionStorage.getItem('precare_forgot_email') ?? '';
   const otpSaved     = sessionStorage.getItem('precare_reset_otp')    ?? '';
@@ -188,6 +190,7 @@ export const ResetPassword: React.FC<ResetPasswordProps> = ({ onNavigateToLogin 
       sessionStorage.removeItem('precare_reset_otp');
       setIsSubmitting(false);
       setView('success');
+      notify.success('Đặt lại mật khẩu thành công!');
     } catch (err: any) {
       setIsSubmitting(false);
       const status = err?.response?.status;
@@ -206,6 +209,7 @@ export const ResetPassword: React.FC<ResetPasswordProps> = ({ onNavigateToLogin 
         sessionStorage.removeItem('precare_forgot_email');
         sessionStorage.removeItem('precare_reset_otp');
         setView('success');
+      notify.success('Đặt lại mật khẩu thành công!');
       } else {
         setApiError('Cập nhật mật khẩu không thành công. Vui lòng thử lại.');
       }
