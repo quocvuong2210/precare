@@ -108,3 +108,113 @@ def normal_cdf(z_score: float) -> float:
 
 def calculate_zscore_from_lms(value: float, l_val: float, m_val: float, s_val: float) -> float:
     if value <= 0 or m_val <= 0 or s_val <= 0:
+        raise ValueError("value, m_val, and s_val must all be strictly positive.")
+    ratio = value / m_val
+    if abs(l_val) < 1e-9:
+        return math.log(ratio) / s_val
+    return ((ratio ** l_val) - 1.0) / (l_val * s_val)
+
+def calculate_zscore_and_percentile(value: float, l_val: float, m_val: float, s_val: float) -> Tuple[float, float]:
+    z_score = calculate_zscore_from_lms(value, l_val, m_val, s_val)
+    percentile = max(0.0, min(100.0, normal_cdf(z_score) * 100.0))
+    return round(z_score, 2), round(percentile, 2)
+```
+
+#### 3) Vị trí trang & Link file mã nguồn
+- **Trang nhận kết quả trên Mobile App:** Trang **Biểu đồ tăng trưởng** nhận `z_score` và `percentile` qua `fetchPregnancyTrajectory` ([`api.ts`](file:///d:/HOC-TAP/NCKH/precare/precare/mobile_app/src/services/api.ts#L1284-L1306)) để kiểm tra tụt quỹ đạo tại [`ChartsScreen.tsx`](file:///d:/HOC-TAP/NCKH/precare/precare/mobile_app/src/screens/ChartsScreen.tsx#L216-L238).
+- **File công thức Backend:** [`backend/app/services/growth_reference_service.py`](file:///d:/HOC-TAP/NCKH/precare/precare/backend/app/services/growth_reference_service.py#L18-L54)
+
+#### 4) Tài liệu khoa học & Cách giải thích dễ hiểu
+- **Cole TJ & Green PJ (1992):** https://onlinelibrary.wiley.com/doi/10.1002/sim.4780111005
+- **Cách nói dễ hiểu khi phản biện:** *"Từ số đo siêu âm của bé, công thức tính ngược ra điểm Z rồi đổi sang phần trăm bách phân vị (0–100%). Ví dụ bé đạt bách phân vị 60 nghĩa là kích thước của bé lớn hơn 60% số bé bình thường ở cùng tuần tuổi thai."*
+
+---
+
+## Phần B. Công thức tính cho TỪNG CHỈ SỐ (INTERGROWTH-21st & Hadlock)
+
+Trong tất cả công thức bên dưới:
+- **d** = tuổi thai tính bằng **ngày** (`ga_days`).
+- **g** = tuổi thai tính bằng **tuần** (`g = d / 7`).
+- **ln(g)** = logarit tự nhiên của g.
+- **e^(...)** = hàm mũ cơ số tự nhiên e.
+
+---
+
+### B.1. Cân nặng ước tính — `EFW` (đơn vị: `gam`)
+
+#### 1) Theo chuẩn INTERGROWTH-21st (tuổi thai 154 đến 287 ngày, tức 22–41 tuần)
+
+**Công thức toán học:**
+```text
+mu_ln = 4,956737 + 0,0005019687 × g^3 - 0,0001227065 × g^3 × ln(g)
+
+Tham số LMS:
+  L = 0
+  M = e^(mu_ln)
+  S = 0,115
+```
+
+**Đoạn code trong dự án:**
+```python
+def _intergrowth_efw(ga_days: int) -> Tuple[float, float, float]:
+    g = ga_days / 7.0
+    ln_g = math.log(g)
+    mu_ln = 4.956737 + (0.0005019687 * (g ** 3)) - (0.0001227065 * (g ** 3) * ln_g)
+    sigma_ln = 0.115
+    return 0.0, math.exp(mu_ln), sigma_ln
+```
+- **Trang hiển thị trên Mobile App:** Tab **Biểu đồ** → nút **`Cân nặng`** (`id: 'efw'`) tại [`ChartsScreen.tsx`](file:///d:/HOC-TAP/NCKH/precare/precare/mobile_app/src/screens/ChartsScreen.tsx#L42).
+- **Link file công thức:** [`backend/app/services/growth_reference_seeder.py`](file:///d:/HOC-TAP/NCKH/precare/precare/backend/app/services/growth_reference_seeder.py#L109-L115)
+- **Tài liệu chứng minh (xem trực tiếp):**
+  - **Bài báo toàn văn miễn phí (PubMed Central — PMC5516164):** https://pmc.ncbi.nlm.nih.gov/articles/PMC5516164/
+  - **File PDF bảng chuẩn chính thức INTERGROWTH-21st EFW:** https://intergrowth21.com/sites/default/files/2023-01/grow_efw_ct_table_values.pdf
+
+#### 2) Theo chuẩn Hadlock (tuổi thai 98 đến 287 ngày, tức 14–41 tuần)
+
+**Công thức toán học:**
+```text
+Cân nặng trung bình M = max(50 ; 0,09 × g^2,9)
+Độ lệch chuẩn SD     = 0,12 × M
+
+Tham số LMS:
+  L = 1
+  M = max(50 ; 0,09 × g^2,9)
+  S = 0,12
+```
+
+**Đoạn code trong dự án:**
+```python
+# Trong Backend Seeder (tạo bảng chuẩn LMS Hadlock):
+def _hadlock_efw(ga_days: int) -> Tuple[float, float, float]:
+    g = ga_days / 7.0
+    expected = max(50.0, 0.09 * (g ** 2.9))
+    return 1.0, expected, 0.12
+
+# Trong Analysis Service (Rule Engine):
+def get_hadlock_expected_efw(ga_weeks: float) -> Tuple[float, float]:
+    expected_grams = 0.09 * (ga_weeks ** 2.9)
+    sd_grams = expected_grams * 0.12
+    return max(50.0, expected_grams), max(10.0, sd_grams)
+```
+- **Trang hiển thị trên Mobile App:** Tab **Biểu đồ** → nút **`Cân nặng`** (`id: 'efw'`) tại [`ChartsScreen.tsx`](file:///d:/HOC-TAP/NCKH/precare/precare/mobile_app/src/screens/ChartsScreen.tsx#L42).
+- **Link file công thức:** [`growth_reference_seeder.py`](file:///d:/HOC-TAP/NCKH/precare/precare/backend/app/services/growth_reference_seeder.py#L142-L145) và [`constants.py`](file:///d:/HOC-TAP/NCKH/precare/precare/analysis_service/app/core/constants.py#L39-L44)
+- **Tài liệu chứng minh:** Hadlock FP et al. (Radiology 1991): https://pubs.rsna.org/doi/10.1148/radiology.181.1.1887021
+
+---
+
+### B.2. Đường kính lưỡng đỉnh — `BPD` (đơn vị: `mm`)
+
+#### 1) Theo chuẩn INTERGROWTH-21st (98 đến 287 ngày)
+
+**Công thức toán học:**
+```text
+mean = 5,60878 + 0,158369 × g^2 - 0,00256379 × g^3
+SD   = e^(0,101242 + 0,00150557 × g^3 - 0,000771535 × g^3 × ln(g) + 0,0000999638 × g^3 × (ln(g))^2)
+
+Tham số LMS:
+  L = 1
+  M = mean
+  S = SD / mean
+```
+
+**Đoạn code trong dự án:**
