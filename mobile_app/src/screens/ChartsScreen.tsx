@@ -328,13 +328,103 @@ export default function ChartsScreen({ navigation }: BottomTabScreenProps<MainTa
                 <Text style={bodyStyle}>{isEn ? 'Check your connection and try again.' : 'Mẹ kiểm tra kết nối rồi thử tải lại nhé.'}</Text>
                 <Pressable onPress={refresh} accessibilityRole="button" style={[styles.action, { backgroundColor: theme.tealSoft }]}>
                   <Text style={[titleStyle, { color: theme.tealText }]}>{isEn ? 'Try again' : 'Thử lại'}</Text>
-  explanation: { marginTop: 18 },
-  explanationText: { fontSize: 15, lineHeight: 23, marginTop: 9 },
-  footnote: { marginTop: 18, fontSize: 12.5, lineHeight: 18, fontWeight: '600' },
-  demoNote: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 14 },
-  demoText: { fontSize: 12.5, flexShrink: 1 },
-  overlay: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
-  dialog: { width: '100%', maxWidth: 420, borderRadius: 18, padding: 22 },
-  closeButton: { minHeight: 44, backgroundColor: colors.primary, borderRadius: 8, padding: 13, alignItems: 'center', justifyContent: 'center', marginTop: 20 },
-  closeText: { color: colors.white, fontSize: 15, fontWeight: '600' },
-});
+                </Pressable>
+              </>
+            )}
+          </View>
+        ) : !selected ? (
+          <View style={[cardStyle, styles.state]} accessibilityLiveRegion="polite">
+            <Text style={titleStyle}>{isEn ? 'No confirmed measurements for this metric' : 'Chưa có số đo đã xác nhận cho chỉ số này'}</Text>
+            <Text style={bodyStyle}>
+              {pending
+                ? (isEn ? 'A result is waiting for confirmation. It will appear here once confirmed.' : 'Có kết quả đang chờ xác nhận. Sau khi được xác nhận, số đo sẽ xuất hiện ở đây.')
+                : (isEn ? 'This chart will update once your ultrasound record contains this measurement.' : 'Biểu đồ sẽ cập nhật khi hồ sơ siêu âm có số đo này.')}
+            </Text>
+          </View>
+        ) : (
+          <>
+            <View style={cardStyle}>
+              <View style={styles.readingRow}>
+                <View style={styles.reading} accessibilityLiveRegion="polite">
+                  <Text style={[fontStyle(27, { min: 23 }), styles.value, { color: theme.text }]}>
+                    {formatGrowthValue(selected.value, isEn)} {metric.unit}
+                  </Text>
+                  <Text style={bodyStyle}>
+                    {formatGrowthAge(selected.gaDays, isEn)} · {isEn ? 'Trimester' : 'Tam cá nguyệt'} {selected.trimester}
+                  </Text>
+                  <Text style={bodyStyle}>
+                    {isEn ? 'Scan' : 'Siêu âm'} {formatIsoToDmy(selected.date)}
+                  </Text>
+                </View>
+                {points.length > 1 && (
+                  <View style={styles.visitControls}>
+                    {([
+                      { offset: -1, label: isEn ? 'Previous scan' : 'Lần siêu âm trước', icon: 'chevron-back' },
+                      { offset: 1, label: isEn ? 'Next scan' : 'Lần siêu âm sau', icon: 'chevron-forward' },
+                    ] as const).map(({ offset, label, icon }) => {
+                      const visit = points[index + offset];
+                      return (
+                        <Pressable
+                          key={offset}
+                          accessibilityRole="button"
+                          accessibilityLabel={label}
+                          accessibilityState={{ disabled: !visit }}
+                          disabled={!visit}
+                          onPress={() => visit && setSelectedId(visit.id)}
+                          style={[styles.visitButton, { backgroundColor: theme.surfaceAlt, opacity: visit ? 1 : 0.45 }]}
+                        >
+                          <Ionicons name={icon} size={20} color={theme.text} />
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                )}
+              </View>
+              <FetalGrowthChart
+                key={metric.id}
+                unit={metric.unit}
+                measurements={points}
+                references={curve}
+                throughGaDays={throughGaDays}
+                clinicalResults={clinicalResults}
+                dropCheckups={dropCheckups}
+                selectedId={selected.id}
+                onSelect={setSelectedId}
+              />
+              {selectedTrajectory?.dropAlert && (
+                <Text style={[bodyStyle, { color: theme.badgeWarnText }]}>
+                  {isEn ? 'The percentile dropped by more than 20 points. Share these two scans with your care team.' : 'Bách phân vị giảm hơn 20 điểm. Mẹ hãy trao đổi với bác sĩ về hai lần siêu âm này.'}
+                </Text>
+              )}
+              {(!band || !position) && (
+                <Text style={bodyStyle} accessibilityLiveRegion="polite">
+                  {!reference || reference.status === 'loading'
+                    ? (isEn ? 'Loading growth reference…' : 'Đang tải vùng tham chiếu…')
+                    : reference.status === 'error'
+                      ? (isEn ? 'Couldn’t load the reference range. Pull down to retry.' : 'Chưa thể tải vùng tham chiếu. Mẹ kéo xuống để thử lại.')
+                      : !curve?.size
+                        ? (isEn ? 'Reference data is not available for this measurement.' : 'Bảng tham chiếu chưa có dữ liệu cho chỉ số này.')
+                        : (isEn ? 'No reference range at this gestational age.' : 'Chưa có vùng tham chiếu ở tuổi thai này.')}
+                </Text>
+              )}
+              {chartReference && !trajectory && (
+                <Text style={bodyStyle}>
+                  {isEn ? 'Change between scans is temporarily unavailable.' : 'Chưa tải được thay đổi giữa các lần siêu âm.'}
+                </Text>
+              )}
+              <Pressable accessibilityRole="button" onPress={openGuide} style={styles.guideButton}>
+                <Ionicons name="book-outline" size={19} color={theme.tealText} />
+                <Text style={[fontStyle(14, { min: 14 }), styles.guideLabel, { color: theme.tealText }]}>
+                  {isEn ? 'Sources · ISUOG (2019), Hadlock (1984)' : 'Tài liệu · ISUOG (2019), Hadlock (1984)'}
+                </Text>
+              </Pressable>
+              {pending && (
+                <Text style={bodyStyle}>
+                  {isEn ? 'A more recent result is waiting for confirmation.' : 'Có kết quả gần đây đang chờ xác nhận.'}
+                </Text>
+              )}
+            </View>
+
+            <View style={[cardStyle, warningStyle]} accessibilityLiveRegion="polite">
+              <Text accessibilityRole="header" style={titleStyle}>
+                {isEn ? 'Follow-up guidance' : 'Mức theo dõi của lần khám'}
