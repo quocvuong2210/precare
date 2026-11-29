@@ -428,3 +428,138 @@ export default function ChartsScreen({ navigation }: BottomTabScreenProps<MainTa
             <View style={[cardStyle, warningStyle]} accessibilityLiveRegion="polite">
               <Text accessibilityRole="header" style={titleStyle}>
                 {isEn ? 'Follow-up guidance' : 'Mức theo dõi của lần khám'}
+              </Text>
+              {warningCopy ? (
+                <>
+                  <Text style={[titleStyle, { color: warningColor }]}>{warningCopy.title}</Text>
+                  <Text style={bodyStyle}>{warningCopy.body}</Text>
+                  {warningLevel !== validSavedLevel && !selectedTrajectory?.dropAlert && (
+                    <Text style={bodyStyle}>
+                      {isEn ? 'This level reflects the position of the measurement in the reference band.' : 'Mức theo dõi này dựa trên vị trí số đo so với dải tham chiếu.'}
+                    </Text>
+                  )}
+                </>
+              ) : savedResult ? (
+                <Text style={bodyStyle}>
+                  {isEn ? 'The saved assessment has no biometric comparison for this visit.' : 'Đánh giá đã lưu chưa có đối chiếu số đo của lần khám này.'}
+                </Text>
+              ) : (
+                <Text style={bodyStyle}>
+                  {clinical.status === 'loading'
+                    ? (isEn ? 'Loading clinical assessment…' : 'Đang tải đánh giá lâm sàng…')
+                    : clinical.status === 'error'
+                      ? (isEn ? 'Couldn’t load the clinical assessment. Pull down to retry.' : 'Chưa thể tải đánh giá lâm sàng. Mẹ kéo xuống để thử lại.')
+                      : (isEn ? 'No saved clinical assessment for this visit yet.' : 'Lần khám này chưa có kết quả đánh giá lâm sàng đã lưu.')}
+                </Text>
+              )}
+            </View>
+
+            <Text style={[fontStyle(13, { lineHeight: 19, min: 12 }), { color: theme.muted }]}>
+              {isEn
+                ? 'The chart helps you follow this measurement. Your care team assesses your baby’s growth using the full set of scan results.'
+                : 'Biểu đồ giúp mẹ theo dõi từng chỉ số. Bác sĩ đánh giá sự phát triển của bé dựa trên toàn bộ kết quả khám và siêu âm.'}
+            </Text>
+          </>
+        )}
+      </ScrollView>
+
+      <Modal transparent visible={showInfo} animationType="fade" onRequestClose={() => setShowInfo(false)}>
+        <View style={[styles.overlay, { backgroundColor: theme.overlay }]}>
+          <Pressable style={StyleSheet.absoluteFill} accessible={false} onPress={() => setShowInfo(false)} />
+          <View accessibilityViewIsModal style={[cardStyle, styles.dialog]}>
+            <Text accessibilityRole="header" style={titleStyle}>{isEn ? 'Chart guide and sources' : 'Cách đọc và nguồn tham chiếu'}</Text>
+            <ScrollView contentContainerStyle={styles.guideContent}>
+              <Text style={bodyStyle}>
+                {isEn
+                  ? 'Tap inside the chart to line up the reference markers at the same gestational age. Use + and − to zoom around that age. Tap a scan dot to open the confirmed measurement.'
+                  : 'Chạm trong biểu đồ để đặt các dấu tham chiếu thẳng hàng theo cùng tuổi thai. Dùng + và − để xem kỹ quanh tuổi thai đó. Chạm chấm số đo để mở lần siêu âm đã xác nhận.'}
+              </Text>
+              <Text style={bodyStyle}>
+                {isEn
+                  ? 'The green band is P10–P90. At the same age, about 5% of the reference group is below P5, 50% is below the median (P50), and 95% is below P95.'
+                  : 'Vùng xanh là dải P10–P90. Trong nhóm tham chiếu cùng tuổi thai, khoảng 5% có số đo dưới P5, 50% dưới trung vị P50 và 95% dưới P95.'}
+              </Text>
+              {metric.id === 'bpd' && (
+                <Text style={bodyStyle}>
+                  {isEn ? 'BPD measures the width of your baby’s head.' : 'Đường kính lưỡng đỉnh (BPD) là số đo bề ngang đầu bé.'}
+                </Text>
+              )}
+              <Text style={bodyStyle}>
+                {isEn
+                  ? 'PreCare uses the versioned LMS table from its server. P50 comes from the table, and P5 and P95 use its LMS parameters. Each chart uses one reference table. The band extends up to two weeks beyond the current gestational age, within available data.'
+                  : 'PreCare dùng bảng LMS có phiên bản từ máy chủ. P50 lấy từ bảng, P5 và P95 tính từ hệ số LMS. Mỗi biểu đồ dùng một bảng duy nhất. Dải được vẽ tối đa đến hai tuần sau tuổi thai hiện tại, trong phạm vi bảng có dữ liệu.'}
+              </Text>
+              <Text style={bodyStyle}>
+                {isEn
+                  ? 'Green indicates routine follow-up, yellow indicates a result to discuss, and red indicates that the saved assessment calls for prompt clinical review.'
+                  : 'Xanh là theo dõi định kỳ, vàng là nên trao đổi với bác sĩ và đỏ là kết quả đánh giá đã lưu cần bác sĩ xem sớm.'}
+              </Text>
+              <Text accessibilityRole="header" style={titleStyle}>{isEn ? 'Supporting publications' : 'Tài liệu chuyên môn'}</Text>
+              <Pressable
+                accessibilityRole="link"
+                style={styles.sourceLink}
+                onPress={() => openSource(INTERGROWTH_TABLE_ROOT + INTERGROWTH_TABLES[metric.id])}
+              >
+                <Text style={[titleStyle, { color: theme.tealText }]}>
+                  {isEn ? 'Published INTERGROWTH-21st table' : 'Bảng công bố INTERGROWTH-21st'}
+                </Text>
+                <Text style={bodyStyle}>{metric[language]} · P5, P50, P95</Text>
+              </Pressable>
+              {metric.id === 'efw' && (
+                <Text style={bodyStyle}>
+                  {isEn
+                    ? 'Some weight centiles in the PreCare LMS table differ from the published INTERGROWTH-21st table. Your care team can interpret your scan using its clinical reference.'
+                    : 'Một số mốc cân nặng trong bảng LMS PreCare chênh với bảng INTERGROWTH-21st công bố. Bác sĩ sẽ đối chiếu kết quả theo bảng tham chiếu dùng tại nơi khám.'}
+                </Text>
+              )}
+              {REFERENCES.map((source) => (
+                <Pressable
+                  key={source.url}
+                  accessibilityRole="link"
+                  style={styles.sourceLink}
+                  onPress={() => openSource(source.url)}
+                >
+                  <Text style={[titleStyle, { color: theme.tealText }]}>{source.title}</Text>
+                  <Text style={bodyStyle}>{source[language]}</Text>
+                </Pressable>
+              ))}
+              {sourceLinkError && (
+                <Text style={bodyStyle} accessibilityLiveRegion="polite">
+                  {isEn ? 'Couldn’t open the publication.' : 'Chưa mở được tài liệu.'}
+                </Text>
+              )}
+            </ScrollView>
+            <Pressable accessibilityRole="button" style={[styles.action, { backgroundColor: theme.tealSoft }]} onPress={() => setShowInfo(false)}>
+              <Text style={[titleStyle, { color: theme.tealText }]}>{isEn ? 'Got it' : 'Đã hiểu'}</Text>
+            </Pressable>
+          </View>
+        </View>
+      </Modal>
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: { flex: 1 },
+  content: { width: '100%', maxWidth: 640, alignSelf: 'center', padding: 16, paddingBottom: 28, gap: 13 },
+  metricScroll: { flexGrow: 0, marginHorizontal: -16 },
+  metricButtons: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, paddingVertical: 2 },
+  metricButton: { flexShrink: 0, minHeight: 42, paddingHorizontal: 15, paddingVertical: 9, alignItems: 'center', justifyContent: 'center', borderWidth: 1.5, borderRadius: 21 },
+  metricLabel: { fontWeight: '600', textAlign: 'center' },
+  metricTitle: { marginHorizontal: 2 },
+  title: { fontWeight: '700' },
+  card: { borderWidth: 1, borderRadius: 16, padding: 14, gap: 8 },
+  state: { paddingVertical: 21, alignItems: 'flex-start', gap: 9 },
+  readingRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 4 },
+  reading: { flexGrow: 1, flexShrink: 1, gap: 2 },
+  value: { fontWeight: '700' },
+  visitControls: { flexDirection: 'row', gap: 4 },
+  visitButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 12 },
+  action: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 14, borderRadius: 11, alignSelf: 'flex-start', marginTop: 3 },
+  overlay: { flex: 1, padding: 20, justifyContent: 'center', alignItems: 'center' },
+  dialog: { width: '100%', maxWidth: 440, maxHeight: '88%', padding: 18, gap: 12 },
+  guideContent: { gap: 12, paddingBottom: 3 },
+  guideButton: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 8 },
+  guideLabel: { flexShrink: 1, fontWeight: '600' },
+  sourceLink: { minHeight: 44, justifyContent: 'center' },
+});
