@@ -1483,61 +1483,61 @@ async function getIngestAuthHeaders(isJson = false): Promise<Record<string, stri
  * Bỏ qua hoàn toàn WinterCG expo/fetch để không bị lỗi "Unsupported FormDataPart implementation"
  * trên Expo SDK 52+ / 57 và React Native New Architecture.
  */
-  console.log(`Tải lên file đơn lẻ "${file.name}" thành công!`);
-  return data;
-}
+export async function uploadMultipartViaXHR<T = any>(
+  url: string,
+  formData: FormData,
+  token?: string
+): Promise<T> {
+  const authToken =
+    token || currentAccessToken || (await getStoredAccessToken()) || '';
 
-// 2. POST /api/v1/ingest/upload-batch — Tải lên hàng loạt nhiều phiếu khám (Batch Upload)
-export async function ingestUploadBatch(
-  files: IngestFilePayload[],
-  profileId?: string,
-  options?: { checkupId?: string | null; documentType?: string }
-): Promise<{ success: boolean; data: IngestBatchResponseData; message: string }> {
-  const validProfileId =
-    profileId && profileId !== 'profile_demo_01'
-      ? profileId
-      : await ensureActivePregnancyProfileId();
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', url, true);
+    xhr.setRequestHeader('Accept', 'application/json');
+    if (authToken) {
+      xhr.setRequestHeader('Authorization', `Bearer ${authToken}`);
+    }
+    // LƯU Ý: Không set thủ công Content-Type để React Native tự động gán boundary chính xác
 
-  console.log(
-    `[API 2/8] Đang tải lên hàng loạt ${files.length} file (pregnancy_profile_id=${validProfileId})...`
-  );
+    xhr.onload = () => {
+      try {
+        const text = xhr.responseText;
+        let json: any = {};
+        try {
+          json = JSON.parse(text);
+        } catch {
+          json = { message: text };
+        }
 
-  const formData = new FormData();
-  files.forEach((f) => {
-    formData.append('files', {
-      uri: f.uri,
-      name: f.name,
-      type: f.type || 'application/pdf',
-    } as any);
-  });
-  formData.append('pregnancy_profile_id', validProfileId);
+        if (xhr.status >= 200 && xhr.status < 300) {
+          resolve(json);
+        } else {
+          const detailMsg =
+            json?.detail?.message ||
+            (typeof json?.detail === 'string' ? json.detail : null) ||
+            json?.message ||
+            `HTTP ${xhr.status}: ${xhr.statusText || 'Yêu cầu tải lên thất bại'}`;
+          reject(new Error(detailMsg));
+        }
+      } catch (err: any) {
+        reject(new Error(err?.message || 'Lỗi xử lý phản hồi từ máy chủ.'));
+      }
+    };
 
-  if (options?.checkupId) {
-    formData.append('checkup_id', options.checkupId);
-  }
-  if (options?.documentType) {
-    formData.append('document_type', options.documentType);
-  }
-
-  const data: any = await uploadParaclinicalFile(
-    `${API_BASE_URL}/ingest/upload-batch`,
-    formData
-  );
-
-  console.log(`Tải lên hàng loạt (${files.length} file) thành công!`);
-  return data;
-}
-
-// 3. GET /api/v1/ingest/tasks/{task_id}/status — Polling tiến trình tác vụ Celery đơn lẻ
-export async function getIngestTaskStatus(
-  taskId: string
-): Promise<{ success: boolean; data: IngestTaskStatusData }> {
-  console.log(
-    `[API 3/8] Đang kiểm tra trạng thái Task Celery: ${taskId} (GET /api/v1/ingest/tasks/${taskId}/status)...`
-  );
-  const headers = await getIngestAuthHeaders(false);
-  const response = await fetch(
-    `${API_BASE_URL}/ingest/tasks/${encodeURIComponent(taskId)}/status`,
+    xhr.onerror = () => {
+      console.log(`[XHR Error Event] status=${xhr.status}, response=${xhr.responseText}`);
+      if (xhr.status > 0) {
+        try {
+          const json = JSON.parse(xhr.responseText);
+          const msg =
+            json?.detail?.message ||
+            (typeof json?.detail === 'string' ? json.detail : null) ||
+            json?.message;
+          if (msg) {
+            reject(new Error(msg));
+            return;
+          }
     {
       method: 'GET',
       headers,
