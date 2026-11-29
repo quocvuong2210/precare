@@ -273,61 +273,61 @@ export default function ChartsScreen({ navigation }: BottomTabScreenProps<MainTa
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
-            style={StyleSheet.absoluteFill}
-            accessibilityRole="button"
-            accessibilityLabel={isEn ? 'Close info' : 'Đóng thông tin'}
-            onPress={() => setShowInfo(false)}
-          />
-          <View accessibilityViewIsModal style={[s.dialog, { backgroundColor: theme.surface }]}>
-            <Text style={[s.cardTitle, fontStyle(16, { lineHeight: 22, min: 14.5 }), { color: theme.text }]}>
-              {isEn ? 'About growth charts' : 'Về biểu đồ tăng trưởng'}
-            </Text>
-            <Text style={[s.explanationText, fontStyle(15, { lineHeight: 23, min: 14 }), { color: theme.muted }]}>
-              {isEn
-                ? 'Select a metric and tap any data point or week label to view values. Current values and bands are UI sample data, not your medical record.'
-                : 'Chọn một chỉ số và chạm vào điểm đo hoặc mốc tuần để xem giá trị tương ứng. Các giá trị và vùng màu đang dùng dữ liệu minh họa, chưa phải kết quả khám của mẹ hoặc tiêu chuẩn y khoa.'}
-            </Text>
-            <Pressable accessibilityRole="button" style={s.closeButton} onPress={() => setShowInfo(false)}>
-              <Text style={[s.closeText, fontStyle(15, { min: 14 })]}>{isEn ? 'Got it' : 'Đã hiểu'}</Text>
-            </Pressable>
-          </View>
-        </View>
-      </Modal>
-    </SafeAreaView>
-  );
-}
+          style={styles.metricScroll}
+          contentContainerStyle={styles.metricButtons}
+        >
+          {METRICS.map((item) => {
+            const isSelected = item.id === metric.id;
+            const labelColor = isSelected ? theme.badgeGreenText : theme.text;
+            return (
+              <Pressable
+                key={item.id}
+                accessibilityRole="button"
+                accessibilityLabel={item[language]}
+                accessibilityState={{ selected: isSelected }}
+                onPress={() => { if (!isSelected) selectMetric(item.id); }}
+                style={({ pressed }) => [
+                  styles.metricButton,
+                  {
+                    backgroundColor: isSelected ? theme.badgeGreenBg : theme.surface,
+                    borderColor: isSelected ? theme.badgeGreenText : theme.border,
+                    opacity: pressed ? 0.8 : 1,
+                  },
+                ]}
+              >
+                <Text
+                  numberOfLines={1}
+                  style={[styles.metricLabel, fontStyle(14, { min: 12, max: 17 }), { color: labelColor }]}
+                >
+                  {item.short[language]}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
+        <Text accessibilityRole="header" style={[titleStyle, styles.metricTitle]}>{metric[language]}</Text>
 
-const s = StyleSheet.create({
-  flex: { flex: 1 },
-  container: { flex: 1 },
-  header: { height: 56, paddingHorizontal: 18, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, borderBottomWidth: 1 },
-  headerButton: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
-  headerTitle: { fontSize: 18, fontWeight: '700', flexShrink: 1 },
-  content: { paddingBottom: 24, width: '100%', maxWidth: 600, alignSelf: 'center' },
-  selectorButton: { minHeight: 44, paddingHorizontal: 18, paddingVertical: 10, borderWidth: 1, borderRadius: 18, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
-  selectorText: { fontSize: 15, fontWeight: '500' },
-  option: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 18 },
-  body: { padding: 18 },
-  card: { borderWidth: 1, borderRadius: 16, padding: 15 },
-  cardHeader: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 14 },
-  cardTitle: { fontSize: 16, fontWeight: '700', lineHeight: 22 },
-  subtitle: { fontSize: 13.5, marginTop: 3, lineHeight: 19 },
-  valueBadge: { fontSize: 14, fontWeight: '700', paddingHorizontal: 9, paddingVertical: 6, borderRadius: 5, overflow: 'hidden' },
-  chart: { height: 198, borderRadius: 10, position: 'relative' },
-  range: { position: 'absolute' },
-  gridline: { position: 'absolute', height: 1 },
-  yLabel: { position: 'absolute', left: 0, width: 42, textAlign: 'right', fontSize: 10.5 },
-  segment: { position: 'absolute', height: 2, borderRadius: 1 },
-  pointTarget: { position: 'absolute', width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
-  dot: { height: 4, width: 4, backgroundColor: colors.primary, borderRadius: 2, borderWidth: 1, borderColor: colors.white },
-  selectedDot: { height: 10, width: 10, borderRadius: 5, borderWidth: 3, backgroundColor: '#FB7185', borderColor: '#FFD5DD' },
-  weekTarget: { position: 'absolute', top: 167, width: 40, height: 30, alignItems: 'center', justifyContent: 'center' },
-  week: { fontSize: 11.5 },
-  legend: { flexDirection: 'row', justifyContent: 'center', flexWrap: 'wrap', gap: 14, paddingTop: 13 },
-  legendItem: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  legendBox: { width: 10, height: 9 },
-  legendLine: { width: 12, height: 2, backgroundColor: colors.primary },
-  legendText: { fontSize: 12.5 },
+        {data.status !== 'ready' ? (
+          <View style={[cardStyle, styles.state]} accessibilityLiveRegion="polite">
+            {data.status === 'loading' ? (
+              <>
+                <ActivityIndicator color={theme.tealText} />
+                <Text style={bodyStyle}>{isEn ? 'Loading ultrasound results…' : 'Đang tải kết quả siêu âm…'}</Text>
+              </>
+            ) : data.status === 'no-profile' ? (
+              <>
+                <Text style={titleStyle}>{isEn ? 'No active pregnancy profile' : 'Chưa có hồ sơ thai kỳ đang theo dõi'}</Text>
+                <Text style={bodyStyle}>{isEn ? 'Open your profile to add your pregnancy details.' : 'Mẹ có thể cập nhật thông tin thai kỳ trong mục Hồ sơ.'}</Text>
+                <Pressable onPress={() => navigation.navigate('Records')} accessibilityRole="button" style={[styles.action, { backgroundColor: theme.tealSoft }]}>
+                  <Text style={[titleStyle, { color: theme.tealText }]}>{isEn ? 'Open profile' : 'Mở hồ sơ'}</Text>
+                </Pressable>
+              </>
+            ) : (
+              <>
+                <Text style={titleStyle}>{isEn ? 'Couldn’t load ultrasound results' : 'Chưa thể tải kết quả siêu âm'}</Text>
+                <Text style={bodyStyle}>{isEn ? 'Check your connection and try again.' : 'Mẹ kiểm tra kết nối rồi thử tải lại nhé.'}</Text>
+                <Pressable onPress={refresh} accessibilityRole="button" style={[styles.action, { backgroundColor: theme.tealSoft }]}>
+                  <Text style={[titleStyle, { color: theme.tealText }]}>{isEn ? 'Try again' : 'Thử lại'}</Text>
   explanation: { marginTop: 18 },
   explanationText: { fontSize: 15, lineHeight: 23, marginTop: 9 },
   footnote: { marginTop: 18, fontSize: 12.5, lineHeight: 18, fontWeight: '600' },
