@@ -108,3 +108,113 @@ test('derives P5 and P95 from both linear and log-normal LMS references', () => 
   const logNormal = getGrowthPercentiles(logarithmic);
   assert.ok(Math.abs(normal.p5 - 83.55146373048528) < 1e-8);
   assert.equal(normal.p50, 100);
+  assert.ok(Math.abs(normal.p95 - 116.44853626951472) < 1e-8);
+  assert.ok(Math.abs(logNormal.p95 - 117.87863151706772) < 1e-6);
+  assert.equal(getGrowthPercentiles({ ...linear, s_value: 0 }), undefined);
+});
+
+test('reference horizon rolls forward by two weeks without changing when a scan is selected', () => {
+  const measurements = [{ gaDays: 234 }, { gaDays: 205 }];
+  assert.equal(getGrowthHorizon(280, measurements), 294);
+  assert.equal(getGrowthHorizon(287, measurements), 301);
+  assert.equal(getGrowthHorizon(undefined, measurements), 248);
+
+  const references = new Map([234, 294, 295].map((days) => [days, point('hadlock', days, 470, 641)]));
+  const shown = splitGrowthReferences(references, getGrowthHorizon(280, measurements));
+  assert.deepEqual(Array.from(shown, (segment) => segment[0].ga_days), [234, 294]);
+});
+
+test('flags outside-band measurements and preserves the most serious saved warning', () => {
+  assert.equal(getGrowthWarningLevel('within'), 'green');
+  assert.equal(getGrowthWarningLevel('above'), 'yellow');
+  assert.equal(getGrowthWarningLevel('below', 'green'), 'yellow');
+  assert.equal(getGrowthWarningLevel('within', 'yellow'), 'yellow');
+  assert.equal(getGrowthWarningLevel('within', 'red'), 'red');
+  assert.equal(getGrowthWarningLevel('below', 'red'), 'red');
+  assert.equal(getGrowthWarningLevel(undefined), undefined);
+});
+
+test('zoom keeps the selected age visible, respects chart edges, and resets to the full range', () => {
+  const viewport = (focus, zoom, first = 98, last = 286) => {
+    const { startDay, endDay } = getGrowthViewport(first, last, focus, zoom);
+    return [startDay, endDay];
+  };
+  assert.deepEqual(viewport(224, 1), [98, 286]);
+  assert.deepEqual(viewport(224, 2), [177, 271]);
+  assert.deepEqual(viewport(224, 4), [201, 248]);
+  assert.deepEqual(viewport(98, 4), [98, 145]);
+  assert.deepEqual(viewport(286, 4), [239, 286]);
+  assert.deepEqual(viewport(150, 4, 146, 158), [149, 152]);
+  assert.deepEqual(viewport(224, 16), [218, 230]);
+  assert.deepEqual(viewport(224, 32), [221, 227]);
+  assert.deepEqual(viewport(149, 32, 146, 158), [148, 151]);
+  assert.deepEqual(viewport(286, 32), [280, 286]);
+});
+
+test('a chart touch uses only the horizontal position and snaps to an exact gestational day', () => {
+  assert.equal(getGrowthDayAtPosition(0, 300, 224, 230), 224);
+  assert.equal(getGrowthDayAtPosition(74, 300, 224, 230), 225);
+  assert.equal(getGrowthDayAtPosition(76, 300, 224, 230), 226);
+  assert.equal(getGrowthDayAtPosition(300, 300, 224, 230), 230);
+  assert.equal(getGrowthDayAtPosition(310, 300, 224, 230), 230);
+  assert.equal(getGrowthDayAtPosition(40, 0, 224, 230), undefined);
+});
+
+test('the comparison marker follows the drawn line only between confirmed scans', () => {
+  const points = [
+    { id: 'early', gaDays: 220, value: 250 },
+    { id: 'early-second', gaDays: 220, value: 260 },
+    { id: 'late', gaDays: 230, value: 290 },
+  ];
+  assert.equal(getGrowthLineValue(points, 219), undefined);
+  assert.equal(getGrowthLineValue(points, 231), undefined);
+  assert.equal(getGrowthLineValue([points[0]], 221), undefined);
+  assert.equal(getGrowthLineValue(points, 220).value, 260);
+  assert.equal(getGrowthLineValue(points, 220, 'early').value, 250);
+  assert.equal(getGrowthLineValue(points, 230).isMeasured, true);
+  const mid = getGrowthLineValue(points, 225);
+  assert.equal(mid.value, 275);
+  assert.equal(mid.isMeasured, false);
+  assert.equal(formatGrowthDifference(mid.value, 280, false, 'mm'), 'Thấp hơn 5 mm');
+  assert.equal(formatGrowthDifference(mid.value, 270, false, 'mm'), 'Cao hơn 5 mm');
+  assert.equal(formatGrowthDifference(mid.value, 275, false, 'mm'), 'Gần bằng mốc');
+});
+
+test('trajectory trend requires both verified visits and an unchanged LMS standard', () => {
+  const earlier = { id: 'visit-a', biometricDataId: 'bio-a', gaDays: 196, date: '2026-06-01', value: 1175 };
+  const later = { id: 'visit-b', biometricDataId: 'bio-b', gaDays: 224, date: '2026-06-29', value: 1620 };
+  const prior = { biometric_data_id: 'bio-a', checkup_id: 'visit-a', ga_days: 196, checkup_date: earlier.date, value: 1175, percentile: 63 };
+  const current = {
+    biometric_data_id: 'bio-b', checkup_id: 'visit-b', ga_days: 224, checkup_date: later.date, value: 1620,
+    percentile: 38, delta_value_from_prev: 445, delta_percentile_from_prev: -25, is_trajectory_drop_alert: true,
+  };
+  const trajectory = { metric: 'efw', standard: 'intergrowth_21st', lms_version: 'v1.0', measurements: [prior, current] };
+  const references = new Map([
+    [196, point('intergrowth_21st', 196, 930, 1280)],
+    [224, point('intergrowth_21st', 224, 1480, 2050)],
+  ]);
+
+  const joined = getVerifiedTrajectoryDetails(trajectory, later, [earlier, later], references);
+  assert.equal(joined.percentile, 38);
+  assert.equal(joined.deltaPercentile, -25);
+  assert.equal(joined.deltaValue, 445);
+  assert.equal(joined.dropAlert, true);
+  assert.equal(getGrowthWarningLevel('within', 'green', joined.dropAlert), 'yellow');
+  assert.equal(getGrowthWarningLevel('within', 'red', joined.dropAlert), 'red');
+
+  const pendingPredecessor = getVerifiedTrajectoryDetails(trajectory, later, [later], references);
+  assert.equal(pendingPredecessor.percentile, 38);
+  assert.equal(pendingPredecessor.deltaPercentile, null);
+  assert.equal(pendingPredecessor.dropAlert, false);
+  assert.equal(getVerifiedTrajectoryDetails(trajectory, { ...later, value: 1600 }, [earlier, later], references), undefined);
+
+  references.set(196, point('hadlock', 196, 850, 1220));
+  const mixedReferences = getVerifiedTrajectoryDetails(trajectory, later, [earlier, later], references);
+  assert.equal(mixedReferences.deltaPercentile, null);
+  assert.equal(mixedReferences.dropAlert, false);
+
+  references.set(224, point('hadlock', 224, 1450, 2000));
+  assert.equal(getVerifiedTrajectoryDetails(trajectory, later, [earlier, later], references), undefined);
+});
+
+test('chart JSX places rendered text inside a Text component', () => {
