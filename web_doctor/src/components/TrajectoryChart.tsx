@@ -288,13 +288,18 @@ export const TrajectoryChart: React.FC<TrajectoryChartProps> = ({
     trajectory?.standard === 'hadlock' ? 'Hadlock LMS' : 'INTERGROWTH-21st';
 
   const chartData = useMemo<ChartDatum[]>(() => {
-    if (trajectory && trajectory.lms_curve.length > 0) {
-      const pointByGa = new Map<number, TrajectoryPoint>();
-      trajectory.measurements.forEach((m) => {
-        pointByGa.set(m.ga_days, m);
-      });
+    const baseCurve =
+      trajectory && trajectory.lms_curve.length > 0
+        ? trajectory.lms_curve
+        : generateFallbackHadlockCurves(metricKey.toUpperCase());
 
-      const merged: ChartDatum[] = trajectory.lms_curve.map((c) => {
+    const pointByGa = new Map<number, TrajectoryPoint>();
+    (trajectory?.measurements ?? []).forEach((m) => {
+      pointByGa.set(m.ga_days, m);
+    });
+
+    if (pointByGa.size > 0 || (trajectory && trajectory.lms_curve.length > 0)) {
+      const merged: ChartDatum[] = baseCurve.map((c) => {
         const pt = pointByGa.get(c.ga_days);
         if (pt) pointByGa.delete(c.ga_days);
         return {
@@ -314,7 +319,6 @@ export const TrajectoryChart: React.FC<TrajectoryChartProps> = ({
         };
       });
 
-      // Include any measurements whose exact ga_days wasn't on a sampled curve day
       pointByGa.forEach((pt) => {
         const nearest = merged.reduce<ChartDatum | null>((best, curr) => {
           if (!best) return curr;
@@ -365,7 +369,7 @@ export const TrajectoryChart: React.FC<TrajectoryChartProps> = ({
         patient_val: match ? match.val : null,
       };
     });
-  }, [trajectory, biometricType, patientData]);
+  }, [trajectory, biometricType, metricKey, patientData]);
 
   const summary = trajectory?.summary;
   const measurements = trajectory?.measurements ?? [];
