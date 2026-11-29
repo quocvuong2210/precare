@@ -218,3 +218,113 @@ Tham số LMS:
 ```
 
 **Đoạn code trong dự án:**
+```python
+def _intergrowth_bpd(ga_days: int) -> Tuple[float, float, float]:
+    g = ga_days / 7.0
+    ln_g = math.log(g)
+    mean = 5.60878 + (0.158369 * (g ** 2)) - (0.00256379 * (g ** 3))
+    sd = math.exp(
+        0.101242
+        + (0.00150557 * (g ** 3))
+        - (0.000771535 * (g ** 3) * ln_g)
+        + (0.0000999638 * (g ** 3) * (ln_g ** 2))
+    )
+    return 1.0, mean, sd / mean
+```
+- **Trang hiển thị trên Mobile App:** Tab **Biểu đồ** → nút **`Ngang đầu`** (`id: 'bpd'`) tại [`ChartsScreen.tsx`](file:///d:/HOC-TAP/NCKH/precare/precare/mobile_app/src/screens/ChartsScreen.tsx#L43).
+- **Link file công thức:** [`backend/app/services/growth_reference_seeder.py`](file:///d:/HOC-TAP/NCKH/precare/precare/backend/app/services/growth_reference_seeder.py#L63-L73)
+- **Tài liệu chứng minh (xem trực tiếp):**
+  - **File PDF bảng chuẩn chính thức INTERGROWTH-21st BPD:** https://intergrowth21.com/sites/default/files/2023-01/grow_fetal-ct_bpd_table.pdf
+  - **Bài báo gốc The Lancet (2014):** https://www.sciencedirect.com/science/article/pii/S0140673614614902
+
+#### 2) Theo chuẩn Hadlock (98 đến 287 ngày)
+
+**Công thức toán học:**
+```text
+BPD trung bình M = max(20 ; -23,3 + 4,43 × g - 0,0282 × g^2)
+Độ lệch chuẩn SD = 0,05 × M
+
+Tham số LMS:
+  L = 1
+  M = max(20 ; -23,3 + 4,43 × g - 0,0282 × g^2)
+  S = 0,05
+```
+
+**Đoạn code trong dự án:**
+```python
+def _hadlock_bpd(ga_days: int) -> Tuple[float, float, float]:
+    g = ga_days / 7.0
+    expected = max(20.0, -23.3 + (4.43 * g) - (0.0282 * (g ** 2)))
+    return 1.0, expected, 0.05
+```
+- **Link file công thức:** [`growth_reference_seeder.py`](file:///d:/HOC-TAP/NCKH/precare/precare/backend/app/services/growth_reference_seeder.py#L118-L121) và [`constants.py`](file:///d:/HOC-TAP/NCKH/precare/precare/analysis_service/app/core/constants.py#L11-L16)
+- **Tài liệu chứng minh:** Hadlock FP et al. (Radiology 1984): https://pubs.rsna.org/doi/10.1148/radiology.152.2.6691115
+
+---
+
+### B.3. Chu vi vòng đầu — `HC` (đơn vị: `mm`)
+
+#### 1) Theo chuẩn INTERGROWTH-21st (98 đến 287 ngày)
+
+**Công thức toán học:**
+```text
+mean = -28,2849 + 1,69267 × g^2 - 0,397485 × g^2 × ln(g)
+SD   = 1,98735 + 0,0136772 × g^3 - 0,00726264 × g^3 × ln(g) + 0,000976253 × g^3 × (ln(g))^2
+
+Tham số LMS:
+  L = 1
+  M = mean
+  S = SD / mean
+```
+
+**Đoạn code trong dự án:**
+```python
+def _intergrowth_hc(ga_days: int) -> Tuple[float, float, float]:
+    g = ga_days / 7.0
+    ln_g = math.log(g)
+    mean = -28.2849 + (1.69267 * (g ** 2)) - (0.397485 * (g ** 2) * ln_g)
+    sd = (
+        1.98735
+        + (0.0136772 * (g ** 3))
+        - (0.00726264 * (g ** 3) * ln_g)
+        + (0.000976253 * (g ** 3) * (ln_g ** 2))
+    )
+    return 1.0, mean, sd / mean
+```
+- **Trang hiển thị trên Mobile App:** Tab **Biểu đồ** → nút **`Vòng đầu`** (`id: 'hc'`) tại [`ChartsScreen.tsx`](file:///d:/HOC-TAP/NCKH/precare/precare/mobile_app/src/screens/ChartsScreen.tsx#L44).
+- **Link file công thức:** [`backend/app/services/growth_reference_seeder.py`](file:///d:/HOC-TAP/NCKH/precare/precare/backend/app/services/growth_reference_seeder.py#L76-L86)
+- **Tài liệu chứng minh (xem trực tiếp):**
+  - **File PDF bảng chuẩn chính thức INTERGROWTH-21st HC:** https://intergrowth21.com/sites/default/files/2023-01/grow_fetal-ct_hc_table.pdf
+  - **Bài báo gốc The Lancet (2014):** https://www.sciencedirect.com/science/article/pii/S0140673614614902
+
+#### 2) Theo chuẩn Hadlock (98 đến 287 ngày)
+
+**Công thức toán học:**
+```text
+HC trung bình M = max(40 ; -17,8 + 12,58 × g - 0,12 × g^2)
+Độ lệch chuẩn SD = 0,04 × M
+
+Tham số LMS:
+  L = 1
+  M = max(40 ; -17,8 + 12,58 × g - 0,12 × g^2)
+  S = 0,04
+```
+
+**Đoạn code trong dự án:**
+```python
+def _hadlock_hc(ga_days: int) -> Tuple[float, float, float]:
+    g = ga_days / 7.0
+    expected = max(40.0, -17.8 + (12.58 * g) - (0.12 * (g ** 2)))
+    return 1.0, expected, 0.04
+```
+- **Link file công thức:** [`growth_reference_seeder.py`](file:///d:/HOC-TAP/NCKH/precare/precare/backend/app/services/growth_reference_seeder.py#L124-L127) và [`constants.py`](file:///d:/HOC-TAP/NCKH/precare/precare/analysis_service/app/core/constants.py#L18-L23)
+- **Tài liệu chứng minh:** Hadlock FP et al. (Radiology 1984): https://pubs.rsna.org/doi/10.1148/radiology.152.2.6691115
+
+---
+
+### B.4. Chu vi vòng bụng — `AC` (đơn vị: `mm`)
+
+#### 1) Theo chuẩn INTERGROWTH-21st (98 đến 287 ngày)
+
+**Công thức toán học:**
+```text
