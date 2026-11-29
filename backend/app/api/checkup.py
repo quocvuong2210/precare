@@ -1,5 +1,3 @@
-from datetime import date
-from decimal import Decimal
 from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.orm import Session
@@ -12,9 +10,9 @@ from app.models.checkup import Checkup
 from app.models.biometric_data import BiometricData
 from app.services.checkup_service import (
     evaluate_blood_pressure,
-    gestational_age_days,
     get_checkup_profile,
     get_patient_checkup_doctor,
+    stage_checkup,
 )
 from app.schemas.checkup import (
     CreateCheckupRequest,
@@ -113,12 +111,7 @@ def list_profile_checkups(
     return CheckupHistoryResponse(data=items)
 
 
-def calculate_gestational_age_from_edd(edd: date, checkup_date: date) -> GestationalAgeInfo:
-    """
-    Tự động nội suy tuổi thai gt từ EDD theo chuẩn lâm sàng ACOG:
-    gt = 280 - (EDD - checkup_date) (ngày)
-    """
-    gt_days = gestational_age_days(edd, checkup_date)
+def _checkup_age_info(gt_days: int) -> GestationalAgeInfo:
     weeks = gt_days // 7
     remaining_days = gt_days % 7
     formatted = f"{weeks}w{remaining_days}d"
@@ -157,52 +150,20 @@ def create_checkup(
     # 2. Xác định bác sĩ phụ trách (doctor_id) & trạng thái sinh trắc học
     if current_user.role == "doctor":
         assigned_doctor_id = current_user.id
-        bio_status = "verified"
         bio_verified_by = current_user.id
         action_name = "CREATE_CHECKUP"
         success_message = "Ghi nhận lần khám thành công"
     else:
         assigned_doctor_id = get_patient_checkup_doctor(db, profile)
-        bio_status = "pending_verification"
         bio_verified_by = None
         action_name = "SUBMIT_MANUAL_CHECKUP"
         success_message = "Đã gửi kết quả khám thành công. Dữ liệu đang chờ bác sĩ xác nhận."
 
-    # 3. Tự động tính tuổi thai gt
-    ga_info = calculate_gestational_age_from_edd(profile.edd, payload.checkup_date)
-
-    # 4. Tạo bản ghi checkup
-    new_checkup = Checkup(
-        pregnancy_profile_id=profile.id,
-        doctor_id=assigned_doctor_id,
-        checkup_date=payload.checkup_date,
-        gestational_age_days=ga_info.days,
-        weight_kg=Decimal(str(payload.weight_kg)) if payload.weight_kg is not None else None,
-        blood_pressure_systolic=payload.blood_pressure_systolic,
-        blood_pressure_diastolic=payload.blood_pressure_diastolic,
-        notes=payload.notes
-    )
-    db.add(new_checkup)
-    db.flush()  # Sinh ID cho checkup
-    # 5. Lưu chỉ số sinh trắc học (nếu có)
+    new_checkup = stage_checkup(db, profile, payload, assigned_doctor_id, verifier_id=bio_verified_by)
+    ga_info = _checkup_age_info(new_checkup.gestational_age_days)
+    bio = new_checkup.biometrics
     bio_response = None
-    if payload.biometrics:
-        b = payload.biometrics
-        bio = BiometricData(
-            pregnancy_profile_id=profile.id,
-            checkup_id=new_checkup.id,
-            gestational_age_days=ga_info.days,
-            bpd=Decimal(str(b.bpd)) if b.bpd is not None else None,
-            hc=Decimal(str(b.hc)) if b.hc is not None else None,
-            ac=Decimal(str(b.ac)) if b.ac is not None else None,
-            fl=Decimal(str(b.fl)) if b.fl is not None else None,
-            efw=Decimal(str(b.efw)) if b.efw is not None else None,
-            status=bio_status,
-            verified_by=bio_verified_by
-        )
-        db.add(bio)
-        db.flush()
-
+    if bio is not None:
         bio_response = BiometricDataResponse(
             id=bio.id,
             bpd=float(bio.bpd) if bio.bpd else None,

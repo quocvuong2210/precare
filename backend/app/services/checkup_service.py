@@ -1,11 +1,15 @@
 from datetime import date
+from decimal import Decimal
 from uuid import UUID
 
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import RecordAccessError
+from app.models.biometric_data import BiometricData
+from app.models.checkup import Checkup
 from app.models.pregnancy_profile import PregnancyProfile
 from app.models.user import User
+from app.schemas.checkup import CreateCheckupRequest
 
 
 def get_checkup_profile(db: Session, profile_id: UUID, user: User) -> PregnancyProfile:
@@ -42,10 +46,46 @@ def evaluate_blood_pressure(systolic: int | None, diastolic: int | None) -> str:
     return "normal"
 
 
-def gestational_age_days(edd: date, checkup_date: date) -> int:
+def _gestational_age_days(edd: date, checkup_date: date) -> int:
     days = 280 - (edd - checkup_date).days
     if not 0 <= days <= 315:
         raise RecordAccessError(
             422, f"Tuổi thai tính toán ({days} ngày) nằm ngoài giới hạn sinh lý cho phép (0 - 315 ngày)."
         )
     return days
+
+
+def stage_checkup(
+    db: Session,
+    profile: PregnancyProfile,
+    payload: CreateCheckupRequest,
+    doctor_id: UUID,
+    *,
+    verifier_id: UUID | None = None,
+) -> Checkup:
+    """Stage a new checkup in the caller's transaction."""
+    ga_days = _gestational_age_days(profile.edd, payload.checkup_date)
+    checkup = Checkup(
+        pregnancy_profile_id=profile.id,
+        doctor_id=doctor_id,
+        checkup_date=payload.checkup_date,
+        gestational_age_days=ga_days,
+        weight_kg=Decimal(str(payload.weight_kg)) if payload.weight_kg is not None else None,
+        blood_pressure_systolic=payload.blood_pressure_systolic,
+        blood_pressure_diastolic=payload.blood_pressure_diastolic,
+        notes=payload.notes,
+    )
+    db.add(checkup)
+
+    if payload.biometrics is not None:
+        values = payload.biometrics.model_dump(exclude_none=True)
+        checkup.biometrics = BiometricData(
+            pregnancy_profile_id=profile.id,
+            gestational_age_days=ga_days,
+            status="verified" if verifier_id is not None else "pending_verification",
+            verified_by=verifier_id,
+            **{field: Decimal(str(value)) for field, value in values.items()},
+        )
+
+    db.flush()
+    return checkup
