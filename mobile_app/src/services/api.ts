@@ -1758,61 +1758,61 @@ export async function deleteIngestFile(
   const response = await fetch(
     `${API_BASE_URL}/ingest/files/${encodeURIComponent(trimmedId)}`,
     {
-        });
-        if (res.ok) {
-          const json: any = await safeParseJson(res);
-          if (json?.access_token) {
-            cachedDoctorToken = json.access_token;
-            return cachedDoctorToken;
-          }
-        }
-      } catch {
-        // Thử tài khoản tiếp theo
-      }
+      method: 'DELETE',
+      headers,
     }
-  } catch (e) {
-    console.log('Lấy doctor token thất bại:', e);
+  );
+
+  if (response.status === 204) {
+    console.log(`Xoá tài liệu (${trimmedId}) thành công!`);
+    return { success: true, message: 'Đã xóa tài liệu khỏi Database.', data: trimmedId };
   }
-  return null;
+  const data: any = await handleResponse(response);
+  console.log(`Xoá tài liệu (${trimmedId}) thành công!`);
+  return data;
 }
 
-// Lưu kết quả đối chiếu từ UploadScreen & ManualResultEntryScreen xuống PostgreSQL
-export async function saveVerifiedRecordToDatabase(
-  payload: SaveVerifiedAnalysisPayload
-): Promise<{
-  savedEndpoints: string[];
-  profileId: string;
-  checkupId: string | null;
-  biometricId: string | null;
-}> {
-  const userHeaders = await getIngestAuthHeaders(true);
-  const userToken =
-    currentAccessToken || (await getStoredAccessToken()) || '';
-
+// 7. GET /api/v1/ingest/profiles/{profile_id}/files — Danh sách tài liệu đã tải lên của hồ sơ thai kỳ
+export async function getProfileIngestFiles(
+  profileId?: string,
+  params?: { status?: string; document_type?: string; page?: number; page_size?: number }
+): Promise<any> {
   const validProfileId =
-    payload.profileId && isUuid(payload.profileId)
-      ? payload.profileId
-      : await ensureActivePregnancyProfileId(payload.gestationalWeek);
+    profileId && profileId !== 'profile_demo_01'
+      ? profileId
+      : await ensureActivePregnancyProfileId();
 
-  const getNum = (k: string): number | null => {
-    const found = payload.metrics.find((m) => m.key.toLowerCase() === k);
-    if (!found) return null;
-    const match = String(found.value).replace(',', '.').match(/\d+(\.\d+)?/);
-    return match ? parseFloat(match[0]) : null;
-  };
+  const queryParams = new URLSearchParams();
+  if (params?.status) queryParams.append('status', params.status);
+  if (params?.document_type) queryParams.append('document_type', params.document_type);
+  queryParams.append('page', String(params?.page ?? 1));
+  queryParams.append('page_size', String(params?.page_size ?? 20));
 
-  const bpd = getNum('bpd');
-  const hc = getNum('hc');
-  const ac = getNum('ac');
-  const fl = getNum('fl');
-  const efw = getNum('efw');
-  const fhr = getNum('fhr');
-  const afi = getNum('afi');
-  const hgb = getNum('hgb');
-  const glu = getNum('glu');
-  const pro = getNum('pro');
-  const weight = getNum('weight');
-  const crl = getNum('crl');
+  const queryString = queryParams.toString() ? `?${queryParams.toString()}` : '';
+  console.log(
+    `[API 7/8] Đang lấy danh sách tài liệu của hồ sơ: ${validProfileId} (GET /api/v1/ingest/profiles/${validProfileId}/files${queryString})...`
+  );
+
+  const headers = await getIngestAuthHeaders(false);
+  const response = await fetch(
+    `${API_BASE_URL}/ingest/profiles/${encodeURIComponent(validProfileId)}/files${queryString}`,
+    {
+      method: 'GET',
+      headers,
+    }
+  );
+
+  const data: any = await handleResponse(response);
+  console.log(`Lấy danh sách tài liệu hồ sơ (${validProfileId}) thành công!`);
+  return data;
+}
+
+// 8. POST /api/v1/ingest/files/{file_id}/retry — Thử lại quá trình trích xuất nếu task Celery bị failed
+export async function retryIngestFile(
+  fileId: string
+): Promise<{ success: boolean; message: string; data: string }> {
+  console.log(
+    `[API 8/8] Đang gửi yêu cầu thử lại trích xuất: ${fileId} (POST /api/v1/ingest/files/${fileId}/retry)...`
 
   // Bóc tách huyết áp (VD: '118/76')
   let bpSys: number | null = null;
