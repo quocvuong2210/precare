@@ -108,3 +108,113 @@ export default function FetalGrowthChart({
   const visiblePercentileSegments = percentileSegments
     .map((points) => points.filter((point) => inViewport(point.ga_days)))
     .filter((points) => points.length > 0);
+  const plotValues = [
+    ...measurements.filter((point) => inViewport(point.gaDays)).map((point) => point.value),
+    ...[minDays, maxDays].flatMap((day) => {
+      const point = getGrowthLineValue(measurements, day, selectedId);
+      return point ? [point.value] : [];
+    }),
+    ...segments.flatMap((points) => points.flatMap((point) => {
+      const percentiles = percentilesByDay.get(point.ga_days);
+      return [percentiles?.p5 ?? point.p10, percentiles?.p95 ?? point.p90];
+    })),
+  ];
+  const maxValue = plotValues.length ? Math.max(...plotValues) : 1;
+  const minValue = Math.min(maxValue, ...plotValues);
+  const padding = zoom > 1 ? Math.max((maxValue - minValue) * 0.08, maxValue * 0.04) : 0;
+  const lowerValue = zoom > 1 ? Math.max(0, minValue - padding) : 0;
+  const upperValue = maxValue + padding;
+  const rawStep = (upperValue - lowerValue) / 4;
+  const magnitude = 10 ** Math.floor(Math.log10(rawStep));
+  const step = ([1, 2, 2.5, 5, 10].find((size) => size * magnitude >= rawStep) ?? 10) * magnitude;
+  const firstValueTick = Math.floor(lowerValue / step);
+  const lastValueTick = Math.ceil(upperValue / step);
+  const yTicks = Array.from({ length: lastValueTick - firstValueTick + 1 }, (_, index) => (firstValueTick + index) * step);
+
+  const x = (gaDays: number) => AXIS_LEFT + (gaDays - minDays) / span * plotWidth;
+  const y = (value: number) => PLOT_TOP + (1 - (value / step - firstValueTick) / (lastValueTick - firstValueTick)) * PLOT_HEIGHT;
+  const plotBottom = PLOT_TOP + PLOT_HEIGHT;
+  const showDayTicks = span <= 21;
+  const tickUnit = showDayTicks ? 1 : 7;
+  const tickDays = Math.ceil(span / (tickUnit * (width >= 340 ? 5 : 4))) * tickUnit;
+  const firstDayTick = Math.ceil(minDays / tickDays) * tickDays;
+  const dayTicks = [];
+  for (let gaDays = firstDayTick; gaDays <= maxDays; gaDays += tickDays) dayTicks.push(gaDays);
+
+  const dots = measurements.map((point) => {
+    const range = point.gaDays <= throughGaDays ? references.get(point.gaDays) : undefined;
+    const position = range && getGrowthPosition(point.value, range);
+    const level = getGrowthWarningLevel(position, getClinicalResult(clinicalResults, point)?.warning_level, Boolean(range && dropCheckups.has(point.id)));
+    const color = level === 'red' ? theme.danger : level === 'yellow' ? theme.badgeWarnText : valueColor;
+    return { point, cx: x(point.gaDays), cy: y(point.value), color };
+  });
+  const visibleDots = dots.filter(({ point }) => inViewport(point.gaDays));
+  const selectedDot = visibleDots.find(({ point }) => point.id === selectedId);
+  const guideDay = selectedDot?.point.gaDays;
+  const guideX = guideDay === undefined ? undefined : x(guideDay);
+  const guidePercentiles = guideDay === undefined ? undefined : percentilesByDay.get(guideDay);
+  const comparedValue = guidePercentiles?.[comparedPercentile];
+  const comparedY = comparedValue === undefined ? undefined : y(comparedValue);
+  const zoomInDisabled = zoom === MAX_GROWTH_ZOOM || span <= MIN_GROWTH_VIEW_DAYS;
+  const plotLabel = isEn
+    ? 'Tap above or below on the dashed vertical line to pick a reference point to compare'
+    : 'Chạm lên trên hoặc xuống dưới trên nét đứt dọc để chọn mốc so sánh';
+
+  return (
+    <>
+      <View style={styles.toolbarRow}>
+        {referenceTable ? (
+          <View style={[styles.lmsBadge, { backgroundColor: theme.surfaceAlt, borderColor: theme.border }]}>
+            <Text numberOfLines={1} style={[styles.lmsTitle, fontStyle(12, { min: 11, max: 13.5 }), { color: theme.textSecondary }]}>
+              {isEn ? 'LMS' : 'Bảng LMS'} · {referenceTable.standard === 'intergrowth_21st' ? 'INTERGROWTH-21st' : 'Hadlock'} · {referenceTable.version}
+            </Text>
+          </View>
+        ) : (
+          <View style={styles.toolbarSpacer} />
+        )}
+        <View style={styles.zoomControls}>
+          {([
+            { amount: 0.5, symbol: '−', label: isEn ? 'Zoom out' : 'Thu nhỏ biểu đồ', disabled: zoom === 1 },
+            { amount: 2, symbol: '+', label: isEn ? 'Zoom in' : 'Phóng to biểu đồ', disabled: zoomInDisabled },
+          ] as const).map(({ amount, symbol, label, disabled }) => (
+            <Pressable
+              key={symbol}
+              accessibilityRole="button"
+              accessibilityLabel={label}
+              disabled={disabled}
+              onPress={() => {
+                setZoomFocusDay(guideDay ?? null);
+                setZoom((current) => Math.min(MAX_GROWTH_ZOOM, Math.max(1, current * amount)));
+              }}
+              style={[styles.zoomButton, { borderColor: theme.border, backgroundColor: theme.surfaceAlt, opacity: disabled ? 0.45 : 1 }]}
+            >
+              <Text style={[fontStyle(21, { min: 19 }), { color: theme.text }]}>{symbol}</Text>
+            </Pressable>
+          ))}
+          <Text accessibilityLiveRegion="polite" style={[fontStyle(14, { min: 13 }), { color: theme.muted }]}>
+            {zoom}×
+          </Text>
+        </View>
+      </View>
+      <View
+        style={[styles.plot, { backgroundColor: theme.surfaceAlt }]}
+        onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
+      >
+        {plotWidth > 0 && (
+          <>
+            <View pointerEvents="none" accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+              <Svg width={width} height={plotBottom + 29}>
+                <Defs>
+                  <ClipPath id={plotClipId}>
+                    <Rect x={AXIS_LEFT} y={PLOT_TOP} width={plotWidth} height={PLOT_HEIGHT} />
+                  </ClipPath>
+                </Defs>
+                <SvgText x={12} y={17} fill={theme.muted} fontSize={tickSize}>{unit}</SvgText>
+                {segments.map((segment) => {
+                  const first = segment[0];
+                  if (segment.length === 1) {
+                    return (
+                      <Line key={first.ga_days} x1={x(first.ga_days)} x2={x(first.ga_days)} y1={y(first.p10)} y2={y(first.p90)} stroke={theme.tealBorder} strokeWidth={2} />
+                    );
+                  }
+                  const coordinates = [
