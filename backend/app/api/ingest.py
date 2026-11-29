@@ -17,6 +17,7 @@ from app.models.user import User
 from app.models.pregnancy_profile import PregnancyProfile
 from app.models.ocr_correction_log import OcrCorrectionLog
 from app.models.uploaded_file import UploadedFile
+from app.services.checkup_service import get_profile_checkup
 from app.services.ingest_service import (
     get_batch_files,
     get_ingest_file,
@@ -110,6 +111,8 @@ async def upload_document(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Không tìm thấy hồ sơ thai kỳ.")
 
     _validate_profile_access(profile, current_user)
+    if checkup_id is not None:
+        get_profile_checkup(db, checkup_id, profile.id)
 
     file_uuid = uuid.uuid4()
     
@@ -200,6 +203,8 @@ async def upload_documents_batch(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Không tìm thấy hồ sơ thai kỳ.")
 
     _validate_profile_access(profile, current_user)
+    if checkup_id is not None:
+        get_profile_checkup(db, checkup_id, profile.id)
 
     batch_id = uuid.uuid4()
     items: List[BatchUploadItem] = []
@@ -529,6 +534,7 @@ def list_profile_files(
     items = [
         UploadedFileSummary(
             id=r.id,
+            checkup_id=r.checkup_id,
             file_name=r.file_name,
             document_type=r.document_type,
             file_type=r.file_type,
@@ -569,6 +575,8 @@ def delete_uploaded_file(
     current_user: User = Depends(RoleChecker(["doctor", "pregnant_woman", "admin"]))
 ):
     db_file = get_ingest_file(db, file_id, current_user, for_update=True)
+    if db_file.checkup_id is not None:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Tài liệu đã được gắn với một lần khám.")
 
     if db_file.status not in ["pending", "failed", "extracted"]:
         raise HTTPException(
@@ -579,7 +587,7 @@ def delete_uploaded_file(
     # Xóa file vật lý trên MinIO
     storage_service.delete_file(db_file.file_url)
 
-    # Ghi Audit Log trước khi xóa bản ghi
+    db.delete(db_file)
     log_audit_event(
         db=db,
         user_id=current_user.id,
@@ -588,9 +596,6 @@ def delete_uploaded_file(
         target_id=db_file.id,
         request=request
     )
-
-    db.delete(db_file)
-    db.commit()
 
     return {
         "success": True,

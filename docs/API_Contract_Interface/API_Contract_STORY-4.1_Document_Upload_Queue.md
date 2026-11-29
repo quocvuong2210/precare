@@ -134,7 +134,7 @@ sequenceDiagram
 | `GET` | `/api/v1/ingest/batches/{batch_id}/status` | `doctor`, `admin`, `pregnant_woman` (chủ hồ sơ) | **Polling tiến trình tổng hợp của đợt tải hàng loạt (Batch Progress)** |
 | `GET` | `/api/v1/ingest/files/{file_id}` | `doctor`, `pregnant_woman` | Xem chi tiết file & lấy Presigned URL xem trước bản gốc |
 | `GET` | `/api/v1/ingest/profiles/{profile_id}/files` | `doctor`, `pregnant_woman` | Danh sách tài liệu đã tải lên của hồ sơ thai kỳ |
-| `DELETE`| `/api/v1/ingest/files/{file_id}` | `doctor`, `pregnant_woman` | Xóa file tải lên nhầm (khi status là `pending` hoặc `failed`) |
+| `DELETE`| `/api/v1/ingest/files/{file_id}` | `doctor`, `pregnant_woman` | Xóa tài liệu tải nhầm chưa gắn với lần khám |
 | `POST` | `/api/v1/ingest/files/{file_id}/retry` | `doctor`, `pregnant_woman` | Thử lại quá trình trích xuất nếu task Celery bị `failed` |
 
 Các endpoint đọc hoặc thao tác trên hồ sơ, file và tiến độ OCR yêu cầu token. Thai phụ gọi với hồ sơ của người khác nhận `403`. Hồ sơ đã xóa, file hoặc mã theo dõi không còn tồn tại trả `404`.
@@ -363,6 +363,7 @@ Endpoint tổng hợp phục vụ thanh tiến trình chung (Overall Progress) c
     "items": [
       {
         "id": "a1b2c3d4-e5f6-7a8b-9c0d-112233445566",
+        "checkup_id": null,
         "file_name": "phieu_sieu_am_20w.jpg",
         "document_type": "ultrasound_report",
         "file_type": "image/jpeg",
@@ -385,7 +386,7 @@ Endpoint tổng hợp phục vụ thanh tiến trình chung (Overall Progress) c
 ---
 
 #### 7. `DELETE /api/v1/ingest/files/{file_id}` — Xóa Tài liệu Tải lên Nhầm
-- **Quy tắc:** Chỉ được phép xóa khi file chưa xác thực (`status` thuộc nhóm `pending` hoặc `failed`). Nếu file đã `verified` vào hồ sơ bệnh án, bắt buộc phải qua luồng xóa bảo mật y tế (STORY-3.2).
+- Cho phép xóa trực tiếp file chưa liên kết lần khám và có trạng thái `pending`, `failed` hoặc `extracted`. File đã liên kết trả `409`. Tài liệu đã xác thực cần đi qua luồng xóa hồ sơ y tế (STORY-3.2).
 - **Response 200 OK:** `{"success": true, "message": "Đã xóa tài liệu và loại bỏ khỏi hàng đợi xử lý."}`
 
 ---
@@ -409,6 +410,7 @@ export type TaskState = 'PENDING' | 'PROCESSING' | 'SUCCESS' | 'FAILURE';
 
 export interface UploadedFileSummary {
   id: string;
+  checkupId: string | null; // API JSON field: checkup_id
   fileName: string;
   fileType: string;
   fileSizeBytes: number;

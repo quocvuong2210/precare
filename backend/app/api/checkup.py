@@ -10,6 +10,7 @@ from app.models.checkup import Checkup
 from app.models.biometric_data import BiometricData
 from app.services.checkup_service import (
     evaluate_blood_pressure,
+    get_checkup_file_for_submission,
     get_checkup_profile,
     get_patient_checkup_doctor,
     stage_checkup,
@@ -119,6 +120,9 @@ def create_checkup(
     current_user: User = Depends(RoleChecker(["doctor", "pregnant_woman"])),
 ):
     profile = get_checkup_profile(db, payload.pregnancy_profile_id, current_user)
+    uploaded_file = None
+    if payload.uploaded_file_id is not None:
+        uploaded_file = get_checkup_file_for_submission(db, payload.uploaded_file_id, profile.id)
 
     is_doctor = current_user.role == "doctor"
     doctor_id = current_user.id if is_doctor else get_patient_checkup_doctor(db, profile)
@@ -128,6 +132,7 @@ def create_checkup(
         payload,
         doctor_id,
         verifier_id=current_user.id if is_doctor else None,
+        uploaded_file=uploaded_file,
     )
 
     days = checkup.gestational_age_days

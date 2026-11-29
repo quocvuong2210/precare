@@ -8,6 +8,7 @@ from app.core.exceptions import RecordAccessError
 from app.models.biometric_data import BiometricData
 from app.models.checkup import Checkup
 from app.models.pregnancy_profile import PregnancyProfile
+from app.models.uploaded_file import UploadedFile
 from app.models.user import User
 from app.schemas.checkup import CreateCheckupRequest
 
@@ -22,6 +23,31 @@ def get_checkup_profile(db: Session, profile_id: UUID, user: User) -> PregnancyP
     if user.role == "pregnant_woman" and profile.patient_id != user.id:
         raise RecordAccessError(403, "Bạn không có quyền thêm lần khám cho hồ sơ thai kỳ này.")
     return profile
+
+
+def get_profile_checkup(db: Session, checkup_id: UUID, profile_id: UUID) -> Checkup:
+    checkup = db.query(Checkup).filter(
+        Checkup.id == checkup_id,
+        Checkup.pregnancy_profile_id == profile_id,
+        Checkup.is_deleted.is_(False),
+    ).first()
+    if checkup is None:
+        raise RecordAccessError(404, "Không tìm thấy lần khám trong hồ sơ thai kỳ này.")
+    return checkup
+
+
+def get_checkup_file_for_submission(db: Session, file_id: UUID, profile_id: UUID) -> UploadedFile:
+    uploaded_file = db.query(UploadedFile).filter(
+        UploadedFile.id == file_id,
+        UploadedFile.pregnancy_profile_id == profile_id,
+    ).with_for_update().first()
+    if uploaded_file is None:
+        raise RecordAccessError(404, "Không tìm thấy tài liệu trong hồ sơ thai kỳ này.")
+    if uploaded_file.checkup_id is not None:
+        raise RecordAccessError(409, "Tài liệu đã được gắn với một lần khám.")
+    if uploaded_file.status != "extracted":
+        raise RecordAccessError(409, "Tài liệu chưa sẵn sàng để gửi kết quả đối chiếu.")
+    return uploaded_file
 
 
 def get_patient_checkup_doctor(db: Session, profile: PregnancyProfile) -> UUID:
@@ -62,8 +88,9 @@ def stage_checkup(
     doctor_id: UUID,
     *,
     verifier_id: UUID | None = None,
+    uploaded_file: UploadedFile | None = None,
 ) -> Checkup:
-    """Stage a new checkup in the caller's transaction."""
+    """Stage a new checkup with its optional OCR source in the caller's transaction."""
     ga_days = _gestational_age_days(profile.edd, payload.checkup_date)
     checkup = Checkup(
         pregnancy_profile_id=profile.id,
@@ -76,16 +103,20 @@ def stage_checkup(
         notes=payload.notes,
     )
     db.add(checkup)
+    if uploaded_file is not None:
+        uploaded_file.checkup = checkup
 
     if payload.biometrics is not None:
         values = payload.biometrics.model_dump(exclude_none=True)
-        checkup.biometrics = BiometricData(
-            pregnancy_profile_id=profile.id,
-            gestational_age_days=ga_days,
-            status="verified" if verifier_id is not None else "pending_verification",
-            verified_by=verifier_id,
-            **{field: Decimal(str(value)) for field, value in values.items()},
-        )
+        if values or uploaded_file is None:
+            checkup.biometrics = BiometricData(
+                pregnancy_profile_id=profile.id,
+                gestational_age_days=ga_days,
+                uploaded_file_id=uploaded_file.id if uploaded_file is not None else None,
+                status="verified" if verifier_id is not None else "pending_verification",
+                verified_by=verifier_id,
+                **{field: Decimal(str(value)) for field, value in values.items()},
+            )
 
     db.flush()
     return checkup
