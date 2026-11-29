@@ -108,61 +108,61 @@ export default function ChartsScreen({ navigation }: BottomTabScreenProps<MainTa
     setShowInfo(true);
   };
 
-                    width: length,
-                    backgroundColor: index < selected ? colors.primary : '#FB7185',
-                    transform: [{ rotate: `${Math.atan2(dy, dx)}rad` }],
-                  },
-                ]}
-              />
-            );
-          })}
-          {metric.values.map((value, index) => (
-            <Pressable
-              key={weeks[index]}
-              accessibilityRole="button"
-              accessibilityLabel={`${isEn ? 'Week' : 'Tuần'} ${weeks[index]}, ${value} ${metric.unit}`}
-              accessibilityState={{ selected: index === selected }}
-              onPress={() => onSelect(index)}
-              style={[s.pointTarget, { left: x(index) - 20, top: y(value) - 20 }]}
-            >
-              <View style={[s.dot, index === selected && s.selectedDot]} />
-            </Pressable>
-          ))}
-          {weeks.map((week, index) => (
-            <Pressable
-              key={week}
-              accessibilityRole="button"
-              accessibilityLabel={`${isEn ? 'View week' : 'Xem tuần'} ${week}`}
-              onPress={() => onSelect(index)}
-              style={[s.weekTarget, { left: x(index) - 20 }]}
-            >
-              <Text
-                style={[
-                  s.week,
-                  { color: theme.muted, fontSize: scaleText(11.5, { min: 10.5, max: 13 }) },
-                  selected === index && { color: theme.tealText, fontWeight: '700' },
-                ]}
-              >
-                W{week}
-              </Text>
-            </Pressable>
-          ))}
-        </>
-      )}
-    </View>
-  );
-}
+  const openSource = (url: string) => {
+    setSourceLinkError(false);
+    void Linking.openURL(url).catch(() => setSourceLinkError(true));
+  };
 
-export default function ChartsScreen({ navigation }: BottomTabScreenProps<MainTabParamList, 'Charts'>) {
-  const { preferences, theme, fontStyle } = useAppSettings();
-  const isEn = preferences.language === 'en';
-  const [metric, setMetric] = useState<Metric>(METRIC_ITEMS[0]);
-  const [selected, setSelected] = useState(3);
-  const [expanded, setExpanded] = useState(true);
-  const [showInfo, setShowInfo] = useState(false);
-  const value = metric.values[selected].toLocaleString('en-US');
-  const metricLabel = isEn ? metric.labelEn : metric.labelVi;
-  const metricTitle = isEn ? metric.titleEn : metric.titleVi;
+  useFocusEffect(useCallback(() => {
+    let active = true;
+    setData({ status: 'loading' });
+    setClinical({ status: 'loading' });
+    setReferences({});
+    const load = async () => {
+      try {
+        const profile = await fetchPregnancyProfileFromDB(undefined, { throwOnError: true });
+        if (!active) return;
+        if (!profile?.id) {
+          setData({ status: 'no-profile' });
+          return;
+        }
+
+        const profileId = String(profile.id);
+        const currentGaDays: unknown = profile.current_gestational_age?.days;
+        void fetchClinicalRuleResults(profileId).then(
+          (results) => {
+            if (active) {
+              setClinical({ status: 'ready', value: results.filter((result) => result?.pregnancy_profile_id === profileId) });
+            }
+          },
+          () => { if (active) setClinical({ status: 'error' }); },
+        );
+        const checkups = await fetchCheckupHistoryFromDB(profileId);
+        if (active) {
+          setData({
+            status: 'ready',
+            profileId,
+            checkups: checkups.filter((visit) => visit.pregnancy_profile_id === profileId),
+            currentGaDays: typeof currentGaDays === 'number' ? currentGaDays : undefined,
+          });
+        }
+      } catch {
+        if (active) setData({ status: 'error' });
+      }
+    };
+    void load();
+    return () => { active = false; };
+  }, [refreshKey]));
+
+  const series = useMemo(() => {
+    const checkups = data.status === 'ready' ? data.checkups : [];
+    return METRICS.map((metric) => ({ metric, points: getGrowthMeasurements(checkups, metric.id) }));
+  }, [data]);
+  const current = series.find(({ metric }) => metric.id === metricId)
+    ?? series.find(({ points }) => points.length > 0)
+    ?? series[0];
+  const { metric, points } = current;
+  const selectedIndex = points.findIndex(({ id }) => id === selectedId);
 
   return (
     <SafeAreaView style={[s.container, { backgroundColor: theme.surface }]} edges={['top']}>
