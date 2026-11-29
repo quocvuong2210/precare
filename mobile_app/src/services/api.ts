@@ -1538,61 +1538,61 @@ export async function uploadMultipartViaXHR<T = any>(
             reject(new Error(msg));
             return;
           }
-    {
-      method: 'GET',
-      headers,
-    }
-  );
+        } catch {}
+      }
+      reject(
+        new Error(
+          'Lỗi kết nối mạng khi tải tài liệu lên máy chủ. Vui lòng kiểm tra kết nối mạng hoặc máy chủ Backend.'
+        )
+      );
+    };
 
-  const data: any = await handleResponse(response);
-  console.log(`Kiểm tra trạng thái Task Celery (${taskId}) thành công!`);
-  return data;
+    xhr.ontimeout = () => {
+      reject(new Error('Hết thời gian chờ kết nối đến máy chủ PreCare (Timeout 60s).'));
+    };
+
+    xhr.timeout = 60000;
+    xhr.send(formData);
+  });
 }
 
-// 4. GET /api/v1/ingest/batches/{batch_id}/status — Polling tiến trình tổng hợp của đợt tải hàng loạt
-export async function getIngestBatchStatus(
-  batchId: string
-): Promise<{ success: boolean; data: IngestBatchStatusData }> {
-  console.log(
-    `[API 4/8] Đang kiểm tra tiến trình Batch: ${batchId} (GET /api/v1/ingest/batches/${batchId}/status)...`
-  );
-  const headers = await getIngestAuthHeaders(false);
-  const response = await fetch(
-    `${API_BASE_URL}/ingest/batches/${encodeURIComponent(batchId)}/status`,
-    {
-      method: 'GET',
-      headers,
+/**
+ * Hàm điều phối tải tài liệu cận lâm sàng:
+ * Thử tải qua Fetch trước (khi đã kích hoạt EXPO_PUBLIC_USE_RN_FETCH=1),
+ * nếu môi trường gặp sự cố FormDataPart sẽ tự động Fallback sang native XMLHttpRequest.
+ */
+export async function uploadParaclinicalFile<T = any>(
+  url: string,
+  formData: FormData,
+  token?: string
+): Promise<T> {
+  const authToken =
+    token || currentAccessToken || (await getStoredAccessToken()) || '';
+
+  try {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: {
+        Accept: 'application/json',
+        ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+      },
+      body: formData,
+    });
+
+    const resJson: any = await safeParseJson(res);
+    if (res.ok) {
+      return resJson;
     }
-  );
-
-  const data: any = await handleResponse(response);
-  console.log(`Kiểm tra tiến trình Batch (${batchId}) thành công!`);
-  return data;
-}
-
-// 5. GET /api/v1/ingest/files/{file_id} — Chi tiết file & lấy Presigned URL xem trước bản gốc
-export async function getIngestFileDetail(
-  fileId: string
-): Promise<{ success: boolean; data: IngestFileDetailData }> {
-  console.log(
-    `[API 5/8] Đang lấy chi tiết file & Presigned URL: ${fileId} (GET /api/v1/ingest/files/${fileId})...`
-  );
-  const headers = await getIngestAuthHeaders(false);
-  const response = await fetch(
-    `${API_BASE_URL}/ingest/files/${encodeURIComponent(fileId)}`,
-    {
-      method: 'GET',
-      headers,
-    }
-  );
-
-  const data: any = await handleResponse(response);
-  console.log(`Lấy chi tiết file & Presigned URL (${fileId}) thành công!`);
-  return data;
-}
-
-// 6. DELETE /api/v1/ingest/files/{file_id} — Xóa tài liệu tải lên nhầm (khi status là pending hoặc failed)
-export async function deleteIngestFile(
+    const errMsg =
+      resJson?.detail?.message ||
+      (typeof resJson?.detail === 'string' ? resJson.detail : null) ||
+      resJson?.message ||
+      `HTTP ${res.status}`;
+    throw new Error(errMsg);
+  } catch (err: any) {
+    if (
+      err?.message?.includes('Unsupported FormDataPart') ||
+      err?.message?.includes('Network request failed')
   fileId: string
 ): Promise<{ success: boolean; message: string; data?: any }> {
   const trimmedId = (fileId || '').trim();
