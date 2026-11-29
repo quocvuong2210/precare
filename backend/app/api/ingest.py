@@ -2,7 +2,7 @@
 import json
 import uuid
 from datetime import datetime
-from typing import Optional, List
+from typing import Literal, Optional, List
 import redis
 from celery.result import AsyncResult
 from fastapi import (
@@ -10,13 +10,14 @@ from fastapi import (
 )
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_db, get_current_user, RoleChecker
+from app.api.deps import get_db, RoleChecker
 from app.core.config import settings
 from app.core.audit import log_audit_event
 from app.models.user import User
 from app.models.pregnancy_profile import PregnancyProfile
 from app.models.ocr_correction_log import OcrCorrectionLog
 from app.models.uploaded_file import UploadedFile
+from app.services.ingest_service import get_ingest_file, get_ingest_profile
 from app.services.storage_service import storage_service
 from app.workers.celery_app import celery_app
 from app.workers.tasks import process_ocr_task
@@ -442,17 +443,17 @@ def get_batch_status(batch_id: uuid.UUID, db: Session = Depends(get_db)):
 )
 def get_file_detail(
     file_id: uuid.UUID,
+    preview: Optional[Literal["android_emulator"]] = None,
     db: Session = Depends(get_db),
     current_user: User = Depends(RoleChecker(["doctor", "pregnant_woman", "admin"]))
 ):
-    db_file = db.query(UploadedFile).filter(UploadedFile.id == file_id).first()
-    if not db_file:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Không tìm thấy file yêu cầu.")
+    db_file = get_ingest_file(db, file_id, current_user)
 
     # Sinh Presigned URL từ MinIO (hết hạn sau 30 phút = 1800s)
     presigned_url = storage_service.generate_presigned_view_url(
         storage_key=db_file.file_url,
-        expires_in_seconds=1800
+        expires_in_seconds=1800,
+        android_emulator=preview == "android_emulator",
     )
 
     uploader_info = None
@@ -498,6 +499,7 @@ def list_profile_files(
     db: Session = Depends(get_db),
     current_user: User = Depends(RoleChecker(["doctor", "pregnant_woman", "admin"]))
 ):
+    get_ingest_profile(db, profile_id, current_user)
     query = db.query(UploadedFile).filter(UploadedFile.pregnancy_profile_id == profile_id)
     if status_filter:
         query = query.filter(UploadedFile.status == status_filter)
@@ -551,9 +553,7 @@ def delete_uploaded_file(
     db: Session = Depends(get_db),
     current_user: User = Depends(RoleChecker(["doctor", "pregnant_woman", "admin"]))
 ):
-    db_file = db.query(UploadedFile).filter(UploadedFile.id == file_id).first()
-    if not db_file:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Không tìm thấy file để xóa.")
+    db_file = get_ingest_file(db, file_id, current_user, for_update=True)
 
     if db_file.status not in ["pending", "failed", "extracted"]:
         raise HTTPException(
@@ -595,9 +595,7 @@ def retry_failed_file(
     db: Session = Depends(get_db),
     current_user: User = Depends(RoleChecker(["doctor", "pregnant_woman", "admin"]))
 ):
-    db_file = db.query(UploadedFile).filter(UploadedFile.id == file_id).first()
-    if not db_file:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Không tìm thấy file.")
+    db_file = get_ingest_file(db, file_id, current_user, for_update=True)
 
     if db_file.status != "failed":
         raise HTTPException(

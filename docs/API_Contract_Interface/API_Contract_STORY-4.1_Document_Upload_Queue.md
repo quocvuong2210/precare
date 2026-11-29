@@ -319,6 +319,7 @@ Endpoint tổng hợp phục vụ thanh tiến trình chung (Overall Progress) c
 ---
 
 #### 5. `GET /api/v1/ingest/files/{file_id}` — Chi tiết File & Presigned View URL
+- `preview=android_emulator` là query param tùy chọn. Backend chỉ ký link xem trước bằng `10.0.2.2` khi cả `MINIO_ALLOW_ANDROID_EMULATOR_PREVIEW=true` và `MINIO_PUBLIC_ENDPOINT` dùng `localhost` hoặc `127.0.0.1`. Cấu hình này mặc định tắt. Khi chạy Android emulator với Docker Compose, đặt biến này trong `.env` và tạo lại container backend để áp dụng.
 - **Response 200 OK:**
 ```json
 {

@@ -35,6 +35,16 @@ class MinioStorageService:
             secure=self.secure,
             region=self.region
         )
+        host, separator, port = self.public_endpoint.partition(":")
+        self.emulator_client = self.public_client
+        if settings.MINIO_ALLOW_ANDROID_EMULATOR_PREVIEW and host in ("localhost", "127.0.0.1"):
+            self.emulator_client = Minio(
+                endpoint=f"10.0.2.2{separator}{port}",
+                access_key=self.access_key,
+                secret_key=self.secret_key,
+                secure=self.secure,
+                region=self.region,
+            )
         self._ensure_bucket_exists()
 
     def _ensure_bucket_exists(self):
@@ -81,9 +91,12 @@ class MinioStorageService:
         )
         return storage_key
 
-    def generate_presigned_view_url(self, storage_key: str, expires_in_seconds: int = 1800) -> str:
+    def generate_presigned_view_url(
+        self, storage_key: str, expires_in_seconds: int = 1800, android_emulator: bool = False
+    ) -> str:
         """Sinh Presigned URL truy cập riêng tư có chữ ký HMAC (mặc định 30 phút) bằng public endpoint"""
-        return self.public_client.get_presigned_url(
+        client = self.emulator_client if android_emulator else self.public_client
+        return client.get_presigned_url(
             method="GET",
             bucket_name=self.bucket_name,
             object_name=storage_key,
