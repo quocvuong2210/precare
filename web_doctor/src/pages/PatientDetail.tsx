@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useEffect } from 'react';
+import { useNotify } from '../context/NotificationContext';
 import { Trash2, FileText } from 'lucide-react';
 import { ClinicalReportPanel } from '../components/ClinicalReportPanel';
 import { RequestDeletionModal } from '../components/RequestDeletionModal';
@@ -111,8 +112,14 @@ export const PatientDetail: React.FC<PatientDetailProps> = ({
     currentRecord?.status || 'active'
   );
   const [statusReason, setStatusReason] = useState('');
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [isReportModalOpen, setIsReportModalOpen] = useState(false);
+  const { notify } = useNotify();
+  const toastMessage: string | null = null;
+  const setToastMessage = (msg: string | null) => {
+    if (!msg) return;
+    if (msg.includes('Không thể') || msg.includes('Lỗi') || msg.includes('thất bại')) notify.error(msg);
+    else notify.success(msg);
+  };
 
   // Xử lý lưu đổi trạng thái qua API Axios
   const handleConfirmStatusChange = async () => {
