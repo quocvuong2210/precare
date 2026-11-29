@@ -1428,61 +1428,61 @@ export interface IngestBatchStatusData {
     progress_percentage: number;
     status: string;
     verification_url?: string;
-      return resJson;
-    }
-    const errMsg =
-      resJson?.detail?.message ||
-      (typeof resJson?.detail === 'string' ? resJson.detail : null) ||
-      resJson?.message ||
-      `HTTP ${res.status}`;
-    throw new Error(errMsg);
-  } catch (err: any) {
-    if (
-      err?.message?.includes('Unsupported FormDataPart') ||
-      err?.message?.includes('Network request failed')
-    ) {
-      console.log('[Upload] Fallback sang native XMLHttpRequest...');
-      return await uploadMultipartViaXHR(url, formData, authToken);
-    }
-    throw err;
-  }
+  }[];
+  [key: string]: any;
 }
 
-// 1. POST /api/v1/ingest/upload — Tải lên đơn lẻ phiếu khám cận lâm sàng & sinh task Celery
-export async function ingestUploadSingle(
-  file: IngestFilePayload,
-  profileId?: string,
-  options?: { checkupId?: string | null; documentType?: string }
-): Promise<{ success: boolean; data: IngestUploadResponseData; message: string }> {
-  const validProfileId =
-    profileId && profileId !== 'profile_demo_01'
-      ? profileId
-      : await ensureActivePregnancyProfileId();
+export interface IngestFileDetailData {
+  id: string;
+  file_id?: string;
+  pregnancy_profile_id: string;
+  checkup_id?: string | null;
+  file_name: string;
+  file_type: string;
+  file_size_bytes: number;
+  document_type: string;
+  status: string;
+  presigned_view_url: string;
+  presigned_url?: string;
+  url?: string;
+  presigned_url_expires_in_seconds: number;
+  uploaded_by?: {
+    id: string;
+    full_name: string;
+    role: string;
+  };
+  created_at: string;
+  [key: string]: any;
+}
 
-  console.log(
-    `[API 1/8] Đang tải lên file đơn lẻ: "${file.name}" (pregnancy_profile_id=${validProfileId})...`
-  );
+export function isUuid(val?: string | null): boolean {
+  if (!val || typeof val !== 'string') return false;
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val.trim());
+}
 
-  const formData = new FormData();
-  formData.append('file', {
-    uri: file.uri,
-    name: file.name,
-    type: file.type || 'application/pdf',
-  } as any);
-  formData.append('pregnancy_profile_id', validProfileId);
-
-  if (options?.checkupId) {
-    formData.append('checkup_id', options.checkupId);
+async function getIngestAuthHeaders(isJson = false): Promise<Record<string, string>> {
+  if (!currentAccessToken) {
+    await restoreSession();
   }
-  if (options?.documentType) {
-    formData.append('document_type', options.documentType);
+  const authToken =
+    currentAccessToken || (await getStoredAccessToken()) || '';
+  const headers: Record<string, string> = {
+    Accept: 'application/json',
+  };
+  if (isJson) {
+    headers['Content-Type'] = 'application/json';
   }
+  if (authToken) {
+    headers.Authorization = `Bearer ${authToken}`;
+  }
+  return headers;
+}
 
-  const data: any = await uploadParaclinicalFile(
-    `${API_BASE_URL}/ingest/upload`,
-    formData
-  );
-
+/**
+ * Tải file lên Backend bằng XMLHttpRequest thuần túy của React Native.
+ * Bỏ qua hoàn toàn WinterCG expo/fetch để không bị lỗi "Unsupported FormDataPart implementation"
+ * trên Expo SDK 52+ / 57 và React Native New Architecture.
+ */
   console.log(`Tải lên file đơn lẻ "${file.name}" thành công!`);
   return data;
 }
