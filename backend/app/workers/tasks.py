@@ -10,6 +10,7 @@ from app.models.checkup import Checkup
 from app.models.biometric_data import BiometricData
 from app.models.deletion_request import DeletionRequest
 from app.models.uploaded_file import UploadedFile
+from app.services.notification_service import notify_doctors
 from app.models.audit_log import AuditLog
 from app.models.refresh_token import RefreshToken
 from app.models.password_reset import PasswordReset

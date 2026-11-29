@@ -19,6 +19,8 @@ from app.api.growth_reference import router as growth_reference_router
 from app.api.clinical_rule import router as clinical_rule_router
 from app.api.internal_analysis import router as internal_analysis_router
 from app.api.records import router as records_router
+from app.models.notification import Notification
+from app.api.notifications import router as notifications_router
   
 
 # Initialize database tables
@@ -68,6 +70,9 @@ app.include_router(internal_analysis_router, prefix="/api/v1/internal/analysis",
 # Pregnancy Growth Trajectory Routes (PRC-74)
 app.include_router(records_router, prefix="/api/records", tags=["Records Trajectory"])
 app.include_router(records_router, prefix="/api/v1/records", tags=["Records Trajectory"])
+
+# Notifications Routes
+app.include_router(notifications_router, prefix="/api/v1/notifications", tags=["Notifications"])
 
 
 @app.get("/", tags=["System"])

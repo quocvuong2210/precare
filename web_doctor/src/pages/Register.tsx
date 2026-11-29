@@ -20,6 +20,7 @@ import {
 import { PreCareLogo } from '../components/PreCareLogo';
 import { RegistrationStatusCard } from '../components/RegistrationStatusCard';
 import { authApi } from '../services/auth.service';
+import { useNotify } from '../context/NotificationContext';
 import { ExternalLink } from 'lucide-react';
 
 export interface RegisterProps {
@@ -45,6 +46,7 @@ export const Register: React.FC<RegisterProps> = ({
   onRegisterSuccess,
   initialStep,
 }) => {
+  const { notify } = useNotify();
   const handleNavigateToLogin = () => {
     if (onLoginClick) onLoginClick();
     else if (onGoToLogin) onGoToLogin();
@@ -559,9 +561,12 @@ export const Register: React.FC<RegisterProps> = ({
       setIsSubmitting(false);
       setMaxStepReached((prev) => Math.max(prev, 5));
       setStep(5); // Chuyển sang màn hình Chờ duyệt
+      notify.success('Đăng ký tài khoản bác sĩ thành công!');
     } catch (err: any) {
       setIsSubmitting(false);
-      setSubmitError(err.message || 'Đăng ký không thành công. Vui lòng thử lại sau.');
+      const errMsg = err.message || 'Đăng ký không thành công. Vui lòng thử lại sau.';
+      setSubmitError(errMsg);
+      notify.error(errMsg);
     }
   };
 
