@@ -218,3 +218,113 @@ export default function FetalGrowthChart({
                     );
                   }
                   const coordinates = [
+                    ...segment.map((point) => `${x(point.ga_days)},${y(point.p90)}`),
+                    ...[...segment].reverse().map((point) => `${x(point.ga_days)},${y(point.p10)}`),
+                  ].join(' ');
+                  return <Polygon key={first.ga_days} points={coordinates} fill={bandColor} stroke={theme.tealBorder} strokeWidth={1} />;
+                })}
+                {yTicks.map((tick) => (
+                  <React.Fragment key={tick}>
+                    <Line x1={AXIS_LEFT} x2={width - AXIS_RIGHT} y1={y(tick)} y2={y(tick)} stroke={theme.border} />
+                    <SvgText x={AXIS_LEFT - 7} y={y(tick) + 4} textAnchor="end" fill={theme.muted} fontSize={tickSize}>
+                      {formatGrowthValue(tick, isEn)}
+                    </SvgText>
+                  </React.Fragment>
+                ))}
+                {dayTicks.map((gaDays) => (
+                  <React.Fragment key={gaDays}>
+                    <Line x1={x(gaDays)} x2={x(gaDays)} y1={PLOT_TOP} y2={plotBottom} stroke={theme.border} strokeDasharray="3 4" />
+                    <SvgText x={x(gaDays)} y={plotBottom + 20} textAnchor="middle" fill={theme.muted} fontSize={tickSize}>
+                      {showDayTicks ? `${Math.floor(gaDays / 7)}+${gaDays % 7}` : gaDays / 7}
+                    </SvgText>
+                  </React.Fragment>
+                ))}
+                <Rect x={AXIS_LEFT} y={PLOT_TOP} width={plotWidth} height={PLOT_HEIGHT} fill="none" stroke={theme.border} />
+                {visiblePercentileSegments.map((segment) => GROWTH_PERCENTILE_KEYS.map((key) => {
+                  const points = segment.flatMap(({ ga_days }) => {
+                    const percentiles = percentilesByDay.get(ga_days);
+                    return percentiles ? [{ x: x(ga_days), y: y(percentiles[key]) }] : [];
+                  });
+                  const lineKey = `${segment[0].ga_days}-${key}`;
+                  const color = lineColor(key);
+                  if (points.length === 1) {
+                    return <Circle key={lineKey} cx={points[0].x} cy={points[0].y} r={2} fill={color} />;
+                  }
+                  return (
+                    <Polyline
+                      key={lineKey}
+                      points={points.map((point) => `${point.x},${point.y}`).join(' ')}
+                      fill="none"
+                      stroke={color}
+                      strokeWidth={1.4}
+                      strokeDasharray={PERCENTILE_LINES[key].dash}
+                    />
+                  );
+                }))}
+                {guideX !== undefined && (
+                  <Line x1={guideX} x2={guideX} y1={PLOT_TOP} y2={plotBottom} stroke={theme.muted} strokeWidth={1.6} strokeDasharray="4 4" />
+                )}
+                {dots.length > 1 && (
+                  <Polyline
+                    points={dots.map(({ cx, cy }) => `${cx},${cy}`).join(' ')}
+                    fill="none"
+                    stroke={valueColor}
+                    strokeWidth={2.5}
+                    strokeLinejoin="round"
+                    clipPath={`url(#${plotClipId})`}
+                  />
+                )}
+                {guideX !== undefined && selectedDot && comparedY !== undefined && (
+                  <Line
+                    x1={guideX}
+                    x2={guideX}
+                    y1={selectedDot.cy}
+                    y2={comparedY}
+                    stroke={lineColor(comparedPercentile)}
+                    strokeWidth={3}
+                  />
+                )}
+                {guideX !== undefined && guidePercentiles && GROWTH_PERCENTILE_KEYS.map((key) => {
+                  const isActive = key === comparedPercentile;
+                  const cy = y(guidePercentiles[key]);
+                  const color = lineColor(key);
+                  return (
+                    <React.Fragment key={key}>
+                      {isActive && <Circle cx={guideX} cy={cy} r={11} fill={color} fillOpacity={0.22} />}
+                      <Circle
+                        cx={guideX}
+                        cy={cy}
+                        r={isActive ? 6.5 : 4}
+                        fill={isActive ? color : theme.surface}
+                        stroke={isActive ? theme.surface : color}
+                        strokeWidth={isActive ? 2.5 : 2}
+                      />
+                    </React.Fragment>
+                  );
+                })}
+                {visibleDots.map(({ point, cx, cy, color }) => (
+                  <Circle key={point.id} cx={cx} cy={cy} r={4.5} fill={color} stroke={theme.surface} strokeWidth={2} />
+                ))}
+                {selectedDot && (
+                  <Circle cx={selectedDot.cx} cy={selectedDot.cy} r={7.5} fill={selectedDot.color} stroke={theme.surface} strokeWidth={2.5} />
+                )}
+              </Svg>
+            </View>
+            <Pressable
+              accessibilityRole="adjustable"
+              accessibilityLabel={plotLabel}
+              accessibilityValue={{ text: GROWTH_PERCENTILE_LABELS[comparedPercentile][language] }}
+              accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
+              onAccessibilityAction={({ nativeEvent }) => {
+                const currentIdx = GROWTH_PERCENTILE_KEYS.indexOf(comparedPercentile);
+                const nextIdx = nativeEvent.actionName === 'increment'
+                  ? Math.min(GROWTH_PERCENTILE_KEYS.length - 1, currentIdx + 1)
+                  : Math.max(0, currentIdx - 1);
+                setComparedPercentile(GROWTH_PERCENTILE_KEYS[nextIdx]);
+              }}
+              onPress={({ nativeEvent }) => {
+                if (!guidePercentiles) return;
+                const picked = pickPercentileAtVerticalPosition(PLOT_TOP + nativeEvent.locationY, {
+                  p5: y(guidePercentiles.p5),
+                  p50: y(guidePercentiles.p50),
+                  p95: y(guidePercentiles.p95),
