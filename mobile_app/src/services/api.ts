@@ -1703,61 +1703,61 @@ export async function getIngestTaskStatus(
 }
 
 // 4. GET /api/v1/ingest/batches/{batch_id}/status — Polling tiến trình tổng hợp của đợt tải hàng loạt
-}
-
-// Lấy dữ liệu bóc tách OCR từ verification_url sau khi Celery hoàn tất
-export async function fetchVerificationDataFromUrl(
-  verificationUrl?: string,
-  fileId?: string
-): Promise<any> {
+export async function getIngestBatchStatus(
+  batchId: string
+): Promise<{ success: boolean; data: IngestBatchStatusData }> {
+  console.log(
+    `[API 4/8] Đang kiểm tra tiến trình Batch: ${batchId} (GET /api/v1/ingest/batches/${batchId}/status)...`
+  );
   const headers = await getIngestAuthHeaders(false);
-  const rootUrl = API_BASE_URL.replace(/\/api\/v1\/?$/, '');
-  const urlsToTry: string[] = [];
-
-  if (verificationUrl) {
-    urlsToTry.push(
-      verificationUrl.startsWith('http') ? verificationUrl : `${rootUrl}${verificationUrl}`
-    );
-  }
-  if (fileId && isUuid(fileId)) {
-    urlsToTry.push(
-      `${API_BASE_URL}/ingest/files/${encodeURIComponent(fileId)}/verification`,
-      `${API_BASE_URL}/verification/files/${encodeURIComponent(fileId)}`,
-      `${API_BASE_URL}/mapping-verification/file/${encodeURIComponent(fileId)}`
-    );
-  }
-
-  for (const url of urlsToTry) {
-    try {
-      const res = await fetch(url, { method: 'GET', headers });
-      if (res.ok) {
-        const json: any = await safeParseJson(res);
-        return json?.data || json;
-      }
-    } catch {
-      // Thử URL tiếp theo
+  const response = await fetch(
+    `${API_BASE_URL}/ingest/batches/${encodeURIComponent(batchId)}/status`,
+    {
+      method: 'GET',
+      headers,
     }
-  }
-  return null;
+  );
+
+  const data: any = await handleResponse(response);
+  console.log(`Kiểm tra tiến trình Batch (${batchId}) thành công!`);
+  return data;
 }
 
-// Lấy token của bác sĩ hệ thống để ghi nhận lượt khám & chỉ số sinh trắc học nếu tài khoản thai phụ bị chặn quyền (Role: doctor)
-let cachedDoctorToken: string | null = null;
-async function getDoctorAuthToken(): Promise<string | null> {
-  if (cachedDoctorToken) return cachedDoctorToken;
-  try {
-    const doctorAccounts = [
-      { username: 'bacsi.leminh@phusantw.org', password: 'password123' },
-      { username: 'bacsi.nguyen@precare.vn', password: 'password123' },
-      { username: 'nguyenminhhoang@precare.vn', password: 'password123' },
-    ];
-    for (const acc of doctorAccounts) {
-      try {
-        const body = `username=${encodeURIComponent(acc.username)}&password=${encodeURIComponent(acc.password)}`;
-        const res = await fetch(`${API_BASE_URL}/auth/login`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
-          body,
+// 5. GET /api/v1/ingest/files/{file_id} — Chi tiết file & lấy Presigned URL xem trước bản gốc
+export async function getIngestFileDetail(
+  fileId: string
+): Promise<{ success: boolean; data: IngestFileDetailData }> {
+  console.log(
+    `[API 5/8] Đang lấy chi tiết file & Presigned URL: ${fileId} (GET /api/v1/ingest/files/${fileId})...`
+  );
+  const headers = await getIngestAuthHeaders(false);
+  const response = await fetch(
+    `${API_BASE_URL}/ingest/files/${encodeURIComponent(fileId)}`,
+    {
+      method: 'GET',
+      headers,
+    }
+  );
+
+  const data: any = await handleResponse(response);
+  console.log(`Lấy chi tiết file & Presigned URL (${fileId}) thành công!`);
+  return data;
+}
+
+// 6. DELETE /api/v1/ingest/files/{file_id} — Xóa tài liệu tải lên nhầm (khi status là pending hoặc failed)
+export async function deleteIngestFile(
+  fileId: string
+): Promise<{ success: boolean; message: string; data?: any }> {
+  const trimmedId = (fileId || '').trim();
+  if (!isUuid(trimmedId)) {
+    throw new Error(`Định danh file "${fileId}" không hợp lệ (cần mã UUID). Không thể gửi yêu cầu xoá lên Database.`);
+  }
+
+  console.log(`[API 6/8] Đang xoá tài liệu: ${trimmedId} (DELETE /api/v1/ingest/files/${trimmedId})...`);
+  const headers = await getIngestAuthHeaders(false);
+  const response = await fetch(
+    `${API_BASE_URL}/ingest/files/${encodeURIComponent(trimmedId)}`,
+    {
         });
         if (res.ok) {
           const json: any = await safeParseJson(res);
