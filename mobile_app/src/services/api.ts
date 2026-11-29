@@ -1318,61 +1318,61 @@ export async function ensureActivePregnancyProfileId(defaultWeek: number = 24): 
   const existing = await fetchPregnancyProfileFromDB();
   const existingId = existing?.id || existing?.profile_id || existing?.pregnancy_profile_id;
   if (existingId && String(existingId) !== 'profile_demo_01') {
+    return String(existingId);
   }
-  if (authToken) {
-    headers.Authorization = `Bearer ${authToken}`;
+
+  const cachedId = await AsyncStorage.getItem('precare_pregnancy_profile_id');
+  if (cachedId && cachedId !== 'profile_demo_01') {
+    return cachedId;
   }
-  return headers;
+
+  const lmpDate = new Date(Date.now() - defaultWeek * 7 * 24 * 60 * 60 * 1000);
+  const lmpIso = `${lmpDate.getFullYear()}-${String(lmpDate.getMonth() + 1).padStart(
+    2,
+    '0'
+  )}-${String(lmpDate.getDate()).padStart(2, '0')}`;
+
+  try {
+    const created = await savePregnancyProfileToDB({
+      calculation_method: 'lmp',
+      lmp: lmpIso,
+    });
+    const createdId = extractProfileUuid(created);
+    if (createdId) {
+      return createdId;
+    }
+  } catch (e) {
+    console.log('Tự động khởi tạo pregnancy_profile:', e);
+  }
+
+  const retryExisting = await fetchPregnancyProfileFromDB();
+  if (retryExisting?.id) {
+    return String(retryExisting.id);
+  }
+
+  throw new Error(
+    'Chưa tìm thấy Hồ sơ thai kỳ (pregnancy_profile_id). Vui lòng vào mục Hồ sơ bấm Lưu thông tin thai kỳ trước khi tải phiếu khám.'
+  );
 }
 
-/**
- * Tải file lên Backend bằng XMLHttpRequest thuần túy của React Native.
- * Bỏ qua hoàn toàn WinterCG expo/fetch để không bị lỗi "Unsupported FormDataPart implementation"
- * trên Expo SDK 52+ / 57 và React Native New Architecture.
- */
-export async function uploadMultipartViaXHR<T = any>(
-  url: string,
-  formData: FormData,
-  token?: string
-): Promise<T> {
-  const authToken =
-    token || currentAccessToken || (await getStoredAccessToken()) || '';
+// =========================================================================
+// --- PARACLINICAL INGEST & QUEUE (8 ĐẦU API TẢI LÊN & HÀNG ĐỢI CELERY) ---
+// =========================================================================
 
-  return new Promise((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    xhr.open('POST', url, true);
-    xhr.setRequestHeader('Accept', 'application/json');
-    if (authToken) {
-      xhr.setRequestHeader('Authorization', `Bearer ${authToken}`);
-    }
-    // LƯU Ý: Không set thủ công Content-Type để React Native tự động gán boundary chính xác
+export interface IngestFilePayload {
+  uri: string;
+  name: string;
+  type: string;
+}
 
-    xhr.onload = () => {
-      try {
-        const text = xhr.responseText;
-        let json: any = {};
-        try {
-          json = JSON.parse(text);
-        } catch {
-          json = { message: text };
-        }
-
-        if (xhr.status >= 200 && xhr.status < 300) {
-          resolve(json);
-        } else {
-          const detailMsg =
-            json?.detail?.message ||
-            (typeof json?.detail === 'string' ? json.detail : null) ||
-            json?.message ||
-            `HTTP ${xhr.status}: ${xhr.statusText || 'Yêu cầu tải lên thất bại'}`;
-          reject(new Error(detailMsg));
-        }
-      } catch (err: any) {
-        reject(new Error(err?.message || 'Lỗi xử lý phản hồi từ máy chủ.'));
-      }
-    };
-
-    xhr.onerror = () => {
+export interface IngestUploadResponseData {
+  file_id: string;
+  task_id: string;
+  pregnancy_profile_id: string;
+  checkup_id?: string | null;
+  file_name: string;
+  file_type: string;
+  file_size_bytes: number;
       console.log(`[XHR Error Event] status=${xhr.status}, response=${xhr.responseText}`);
       if (xhr.status > 0) {
         try {
