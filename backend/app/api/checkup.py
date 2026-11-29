@@ -10,6 +10,12 @@ from app.models.user import User
 from app.models.pregnancy_profile import PregnancyProfile
 from app.models.checkup import Checkup
 from app.models.biometric_data import BiometricData
+from app.services.checkup_service import (
+    evaluate_blood_pressure,
+    gestational_age_days,
+    get_checkup_profile,
+    get_patient_checkup_doctor,
+)
 from app.schemas.checkup import (
     CreateCheckupRequest,
     CheckupResponse,
@@ -107,33 +113,12 @@ def list_profile_checkups(
     return CheckupHistoryResponse(data=items)
 
 
-def evaluate_blood_pressure(systolic: int | None, diastolic: int | None) -> str:
-    """Đánh giá trạng thái huyết áp lâm sàng"""
-    if systolic is None or diastolic is None:
-        return "normal"
-    if systolic >= 180 or diastolic >= 120:
-        return "crisis"
-    if systolic >= 140 or diastolic >= 90:
-        return "stage1_hypertension"
-    if (120 <= systolic <= 139) or (80 <= diastolic <= 89):
-        return "elevated"
-    return "normal"
-
-
 def calculate_gestational_age_from_edd(edd: date, checkup_date: date) -> GestationalAgeInfo:
     """
     Tự động nội suy tuổi thai gt từ EDD theo chuẩn lâm sàng ACOG:
     gt = 280 - (EDD - checkup_date) (ngày)
     """
-    days_until_edd = (edd - checkup_date).days
-    gt_days = 280 - days_until_edd
-
-    if gt_days < 0 or gt_days > 315:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail=f"Tuổi thai tính toán ({gt_days} ngày) nằm ngoài giới hạn sinh lý cho phép (0 - 315 ngày)."
-        )
-
+    gt_days = gestational_age_days(edd, checkup_date)
     weeks = gt_days // 7
     remaining_days = gt_days % 7
     formatted = f"{weeks}w{remaining_days}d"
@@ -167,24 +152,7 @@ def create_checkup(
     - Thai phụ (Role: pregnant_woman): Gửi kết quả nhập tay tự khai báo (status = 'pending_verification').
     Tuổi thai gt được tính tự động từ EDD của thai kỳ theo chuẩn lâm sàng ACOG.
     """
-    # 1. Kiểm tra hồ sơ thai kỳ hợp lệ và chưa bị xóa
-    profile = db.query(PregnancyProfile).filter(
-        PregnancyProfile.id == payload.pregnancy_profile_id,
-        PregnancyProfile.is_deleted == False
-    ).first()
-
-    if not profile:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Không tìm thấy hồ sơ thai kỳ hoặc hồ sơ đã bị xóa."
-        )
-
-    # Nếu là thai phụ, bắt buộc hồ sơ phải thuộc về chính tài khoản đó
-    if current_user.role == "pregnant_woman" and profile.patient_id != current_user.id:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Bạn không có quyền thêm lần khám cho hồ sơ thai kỳ này."
-        )
+    profile = get_checkup_profile(db, payload.pregnancy_profile_id, current_user)
 
     # 2. Xác định bác sĩ phụ trách (doctor_id) & trạng thái sinh trắc học
     if current_user.role == "doctor":
@@ -194,20 +162,7 @@ def create_checkup(
         action_name = "CREATE_CHECKUP"
         success_message = "Ghi nhận lần khám thành công"
     else:
-        # Trường hợp Thai phụ nhập tay kết quả
-        assigned_doctor_id = profile.primary_doctor_id
-        if not assigned_doctor_id:
-            # Fallback về bác sĩ khả dụng đầu tiên trong cơ sở y tế
-            fallback_doc = db.query(User).filter(User.role == "doctor", User.is_active == True).first()
-            if not fallback_doc:
-                fallback_doc = db.query(User).filter(User.role == "doctor").first()
-            if fallback_doc:
-                assigned_doctor_id = fallback_doc.id
-            else:
-                raise HTTPException(
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    detail="Hệ thống chưa có bác sĩ để tiếp nhận phiếu khám này."
-                )
+        assigned_doctor_id = get_patient_checkup_doctor(db, profile)
         bio_status = "pending_verification"
         bio_verified_by = None
         action_name = "SUBMIT_MANUAL_CHECKUP"
