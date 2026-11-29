@@ -1593,61 +1593,61 @@ export async function uploadParaclinicalFile<T = any>(
     if (
       err?.message?.includes('Unsupported FormDataPart') ||
       err?.message?.includes('Network request failed')
-  fileId: string
-): Promise<{ success: boolean; message: string; data?: any }> {
-  const trimmedId = (fileId || '').trim();
-  if (!isUuid(trimmedId)) {
-    throw new Error(`Định danh file "${fileId}" không hợp lệ (cần mã UUID). Không thể gửi yêu cầu xoá lên Database.`);
-  }
-
-  console.log(`[API 6/8] Đang xoá tài liệu: ${trimmedId} (DELETE /api/v1/ingest/files/${trimmedId})...`);
-  const headers = await getIngestAuthHeaders(false);
-  const response = await fetch(
-    `${API_BASE_URL}/ingest/files/${encodeURIComponent(trimmedId)}`,
-    {
-      method: 'DELETE',
-      headers,
+    ) {
+      console.log('[Upload] Fallback sang native XMLHttpRequest...');
+      return await uploadMultipartViaXHR(url, formData, authToken);
     }
-  );
-
-  if (response.status === 204) {
-    console.log(`Xoá tài liệu (${trimmedId}) thành công!`);
-    return { success: true, message: 'Đã xóa tài liệu khỏi Database.', data: trimmedId };
+    throw err;
   }
-  const data: any = await handleResponse(response);
-  console.log(`Xoá tài liệu (${trimmedId}) thành công!`);
-  return data;
 }
 
-// 7. GET /api/v1/ingest/profiles/{profile_id}/files — Danh sách tài liệu đã tải lên của hồ sơ thai kỳ
-export async function getProfileIngestFiles(
+// 1. POST /api/v1/ingest/upload — Tải lên đơn lẻ phiếu khám cận lâm sàng & sinh task Celery
+export async function ingestUploadSingle(
+  file: IngestFilePayload,
   profileId?: string,
-  params?: { status?: string; document_type?: string; page?: number; page_size?: number }
-): Promise<any> {
+  options?: { checkupId?: string | null; documentType?: string }
+): Promise<{ success: boolean; data: IngestUploadResponseData; message: string }> {
   const validProfileId =
     profileId && profileId !== 'profile_demo_01'
       ? profileId
       : await ensureActivePregnancyProfileId();
 
-  const queryParams = new URLSearchParams();
-  if (params?.status) queryParams.append('status', params.status);
-  if (params?.document_type) queryParams.append('document_type', params.document_type);
-  queryParams.append('page', String(params?.page ?? 1));
-  queryParams.append('page_size', String(params?.page_size ?? 20));
-
-  const queryString = queryParams.toString() ? `?${queryParams.toString()}` : '';
   console.log(
-    `[API 7/8] Đang lấy danh sách tài liệu của hồ sơ: ${validProfileId} (GET /api/v1/ingest/profiles/${validProfileId}/files${queryString})...`
+    `[API 1/8] Đang tải lên file đơn lẻ: "${file.name}" (pregnancy_profile_id=${validProfileId})...`
   );
 
-  const headers = await getIngestAuthHeaders(false);
-  const response = await fetch(
-    `${API_BASE_URL}/ingest/profiles/${encodeURIComponent(validProfileId)}/files${queryString}`,
-    {
-      method: 'GET',
-      headers,
-    }
+  const formData = new FormData();
+  formData.append('file', {
+    uri: file.uri,
+    name: file.name,
+    type: file.type || 'application/pdf',
+  } as any);
+  formData.append('pregnancy_profile_id', validProfileId);
+
+  if (options?.checkupId) {
+    formData.append('checkup_id', options.checkupId);
+  }
+  if (options?.documentType) {
+    formData.append('document_type', options.documentType);
+  }
+
+  const data: any = await uploadParaclinicalFile(
+    `${API_BASE_URL}/ingest/upload`,
+    formData
   );
+
+  console.log(`Tải lên file đơn lẻ "${file.name}" thành công!`);
+  return data;
+}
+
+// 2. POST /api/v1/ingest/upload-batch — Tải lên hàng loạt nhiều phiếu khám (Batch Upload)
+export async function ingestUploadBatch(
+  files: IngestFilePayload[],
+  profileId?: string,
+  options?: { checkupId?: string | null; documentType?: string }
+): Promise<{ success: boolean; data: IngestBatchResponseData; message: string }> {
+  const validProfileId =
+    profileId && profileId !== 'profile_demo_01'
 
   const data: any = await handleResponse(response);
   console.log(`Lấy danh sách tài liệu hồ sơ (${validProfileId}) thành công!`);
