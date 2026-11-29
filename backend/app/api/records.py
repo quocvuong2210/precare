@@ -1,6 +1,10 @@
 from typing import Optional
-from uuid import UUID
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from datetime import datetime, timezone
+import io
+import logging
+from uuid import UUID, uuid4
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, status
+from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
 from app.api.deps import RoleChecker, get_db
@@ -8,7 +12,13 @@ from app.models.user import User
 from app.schemas.growth_reference import BiometricMetric, GrowthStandard
 from app.schemas.trajectory import TrajectoryResponse
 from app.services.growth_reference_seeder import DEFAULT_VERSION
+from app.core.audit import log_audit_event
+from app.schemas.report import ReportExportRequest, ReportExportResponse
+from app.services.pdf_report_service import generate_pregnancy_report_pdf
+from app.services.storage_service import storage_service
 from app.services.trajectory_service import get_pregnancy_trajectory
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
@@ -61,3 +71,120 @@ def get_record_trajectory(
         )
 
     return trajectory
+
+
+@router.post(
+    "/{record_id}/export-pdf",
+    response_model=ReportExportResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Kết xuất báo cáo lâm sàng PDF, lưu lên MinIO/S3 và trả về Pre-signed URL",
+)
+def export_record_pdf(
+    record_id: UUID,
+    request: Request,
+    payload: ReportExportRequest = Body(default_factory=ReportExportRequest),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(RoleChecker(["doctor", "admin", "pregnant_woman"])),
+):
+    report_id = uuid4()
+    try:
+        pdf_bytes, trajectory = generate_pregnancy_report_pdf(
+            db=db,
+            pregnancy_profile_id=record_id,
+            report_id=report_id,
+            standard=payload.standard,
+            version=payload.version,
+        )
+    except LookupError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Không tìm thấy hồ sơ thai kỳ.",
+        ) from exc
+
+    if current_user.role == "pregnant_woman" and trajectory.patient_id != current_user.id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Bạn không có quyền xuất báo cáo của hồ sơ này.",
+        )
+
+    try:
+        storage_key = storage_service.upload_clinical_report_pdf(
+            file_bytes=pdf_bytes,
+            patient_id=trajectory.patient_id,
+            pregnancy_profile_id=record_id,
+            report_uuid=report_id,
+        )
+        download_url = storage_service.generate_presigned_view_url(
+            storage_key=storage_key,
+            expires_in_seconds=payload.expires_in_seconds,
+        )
+    except Exception as exc:
+        logger.exception("Failed to upload clinical PDF report for record_id=%s", record_id)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Không thể lưu trữ báo cáo PDF lên MinIO/S3. Vui lòng thử lại sau.",
+        ) from exc
+
+    log_audit_event(
+        db=db,
+        user_id=current_user.id,
+        action="EXPORT_CLINICAL_PDF_REPORT",
+        target_table="pregnancy_profiles",
+        target_id=record_id,
+        request=request,
+    )
+
+    return ReportExportResponse(
+        report_id=report_id,
+        pregnancy_profile_id=record_id,
+        patient_id=trajectory.patient_id,
+        storage_key=storage_key,
+        download_url=download_url,
+        expires_in_seconds=payload.expires_in_seconds,
+        file_size_bytes=len(pdf_bytes),
+        generated_at=datetime.now(timezone.utc),
+        standard=payload.standard,
+        lms_version=payload.version,
+    )
+
+
+@router.get(
+    "/{record_id}/export-pdf/download",
+    status_code=status.HTTP_200_OK,
+    summary="Tải trực tiếp file báo cáo PDF lâm sàng",
+)
+def download_record_pdf(
+    record_id: UUID,
+    standard: GrowthStandard = Query("intergrowth_21st"),
+    version: str = Query(DEFAULT_VERSION),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(RoleChecker(["doctor", "admin", "pregnant_woman"])),
+):
+    report_id = uuid4()
+    try:
+        pdf_bytes, trajectory = generate_pregnancy_report_pdf(
+            db=db,
+            pregnancy_profile_id=record_id,
+            report_id=report_id,
+            standard=standard,
+            version=version,
+        )
+    except LookupError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Không tìm thấy hồ sơ thai kỳ.",
+        ) from exc
+
+    if current_user.role == "pregnant_woman" and trajectory.patient_id != current_user.id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Bạn không có quyền tải báo cáo của hồ sơ này.",
+        )
+
+    return StreamingResponse(
+        io.BytesIO(pdf_bytes),
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'attachment; filename="precare-report-{record_id}.pdf"'
+        },
+    )

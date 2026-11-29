@@ -81,6 +81,28 @@ class MinioStorageService:
         )
         return storage_key
 
+    def upload_clinical_report_pdf(
+        self,
+        file_bytes: bytes,
+        patient_id: uuid.UUID,
+        pregnancy_profile_id: uuid.UUID,
+        report_uuid: uuid.UUID,
+    ) -> str:
+        """
+        Lưu trữ báo cáo PDF lâm sàng lên MinIO/S3 với key bất biến:
+        clinical-reports/{patient_id}/{pregnancy_profile_id}/{report_uuid}.pdf
+        """
+        storage_key = f"clinical-reports/{patient_id}/{pregnancy_profile_id}/{report_uuid}.pdf"
+        data_stream = io.BytesIO(file_bytes)
+        self.client.put_object(
+            bucket_name=self.bucket_name,
+            object_name=storage_key,
+            data=data_stream,
+            length=len(file_bytes),
+            content_type="application/pdf",
+        )
+        return storage_key
+
     def generate_presigned_view_url(self, storage_key: str, expires_in_seconds: int = 1800) -> str:
         """Sinh Presigned URL truy cập riêng tư có chữ ký HMAC (mặc định 30 phút) bằng public endpoint"""
         return self.public_client.get_presigned_url(
