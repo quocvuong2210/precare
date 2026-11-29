@@ -130,12 +130,14 @@ sequenceDiagram
 | :--- | :--- | :--- | :--- |
 | `POST` | `/api/v1/ingest/upload` | `doctor`, `pregnant_woman` | **Tải lên đơn lẻ phiếu khám cận lâm sàng & sinh task xử lý** |
 | `POST` | `/api/v1/ingest/upload-batch` | `doctor`, `pregnant_woman` | **Tải lên hàng loạt nhiều phiếu khám cùng lúc (Batch Upload)** |
-| `GET` | `/api/v1/ingest/tasks/{task_id}/status` | All Authenticated Users | **Polling tiến trình xử lý tác vụ Celery đơn lẻ (Progress Bar)** |
-| `GET` | `/api/v1/ingest/batches/{batch_id}/status` | All Authenticated Users | **Polling tiến trình tổng hợp của đợt tải hàng loạt (Batch Progress)** |
+| `GET` | `/api/v1/ingest/tasks/{task_id}/status` | `doctor`, `admin`, `pregnant_woman` (chủ hồ sơ) | **Polling tiến trình xử lý tác vụ Celery đơn lẻ (Progress Bar)** |
+| `GET` | `/api/v1/ingest/batches/{batch_id}/status` | `doctor`, `admin`, `pregnant_woman` (chủ hồ sơ) | **Polling tiến trình tổng hợp của đợt tải hàng loạt (Batch Progress)** |
 | `GET` | `/api/v1/ingest/files/{file_id}` | `doctor`, `pregnant_woman` | Xem chi tiết file & lấy Presigned URL xem trước bản gốc |
 | `GET` | `/api/v1/ingest/profiles/{profile_id}/files` | `doctor`, `pregnant_woman` | Danh sách tài liệu đã tải lên của hồ sơ thai kỳ |
 | `DELETE`| `/api/v1/ingest/files/{file_id}` | `doctor`, `pregnant_woman` | Xóa file tải lên nhầm (khi status là `pending` hoặc `failed`) |
 | `POST` | `/api/v1/ingest/files/{file_id}/retry` | `doctor`, `pregnant_woman` | Thử lại quá trình trích xuất nếu task Celery bị `failed` |
+
+Các endpoint đọc hoặc thao tác trên hồ sơ, file và tiến độ OCR yêu cầu token. Thai phụ gọi với hồ sơ của người khác nhận `403`. Hồ sơ đã xóa, file hoặc mã theo dõi không còn tồn tại trả `404`.
 
 ---
 

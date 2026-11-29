@@ -17,7 +17,12 @@ from app.models.user import User
 from app.models.pregnancy_profile import PregnancyProfile
 from app.models.ocr_correction_log import OcrCorrectionLog
 from app.models.uploaded_file import UploadedFile
-from app.services.ingest_service import get_ingest_file, get_ingest_profile
+from app.services.ingest_service import (
+    get_batch_files,
+    get_ingest_file,
+    get_ingest_profile,
+    get_task_file,
+)
 from app.services.storage_service import storage_service
 from app.workers.celery_app import celery_app
 from app.workers.tasks import process_ocr_task
@@ -247,12 +252,15 @@ async def upload_documents_batch(
         ))
         file_task_pairs.append({
             "file_id": str(uploaded_file.id),
-            "file_name": uploaded_file.file_name,
             "task_id": task.id
         })
 
     # Cache thông tin batch vào Redis (hết hạn sau 24h) phục vụ Polling
-    redis_client.setex(f"batch_upload:{batch_id}", 86400, json.dumps(file_task_pairs))
+    redis_client.setex(
+        f"batch_upload:{batch_id}",
+        86400,
+        json.dumps({"profile_id": str(profile.id), "items": file_task_pairs}),
+    )
 
     return {
         "success": True,
@@ -279,8 +287,12 @@ async def upload_documents_batch(
     response_model=TaskStatusResponse,
     summary="Alias polling tiến trình tác vụ Celery đơn lẻ"
 )
-def get_task_status(task_id: str, db: Session = Depends(get_db)):
-    uploaded_file = db.query(UploadedFile).filter(UploadedFile.celery_task_id == task_id).first()
+def get_task_status(
+    task_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(RoleChecker(["doctor", "pregnant_woman", "admin"])),
+):
+    uploaded_file = get_task_file(db, task_id, current_user)
 
     state = "PENDING"
     info = {}
@@ -291,15 +303,12 @@ def get_task_status(task_id: str, db: Session = Depends(get_db)):
             info = task_res.info
     except Exception:
         # Fallback an toàn theo trạng thái lưu trong cơ sở dữ liệu nếu backend không sẵn sàng
-        if uploaded_file:
-            if uploaded_file.status == "extracted":
-                state = "SUCCESS"
-            elif uploaded_file.status == "failed":
-                state = "FAILURE"
-            elif uploaded_file.status == "processing":
-                state = "PROCESSING"
-            else:
-                state = "PENDING"
+        if uploaded_file.status in ("extracted", "verified"):
+            state = "SUCCESS"
+        elif uploaded_file.status == "failed":
+            state = "FAILURE"
+        elif uploaded_file.status == "processing":
+            state = "PROCESSING"
 
     progress_percentage = 0
     current_stage = "queued"
@@ -322,16 +331,11 @@ def get_task_status(task_id: str, db: Session = Depends(get_db)):
         progress_percentage = 100
         current_stage = "completed"
         stage_message = "Trích xuất hoàn tất! Sẵn sàng cho bác sĩ đối chiếu và xác nhận."
-        if uploaded_file:
-            verification_url = f"/api/v1/verification/queue/{uploaded_file.id}"
+        verification_url = f"/api/v1/verification/queue/{uploaded_file.id}"
     elif state in ["FAILURE", "REVOKED"]:
         progress_percentage = 100
         current_stage = "failed"
-        stage_message = (
-            uploaded_file.error_message
-            if uploaded_file and uploaded_file.error_message
-            else "Xử lý thất bại. Ảnh chụp quá mờ hoặc lỗi hệ thống bóc tách."
-        )
+        stage_message = uploaded_file.error_message or "Xử lý thất bại. Ảnh chụp quá mờ hoặc lỗi hệ thống bóc tách."
         error_code = "OCR_PROCESSING_FAILED"
         can_retry = True
 
@@ -339,7 +343,7 @@ def get_task_status(task_id: str, db: Session = Depends(get_db)):
         "success": True,
         "data": TaskStatusResponseData(
             task_id=task_id,
-            file_id=uploaded_file.id if uploaded_file else None,
+            file_id=uploaded_file.id,
             state=state,
             progress_percentage=progress_percentage,
             current_stage=current_stage,
@@ -358,12 +362,22 @@ def get_task_status(task_id: str, db: Session = Depends(get_db)):
     response_model=BatchStatusResponse,
     summary="Polling tiến trình tổng hợp của đợt tải hàng loạt"
 )
-def get_batch_status(batch_id: uuid.UUID, db: Session = Depends(get_db)):
+def get_batch_status(
+    batch_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(RoleChecker(["doctor", "pregnant_woman", "admin"])),
+):
     cached_data = redis_client.get(f"batch_upload:{batch_id}")
     if not cached_data:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Mã đợt tải lên không tồn tại hoặc đã hết hạn.")
 
-    file_task_pairs = json.loads(cached_data)
+    batch = json.loads(cached_data)
+    if isinstance(batch, dict):
+        get_ingest_profile(db, uuid.UUID(batch["profile_id"]), current_user)
+        file_task_pairs = batch["items"]
+    else:
+        file_task_pairs = batch
+    uploads = get_batch_files(db, [uuid.UUID(item["file_id"]) for item in file_task_pairs], current_user)
     total_files = len(file_task_pairs)
     completed_files = 0
     failed_files = 0
@@ -373,7 +387,11 @@ def get_batch_status(batch_id: uuid.UUID, db: Session = Depends(get_db)):
     for item in file_task_pairs:
         t_id = item["task_id"]
         f_id = uuid.UUID(item["file_id"])
-        db_file = db.query(UploadedFile).filter(UploadedFile.id == f_id).first()
+        db_file = uploads.get(f_id)
+        if db_file is None:
+            failed_files += 1
+            total_progress += 100
+            continue
 
         prog = 0
         state = "PENDING"
@@ -384,15 +402,13 @@ def get_batch_status(batch_id: uuid.UUID, db: Session = Depends(get_db)):
             if isinstance(task_res.info, dict):
                 info = task_res.info
         except Exception:
-            if db_file:
-                if db_file.status == "extracted":
-                    state = "SUCCESS"
-                elif db_file.status == "failed":
-                    state = "FAILURE"
-                elif db_file.status == "processing":
-                    state = "PROCESSING"
+            if db_file.status in ("extracted", "verified"):
+                state = "SUCCESS"
+            elif db_file.status == "failed":
+                state = "FAILURE"
+            elif db_file.status == "processing":
+                state = "PROCESSING"
 
-        st = db_file.status if db_file else "pending"
         v_url = None
 
         if state == "SUCCESS":
@@ -403,7 +419,6 @@ def get_batch_status(batch_id: uuid.UUID, db: Session = Depends(get_db)):
             prog = 100
             failed_files += 1
         elif state == "PROCESSING":
-            info = task_res.info if isinstance(task_res.info, dict) else {}
             prog = info.get("progress_percentage", 50)
         else:
             prog = 20
@@ -411,10 +426,10 @@ def get_batch_status(batch_id: uuid.UUID, db: Session = Depends(get_db)):
         total_progress += prog
         files_result.append(BatchStatusItem(
             file_id=f_id,
-            file_name=item["file_name"],
+            file_name=db_file.file_name,
             state=state,
             progress_percentage=prog,
-            status=st,
+            status=db_file.status,
             verification_url=v_url
         ))
 
