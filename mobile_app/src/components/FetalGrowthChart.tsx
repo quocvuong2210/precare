@@ -328,3 +328,113 @@ export default function FetalGrowthChart({
                   p5: y(guidePercentiles.p5),
                   p50: y(guidePercentiles.p50),
                   p95: y(guidePercentiles.p95),
+                });
+                if (picked) setComparedPercentile(picked);
+              }}
+              style={[styles.plotTarget, { left: AXIS_LEFT, top: PLOT_TOP, width: plotWidth, height: PLOT_HEIGHT }]}
+            />
+            {visibleDots.map(({ point, cx, cy }) => (
+              <Pressable
+                key={point.id}
+                accessibilityRole="button"
+                accessibilityLabel={`${formatGrowthAge(point.gaDays, isEn)}, ${formatGrowthValue(point.value, isEn)} ${unit}`}
+                accessibilityState={{ selected: point.id === selectedId }}
+                onPress={() => {
+                  setZoomFocusDay(null);
+                  onSelect(point.id);
+                }}
+                style={[
+                  styles.pointTarget,
+                  { left: cx - POINT_TARGET / 2, top: cy - POINT_TARGET / 2 },
+                ]}
+              />
+            ))}
+          </>
+        )}
+      </View>
+      <Text style={[styles.axisTitle, fontStyle(13, { min: 11.5, max: 15.5 }), { color: theme.muted }]}>
+        {showDayTicks
+          ? (isEn ? 'Gestational age (weeks + days)' : 'Tuổi thai (tuần + ngày)')
+          : (isEn ? 'Gestational age (weeks)' : 'Tuổi thai (tuần)')}
+      </Text>
+      {visiblePercentileSegments.length > 0 && (
+        <View style={styles.percentileLegend}>
+          {GROWTH_PERCENTILE_KEYS.map((key) => (
+            <View key={key} style={styles.legendItem}>
+              <Svg width={24} height={12} accessible={false}>
+                <Line x1={0} y1={6} x2={24} y2={6} stroke={lineColor(key)} strokeWidth={2.5} strokeDasharray={PERCENTILE_LINES[key].dash} />
+              </Svg>
+              <Text style={[fontStyle(13.5, { min: 12, max: 16 }), { color: lineColor(key), flexShrink: 1 }]}>
+                {GROWTH_PERCENTILE_LABELS[key][language]}
+              </Text>
+            </View>
+          ))}
+        </View>
+      )}
+      {guidePercentiles && selectedMeasurement ? (
+        <View style={[styles.comparison, { borderColor: theme.border, backgroundColor: theme.surfaceAlt }]} accessibilityLiveRegion="polite">
+          <Text style={[fontStyle(13.5, { lineHeight: 19, min: 12, max: 16 }), { color: theme.muted }]}>
+            {isEn
+              ? 'Tap above or below on the dashed vertical line to pick a reference point:'
+              : 'Chạm lên trên hoặc xuống dưới trên nét đứt dọc để chọn điểm so sánh:'}
+          </Text>
+          <View style={styles.pillRow}>
+            {GROWTH_PERCENTILE_KEYS.map((key) => {
+              const active = key === comparedPercentile;
+              const color = lineColor(key);
+              return (
+                <Pressable
+                  key={key}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: active }}
+                  onPress={() => setComparedPercentile(key)}
+                  style={[
+                    styles.pillButton,
+                    {
+                      backgroundColor: active ? theme.surface : 'transparent',
+                      borderColor: active ? color : theme.border,
+                    },
+                  ]}
+                >
+                  <View style={[styles.pillDot, { backgroundColor: color }]} />
+                  <Text
+                    numberOfLines={1}
+                    style={[
+                      fontStyle(14, { min: 12, max: 16.5 }),
+                      { color: active ? color : theme.textSecondary, fontWeight: active ? '700' : '500' },
+                    ]}
+                  >
+                    {GROWTH_PERCENTILE_SHORT_LABELS[key][language]}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+          <Text accessibilityRole="header" style={[styles.comparisonTitle, fontStyle(15.5, { min: 14, max: 18.5 }), { color: theme.text }]}>
+            {isEn ? 'Comparing at' : 'Đang so sánh tại'} {formatGrowthAge(selectedMeasurement.gaDays, isEn)}
+          </Text>
+          <View style={styles.compareGrid}>
+            <View style={[styles.compareBox, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+              <View style={styles.compareLabelRow}>
+                <View style={[styles.pillDot, { backgroundColor: selectedDot?.color ?? valueColor }]} />
+                <Text style={[fontStyle(13.5, { min: 12, max: 16 }), { color: theme.muted, flexShrink: 1 }]}>
+                  {isEn ? 'Baby’s scan' : 'Số đo của bé'}
+                </Text>
+              </View>
+              <Text style={[styles.compareValue, fontStyle(17, { min: 15, max: 20.5 }), { color: theme.text }]}>
+                {formatGrowthValue(selectedMeasurement.value, isEn)} {unit}
+              </Text>
+            </View>
+            <View style={[styles.compareBox, { backgroundColor: theme.surface, borderColor: lineColor(comparedPercentile) }]}>
+              <View style={styles.compareLabelRow}>
+                <View style={[styles.pillDot, { backgroundColor: lineColor(comparedPercentile) }]} />
+                <Text style={[fontStyle(13.5, { min: 12, max: 16 }), { color: lineColor(comparedPercentile), flexShrink: 1 }]}>
+                  {GROWTH_PERCENTILE_LABELS[comparedPercentile][language]}
+                </Text>
+              </View>
+              <Text style={[styles.compareValue, fontStyle(17, { min: 15, max: 20.5 }), { color: theme.text }]}>
+                {formatGrowthValue(guidePercentiles[comparedPercentile], isEn)} {unit}
+              </Text>
+            </View>
+          </View>
+          <Text style={[styles.compareResult, fontStyle(15.5, { lineHeight: 22, min: 14, max: 18.5 }), { color: theme.tealText }]}>
