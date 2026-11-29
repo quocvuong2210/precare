@@ -438,3 +438,63 @@ export default function FetalGrowthChart({
             </View>
           </View>
           <Text style={[styles.compareResult, fontStyle(15.5, { lineHeight: 22, min: 14, max: 18.5 }), { color: theme.tealText }]}>
+            {formatGrowthDifference(selectedMeasurement.value, guidePercentiles[comparedPercentile], isEn, unit)}
+          </Text>
+          <Text style={[fontStyle(14, { lineHeight: 20, min: 12.5, max: 16.5 }), { color: theme.textSecondary }]}>
+            {GROWTH_PERCENTILE_NOTES[comparedPercentile][language]}
+          </Text>
+        </View>
+      ) : (
+        <Text style={[fontStyle(14.5, { min: 13, max: 17 }), { color: theme.textSecondary }]}>
+          {isEn
+            ? 'Tap a scan dot to inspect that visit.'
+            : 'Chạm vào chấm số đo để xem chi tiết lần siêu âm đó.'}
+        </Text>
+      )}
+      <View style={styles.legend}>
+        {segments.length > 0 && (
+          <View style={styles.legendItem}>
+            <View style={[styles.legendBand, { backgroundColor: bandColor, borderColor: theme.tealBorder }]} />
+            <Text style={[fontStyle(14, { min: 12.5, max: 16.5 }), { color: theme.textSecondary, flexShrink: 1 }]}>
+              {isEn ? 'Reference band P10–P90' : 'Vùng tham chiếu P10–P90'}
+            </Text>
+          </View>
+        )}
+        <View style={styles.legendItem}>
+          <View style={[styles.legendDot, { backgroundColor: valueColor }]} />
+          <Text style={[fontStyle(14, { min: 12.5, max: 16.5 }), { color: theme.textSecondary, flexShrink: 1 }]}>
+            {isEn ? 'Baby’s measurements' : 'Số đo của bé'}
+          </Text>
+        </View>
+      </View>
+    </>
+  );
+}
+
+const styles = StyleSheet.create({
+  toolbarRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
+  toolbarSpacer: { flex: 1 },
+  lmsBadge: { flex: 1, borderWidth: 1, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 6, gap: 2 },
+  lmsTitle: { fontWeight: '600' },
+  plot: { height: PLOT_TOP + PLOT_HEIGHT + 29, borderRadius: 12 },
+  plotTarget: { position: 'absolute' },
+  pointTarget: { position: 'absolute', width: POINT_TARGET, height: POINT_TARGET },
+  comparison: { borderWidth: 1, borderRadius: 12, padding: 12, gap: 10 },
+  comparisonTitle: { flexShrink: 1, fontWeight: '700' },
+  pillRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  pillButton: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 40, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 20, borderWidth: 1.5 },
+  pillDot: { width: 9, height: 9, borderRadius: 5 },
+  compareGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  compareBox: { flex: 1, minWidth: 130, borderWidth: 1, borderRadius: 10, padding: 10, gap: 4 },
+  compareLabelRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  compareValue: { fontWeight: '700' },
+  compareResult: { fontWeight: '700' },
+  percentileLegend: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 14, rowGap: 8 },
+  zoomControls: { flexDirection: 'row', flexShrink: 0, justifyContent: 'flex-end', alignItems: 'center', gap: 8 },
+  zoomButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderRadius: 12 },
+  axisTitle: { textAlign: 'center', marginTop: 5 },
+  legend: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginTop: 13 },
+  legendItem: { flexDirection: 'row', alignItems: 'center', gap: 7, maxWidth: '100%' },
+  legendBand: { width: 16, height: 12, borderRadius: 3, borderWidth: 1 },
+  legendDot: { width: 9, height: 9, borderRadius: 5, marginHorizontal: 3 },
+});
