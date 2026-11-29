@@ -1160,54 +1160,54 @@ export async function fetchCheckupHistoryFromDB(
   return Array.isArray(json?.data) ? json.data : [];
 }
 
-// Đảm bảo luôn lấy hoặc khởi tạo UUID thật trong bảng public.pregnancy_profiles trước khi Upload/Lưu DB
-export async function ensureActivePregnancyProfileId(defaultWeek: number = 24): Promise<string> {
-  const existing = await fetchPregnancyProfileFromDB();
-  const existingId = existing?.id || existing?.profile_id || existing?.pregnancy_profile_id;
-  if (existingId && String(existingId) !== 'profile_demo_01') {
-    return String(existingId);
-  }
+export type GrowthMetric = 'efw' | 'bpd' | 'hc' | 'ac' | 'fl';
+export type GrowthStandard = 'intergrowth_21st' | 'hadlock';
+export type GrowthUnit = 'g' | 'mm';
+export type ClinicalWarningLevel = 'green' | 'yellow' | 'red';
 
-  const cachedId = await AsyncStorage.getItem('precare_pregnancy_profile_id');
-  if (cachedId && cachedId !== 'profile_demo_01') {
-    return cachedId;
-  }
-
-  const lmpDate = new Date(Date.now() - defaultWeek * 7 * 24 * 60 * 60 * 1000);
-  const lmpIso = `${lmpDate.getFullYear()}-${String(lmpDate.getMonth() + 1).padStart(
-    2,
-    '0'
-  )}-${String(lmpDate.getDate()).padStart(2, '0')}`;
-
-  try {
-    const created = await savePregnancyProfileToDB({
-      calculation_method: 'lmp',
-      lmp: lmpIso,
-    });
-    const createdId = extractProfileUuid(created);
-    if (createdId) {
-      return createdId;
-    }
-  } catch (e) {
-    console.log('Tự động khởi tạo pregnancy_profile:', e);
-  }
-
-  const retryExisting = await fetchPregnancyProfileFromDB();
-  if (retryExisting?.id) {
-    return String(retryExisting.id);
-  }
-
-  throw new Error(
-    'Chưa tìm thấy Hồ sơ thai kỳ (pregnancy_profile_id). Vui lòng vào mục Hồ sơ bấm Lưu thông tin thai kỳ trước khi tải phiếu khám.'
-  );
+export interface GrowthReferencePoint {
+  standard: GrowthStandard;
+  metric: GrowthMetric;
+  ga_days: number;
+  unit: GrowthUnit;
+  l_value: number;
+  m_value: number;
+  s_value: number;
+  p3: number;
+  p10: number;
+  p50: number;
+  p90: number;
+  p97: number;
+  version: string;
 }
 
-// =========================================================================
-// --- PARACLINICAL INGEST & QUEUE (8 ĐẦU API TẢI LÊN & HÀNG ĐỢI CELERY) ---
-// =========================================================================
+export interface GrowthReferenceCurve {
+  standard: GrowthStandard;
+  metric: GrowthMetric;
+  unit: GrowthUnit;
+  version: string;
+  points: GrowthReferencePoint[];
+}
 
-export interface IngestFilePayload {
-  uri: string;
+export interface ClinicalRuleResult {
+  id: string;
+  pregnancy_profile_id: string;
+  checkup_id: string;
+  biometric_data_id: string;
+  model_version: string;
+  rules_version: string;
+  bpd_zscore: number | null;
+  bpd_percentile: number | null;
+  hc_zscore: number | null;
+  hc_percentile: number | null;
+  ac_zscore: number | null;
+  ac_percentile: number | null;
+  fl_zscore: number | null;
+  fl_percentile: number | null;
+  efw_zscore: number | null;
+  efw_percentile: number | null;
+  anomaly_probability: number;
+  warning_level: ClinicalWarningLevel;
   name: string;
   type: string;
 }
