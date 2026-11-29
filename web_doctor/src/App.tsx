@@ -4,6 +4,7 @@ import { Dashboard } from './pages/Dashboard';
 import { PatientDetail } from './pages/PatientDetail';
 import { PregnancyProfile } from './pages/PregnancyProfile';
 import { TestResults } from './pages/TestResults';
+import { Reports } from './pages/Reports';
 import { Register } from './pages/Register';
 import { Login } from './pages/Login';
 import { ForgotPassword } from './pages/ForgotPassword';
@@ -421,6 +422,8 @@ export const App: React.FC = () => {
             <PregnancyProfile onSelectPatient={(id) => syncRoute('records', id)} />
           ) : activeTab === 'deletions' ? (
             <DeletionRequestsReview />
+          ) : activeTab === 'reports' ? (
+            <Reports />
           ) : (
             <Dashboard onSelectPatient={(id) => syncRoute('records', id)} />
           )}
