@@ -328,3 +328,113 @@ def _hadlock_hc(ga_days: int) -> Tuple[float, float, float]:
 
 **Công thức toán học:**
 ```text
+mean = -81,3243 + 11,6772 × g - 0,000561865 × g^3
+SD   = -4,36302 + 0,121445 × g^2 - 0,0130256 × g^3 + 0,00282143 × g^3 × ln(g)
+
+Tham số LMS:
+  L = 1
+  M = mean
+  S = SD / mean
+```
+
+**Đoạn code trong dự án:**
+```python
+def _intergrowth_ac(ga_days: int) -> Tuple[float, float, float]:
+    g = ga_days / 7.0
+    ln_g = math.log(g)
+    mean = -81.3243 + (11.6772 * g) - (0.000561865 * (g ** 3))
+    sd = (
+        -4.36302
+        + (0.121445 * (g ** 2))
+        - (0.0130256 * (g ** 3))
+        + (0.00282143 * (g ** 3) * ln_g)
+    )
+    return 1.0, mean, sd / mean
+```
+- **Trang hiển thị trên Mobile App:** Tab **Biểu đồ** → nút **`Vòng bụng`** (`id: 'ac'`) tại [`ChartsScreen.tsx`](file:///d:/HOC-TAP/NCKH/precare/precare/mobile_app/src/screens/ChartsScreen.tsx#L45).
+- **Link file công thức:** [`backend/app/services/growth_reference_seeder.py`](file:///d:/HOC-TAP/NCKH/precare/precare/backend/app/services/growth_reference_seeder.py#L89-L99)
+- **Tài liệu chứng minh (xem trực tiếp):**
+  - **File PDF bảng chuẩn chính thức INTERGROWTH-21st AC:** https://intergrowth21.com/sites/default/files/2023-01/grow_fetal-ct_ac_table.pdf
+  - **Bài báo gốc The Lancet (2014):** https://www.sciencedirect.com/science/article/pii/S0140673614614902
+
+#### 2) Theo chuẩn Hadlock (98 đến 287 ngày)
+
+**Công thức toán học:**
+```text
+AC trung bình M = max(40 ; -38,8 + 13,97 × g - 0,14 × g^2)
+Độ lệch chuẩn SD = 0,05 × M
+
+Tham số LMS:
+  L = 1
+  M = max(40 ; -38,8 + 13,97 × g - 0,14 × g^2)
+  S = 0,05
+```
+
+**Đoạn code trong dự án:**
+```python
+def _hadlock_ac(ga_days: int) -> Tuple[float, float, float]:
+    g = ga_days / 7.0
+    expected = max(40.0, -38.8 + (13.97 * g) - (0.14 * (g ** 2)))
+    return 1.0, expected, 0.05
+```
+- **Link file công thức:** [`growth_reference_seeder.py`](file:///d:/HOC-TAP/NCKH/precare/precare/backend/app/services/growth_reference_seeder.py#L130-L133) và [`constants.py`](file:///d:/HOC-TAP/NCKH/precare/precare/analysis_service/app/core/constants.py#L25-L30)
+- **Tài liệu chứng minh:** Hadlock FP et al. (Radiology 1984): https://pubs.rsna.org/doi/10.1148/radiology.152.2.6691115
+
+---
+
+### B.5. Chiều dài xương đùi — `FL` (đơn vị: `mm`)
+
+#### 1) Theo chuẩn INTERGROWTH-21st (98 đến 287 ngày)
+
+**Công thức toán học:**
+```text
+mean = -39,9616 + 4,32298 × g - 0,0380156 × g^2
+SD   = e^(0,605843 - 42,0014 × g^(-2) + 0,00000917972 × g^3)
+
+Tham số LMS:
+  L = 1
+  M = mean
+  S = SD / mean
+```
+
+**Đoạn code trong dự án:**
+```python
+def _intergrowth_fl(ga_days: int) -> Tuple[float, float, float]:
+    g = ga_days / 7.0
+    mean = -39.9616 + (4.32298 * g) - (0.0380156 * (g ** 2))
+    sd = math.exp(0.605843 - (42.0014 * (g ** -2)) + (0.00000917972 * (g ** 3)))
+    return 1.0, mean, sd / mean
+```
+- **Trang hiển thị trên Mobile App:** Tab **Biểu đồ** → nút **`Xương đùi`** (`id: 'fl'`) tại [`ChartsScreen.tsx`](file:///d:/HOC-TAP/NCKH/precare/precare/mobile_app/src/screens/ChartsScreen.tsx#L46).
+- **Link file công thức:** [`backend/app/services/growth_reference_seeder.py`](file:///d:/HOC-TAP/NCKH/precare/precare/backend/app/services/growth_reference_seeder.py#L102-L106)
+- **Tài liệu chứng minh (xem trực tiếp):**
+  - **File PDF bảng chuẩn chính thức INTERGROWTH-21st FL:** https://intergrowth21.com/sites/default/files/2023-01/grow_fetal-ct_fl_table.pdf
+  - **Bài báo gốc The Lancet (2014):** https://www.sciencedirect.com/science/article/pii/S0140673614614902
+
+#### 2) Theo chuẩn Hadlock (98 đến 287 ngày)
+
+**Công thức toán học:**
+```text
+FL trung bình M = max(10 ; -18,2 + 4,57 × g - 0,033 × g^2)
+Độ lệch chuẩn SD = 0,05 × M
+
+Tham số LMS:
+  L = 1
+  M = max(10 ; -18,2 + 4,57 × g - 0,033 × g^2)
+  S = 0,05
+```
+
+**Đoạn code trong dự án:**
+```python
+def _hadlock_fl(ga_days: int) -> Tuple[float, float, float]:
+    g = ga_days / 7.0
+    expected = max(10.0, -18.2 + (4.57 * g) - (0.033 * (g ** 2)))
+    return 1.0, expected, 0.05
+```
+- **Link file công thức:** [`growth_reference_seeder.py`](file:///d:/HOC-TAP/NCKH/precare/precare/backend/app/services/growth_reference_seeder.py#L136-L139) và [`constants.py`](file:///d:/HOC-TAP/NCKH/precare/precare/analysis_service/app/core/constants.py#L32-L37)
+- **Tài liệu chứng minh:** Hadlock FP et al. (Radiology 1984): https://pubs.rsna.org/doi/10.1148/radiology.152.2.6691115
+
+---
+
+### B.6. Chiều dài đầu mông — `CRL` (đơn vị: `mm`, quý 1: 58 đến 98 ngày)
+
