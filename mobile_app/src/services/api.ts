@@ -1373,61 +1373,61 @@ export interface IngestUploadResponseData {
   file_name: string;
   file_type: string;
   file_size_bytes: number;
-      console.log(`[XHR Error Event] status=${xhr.status}, response=${xhr.responseText}`);
-      if (xhr.status > 0) {
-        try {
-          const json = JSON.parse(xhr.responseText);
-          const msg =
-            json?.detail?.message ||
-            (typeof json?.detail === 'string' ? json.detail : null) ||
-            json?.message;
-          if (msg) {
-            reject(new Error(msg));
-            return;
-          }
-        } catch {}
-      }
-      reject(
-        new Error(
-          'Lỗi kết nối mạng khi tải tài liệu lên máy chủ. Vui lòng kiểm tra kết nối mạng hoặc máy chủ Backend.'
-        )
-      );
-    };
-
-    xhr.ontimeout = () => {
-      reject(new Error('Hết thời gian chờ kết nối đến máy chủ PreCare (Timeout 60s).'));
-    };
-
-    xhr.timeout = 60000;
-    xhr.send(formData);
-  });
+  document_type: string;
+  status: string;
+  tracking_url: string;
+  created_at: string;
+  [key: string]: any;
 }
 
-/**
- * Hàm điều phối tải tài liệu cận lâm sàng:
- * Thử tải qua Fetch trước (khi đã kích hoạt EXPO_PUBLIC_USE_RN_FETCH=1),
- * nếu môi trường gặp sự cố FormDataPart sẽ tự động Fallback sang native XMLHttpRequest.
- */
-export async function uploadParaclinicalFile<T = any>(
-  url: string,
-  formData: FormData,
-  token?: string
-): Promise<T> {
-  const authToken =
-    token || currentAccessToken || (await getStoredAccessToken()) || '';
+export interface IngestBatchItem {
+  file_id: string;
+  task_id: string;
+  file_name: string;
+  file_size_bytes: number;
+  status: string;
+  [key: string]: any;
+}
 
-  try {
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: {
-        Accept: 'application/json',
-        ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
-      },
-      body: formData,
-    });
+export interface IngestBatchResponseData {
+  batch_id: string;
+  total_files: number;
+  successful_enqueued: number;
+  failed_enqueued: number;
+  tracking_url: string;
+  items: IngestBatchItem[];
+  [key: string]: any;
+}
 
-    const resJson: any = await safeParseJson(res);
-    if (res.ok) {
+export interface IngestTaskStatusData {
+  task_id: string;
+  file_id: string;
+  state: string;
+  status?: string;
+  progress_percentage: number;
+  current_stage: string;
+  stage_message: string;
+  estimated_seconds_remaining: number;
+  verification_url?: string;
+  error_code?: string;
+  can_retry: boolean;
+  [key: string]: any;
+}
+
+export interface IngestBatchStatusData {
+  batch_id: string;
+  total_files: number;
+  completed_files: number;
+  failed_files: number;
+  overall_progress_percentage: number;
+  is_all_finished: boolean;
+  files: {
+    file_id: string;
+    file_name: string;
+    state: string;
+    progress_percentage: number;
+    status: string;
+    verification_url?: string;
       return resJson;
     }
     const errMsg =
