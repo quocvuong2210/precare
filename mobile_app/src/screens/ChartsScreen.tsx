@@ -1,58 +1,58 @@
-import React, { useState } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { ActivityIndicator, Linking, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
+import { useFocusEffect } from '@react-navigation/native';
 import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
 import type { MainTabParamList } from '../navigation/MainTabs';
+import FetalGrowthChart from '../components/FetalGrowthChart';
 import ScreenHeader from '../components/ScreenHeader';
 import { useAppSettings } from '../context/AppSettingsContext';
-import { colors } from '../theme/colors';
+import {
+  fetchCheckupHistoryFromDB,
+  fetchClinicalRuleResults,
+  fetchGrowthReferenceCurve,
+  fetchPregnancyProfileFromDB,
+  fetchPregnancyTrajectory,
+  type CheckupRecordFromDB,
+  type ClinicalRuleResult,
+  type GrowthMetric,
+  type GrowthReferencePoint,
+  type PregnancyTrajectory,
+} from '../services/api';
+import { formatIsoToDmy } from '../utils/date';
+import {
+  formatGrowthAge,
+  formatGrowthValue,
+  getClinicalResult,
+  getGrowthHorizon,
+  getGrowthMeasurements,
+  getGrowthPosition,
+  getGrowthWarningLevel,
+  getVerifiedTrajectoryDetails,
+  selectGrowthReferences,
+} from '../utils/fetalGrowth';
 
-const weeks = [16, 20, 24, 28, 32, 36];
-const METRIC_ITEMS = [
-  {
-    id: 'weight',
-    labelVi: 'Cân nặng thai nhi',
-    labelEn: 'Estimated fetal weight',
-    titleVi: 'Biểu đồ cân nặng thai nhi',
-    titleEn: 'Fetal weight trajectory',
-    unit: 'g',
-    max: 3500,
-    ticks: [100, 1000, 2000, 3000],
-    values: [150, 340, 670, 1100, 1800, 2600],
-    range: [200, 2800],
-  },
-  {
-    id: 'bpd',
-    labelVi: 'Đường kính lưỡng đỉnh',
-    labelEn: 'Biparietal diameter (BPD)',
-    titleVi: 'Biểu đồ đường kính lưỡng đỉnh',
-    titleEn: 'Biparietal diameter (BPD) chart',
-    unit: 'mm',
-    max: 100,
-    ticks: [20, 40, 60, 80],
-    values: [34, 47, 60, 72, 82, 90],
-    range: [25, 90],
-  },
-  {
-    id: 'hc',
-    labelVi: 'Chu vi vòng đầu',
-    labelEn: 'Head circumference (HC)',
-    titleVi: 'Biểu đồ chu vi vòng đầu',
-    titleEn: 'Head circumference (HC) chart',
-    unit: 'mm',
-    max: 360,
-    ticks: [80, 160, 240, 320],
-    values: [125, 175, 220, 260, 295, 325],
-    range: [100, 330],
-  },
+const METRICS = [
+  { id: 'efw', unit: 'g', vi: 'Cân nặng ước tính (EFW)', en: 'Estimated fetal weight (EFW)', short: { vi: 'Cân nặng', en: 'Weight' } },
+  { id: 'bpd', unit: 'mm', vi: 'Đường kính lưỡng đỉnh (BPD)', en: 'Biparietal diameter (BPD)', short: { vi: 'Ngang đầu', en: 'Head width' } },
+  { id: 'hc', unit: 'mm', vi: 'Chu vi vòng đầu (HC)', en: 'Head circumference (HC)', short: { vi: 'Vòng đầu', en: 'Head size' } },
+  { id: 'ac', unit: 'mm', vi: 'Chu vi vòng bụng (AC)', en: 'Abdominal circumference (AC)', short: { vi: 'Vòng bụng', en: 'Belly size' } },
+  { id: 'fl', unit: 'mm', vi: 'Chiều dài xương đùi (FL)', en: 'Femur length (FL)', short: { vi: 'Xương đùi', en: 'Thigh bone' } },
 ] as const;
 
-type Metric = (typeof METRIC_ITEMS)[number];
+type ChartData =
+  | { status: 'loading' | 'error' | 'no-profile' }
+  | { status: 'ready'; profileId: string; checkups: CheckupRecordFromDB[]; currentGaDays?: number };
 
-function GrowthChart({ metric, selected, onSelect }: { metric: Metric; selected: number; onSelect: (index: number) => void }) {
-  const { preferences, theme, scaleText } = useAppSettings();
+type RemoteData<T> =
+  | { status: 'loading' | 'error' }
+  | { status: 'ready'; value: T };
+
+type ReferenceData = RemoteData<{
+  references: ReadonlyMap<number, GrowthReferencePoint>;
+  trajectory: PregnancyTrajectory | null;
   const isEn = preferences.language === 'en';
   const [width, setWidth] = useState(0);
   const plotHeight = 144;
