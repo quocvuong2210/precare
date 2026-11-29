@@ -1263,61 +1263,61 @@ export interface TrajectoryPoint {
 export interface PregnancyTrajectory {
   pregnancy_profile_id: string;
   patient_id: string;
-  total_files: number;
-  completed_files: number;
-  failed_files: number;
-  overall_progress_percentage: number;
-  is_all_finished: boolean;
-  files: {
-    file_id: string;
-    file_name: string;
-    state: string;
-    progress_percentage: number;
-    status: string;
-    verification_url?: string;
-  }[];
-  [key: string]: any;
-}
-
-export interface IngestFileDetailData {
-  id: string;
-  file_id?: string;
-  pregnancy_profile_id: string;
-  checkup_id?: string | null;
-  file_name: string;
-  file_type: string;
-  file_size_bytes: number;
-  document_type: string;
-  status: string;
-  presigned_view_url: string;
-  presigned_url?: string;
-  url?: string;
-  presigned_url_expires_in_seconds: number;
-  uploaded_by?: {
-    id: string;
-    full_name: string;
-    role: string;
+  metric: GrowthMetric;
+  standard: GrowthStandard;
+  unit: GrowthUnit;
+  lms_version: string;
+  measurements: TrajectoryPoint[];
+  summary: {
+    total_points: number;
+    latest_ga_days: number | null;
+    latest_value: number | null;
+    latest_percentile: number | null;
+    latest_z_score: number | null;
+    overall_delta_value: number | null;
+    overall_delta_percentile: number | null;
+    has_trajectory_drop_alert: boolean;
   };
-  created_at: string;
-  [key: string]: any;
+  lms_curve: GrowthReferencePoint[];
 }
 
-export function isUuid(val?: string | null): boolean {
-  if (!val || typeof val !== 'string') return false;
-  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val.trim());
-}
-
-async function getIngestAuthHeaders(isJson = false): Promise<Record<string, string>> {
-  if (!currentAccessToken) {
-    await restoreSession();
+export async function fetchPregnancyTrajectory(
+  profileId: string,
+  metric: GrowthMetric,
+  standard: GrowthStandard = 'intergrowth_21st',
+  version?: string,
+): Promise<PregnancyTrajectory | null> {
+  if (!isUuid(profileId)) throw new Error('ID hồ sơ thai kỳ không hợp lệ.');
+  const id = encodeURIComponent(profileId.trim());
+  const versionQuery = version ? `&version=${encodeURIComponent(version)}` : '';
+  const response = await fetchGrowthData(`/records/${id}/trajectory?metric=${metric}&standard=${standard}&min_ga_days=14&max_ga_days=310${versionQuery}`);
+  if (response.status === 404) return null;
+  const trajectory: PregnancyTrajectory = await handleResponse(response);
+  if (
+    trajectory?.pregnancy_profile_id !== profileId.trim() ||
+    trajectory.metric !== metric || trajectory.standard !== standard ||
+    trajectory.unit !== (metric === 'efw' ? 'g' : 'mm') ||
+    typeof trajectory.lms_version !== 'string' || !trajectory.lms_version || (version && trajectory.lms_version !== version) ||
+    !Array.isArray(trajectory.measurements) || !Array.isArray(trajectory.lms_curve)
+  ) {
+    throw new Error('Dữ liệu quỹ đạo tăng trưởng không hợp lệ.');
   }
-  const authToken =
-    currentAccessToken || (await getStoredAccessToken()) || '';
-  const headers: Record<string, string> = {
-    Accept: 'application/json',
-  };
-  if (isJson) {
-    headers['Content-Type'] = 'application/json';
+  return trajectory;
+}
+
+export async function fetchClinicalRuleResults(profileId: string): Promise<ClinicalRuleResult[]> {
+  if (!isUuid(profileId)) throw new Error('ID hồ sơ thai kỳ không hợp lệ.');
+  const response = await fetchGrowthData(`/clinical-rules/pregnancy-profile/${encodeURIComponent(profileId.trim())}`);
+  const results: unknown = await handleResponse(response);
+  if (!Array.isArray(results)) throw new Error('Dữ liệu đánh giá lâm sàng không hợp lệ.');
+  return results;
+}
+
+// Đảm bảo luôn lấy hoặc khởi tạo UUID thật trong bảng public.pregnancy_profiles trước khi Upload/Lưu DB
+export async function ensureActivePregnancyProfileId(defaultWeek: number = 24): Promise<string> {
+  const existing = await fetchPregnancyProfileFromDB();
+  const existingId = existing?.id || existing?.profile_id || existing?.pregnancy_profile_id;
+  if (existingId && String(existingId) !== 'profile_demo_01') {
   }
   if (authToken) {
     headers.Authorization = `Bearer ${authToken}`;
