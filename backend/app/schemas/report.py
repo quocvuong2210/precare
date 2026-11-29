@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import List
 from uuid import UUID
 from pydantic import BaseModel, Field
 
@@ -34,3 +35,17 @@ class ReportExportResponse(BaseModel):
     generated_at: datetime
     standard: GrowthStandard
     lms_version: str
+
+
+class ReportHistoryItem(BaseModel):
+    report_id: str
+    storage_key: str
+    download_url: str
+    file_size_bytes: int
+    created_at: datetime
+
+
+class ReportHistoryListResponse(BaseModel):
+    pregnancy_profile_id: UUID
+    items: List[ReportHistoryItem]
+    total: int

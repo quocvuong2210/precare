@@ -13,7 +13,12 @@ from app.schemas.growth_reference import BiometricMetric, GrowthStandard
 from app.schemas.trajectory import TrajectoryResponse
 from app.services.growth_reference_seeder import DEFAULT_VERSION
 from app.core.audit import log_audit_event
-from app.schemas.report import ReportExportRequest, ReportExportResponse
+from app.schemas.report import (
+    ReportExportRequest,
+    ReportExportResponse,
+    ReportHistoryItem,
+    ReportHistoryListResponse,
+)
 from app.services.pdf_report_service import generate_pregnancy_report_pdf
 from app.services.storage_service import storage_service
 from app.services.trajectory_service import get_pregnancy_trajectory
@@ -187,4 +192,65 @@ def download_record_pdf(
         headers={
             "Content-Disposition": f'attachment; filename="precare-report-{record_id}.pdf"'
         },
+    )
+
+
+@router.get(
+    "/{record_id}/reports",
+    response_model=ReportHistoryListResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Danh sách lịch sử báo cáo PDF đã xuất của hồ sơ thai kỳ",
+)
+def list_record_reports(
+    record_id: UUID,
+    expires_in_seconds: int = Query(1800, ge=60, le=86400),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(RoleChecker(["doctor", "admin", "pregnant_woman"])),
+):
+    try:
+        profile, _ = get_pregnancy_trajectory(
+            db=db,
+            pregnancy_profile_id=record_id,
+            metric="efw",
+            standard="intergrowth_21st",
+            version=DEFAULT_VERSION,
+        )
+    except LookupError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Không tìm thấy hồ sơ thai kỳ.",
+        ) from exc
+
+    if current_user.role == "pregnant_woman" and profile.patient_id != current_user.id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Bạn không có quyền xem lịch sử báo cáo của hồ sơ này.",
+        )
+
+    try:
+        raw_items = storage_service.list_clinical_report_pdfs(
+            patient_id=profile.patient_id,
+            pregnancy_profile_id=record_id,
+        )
+        items = [
+            ReportHistoryItem(
+                report_id=item["report_id"],
+                storage_key=item["storage_key"],
+                download_url=storage_service.generate_presigned_view_url(
+                    storage_key=item["storage_key"],
+                    expires_in_seconds=expires_in_seconds,
+                ),
+                file_size_bytes=item["file_size_bytes"],
+                created_at=item["created_at"] or datetime.now(timezone.utc),
+            )
+            for item in raw_items
+        ]
+    except Exception:
+        logger.exception("Failed to list clinical PDF reports for record_id=%s", record_id)
+        items = []
+
+    return ReportHistoryListResponse(
+        pregnancy_profile_id=record_id,
+        items=items,
+        total=len(items),
     )

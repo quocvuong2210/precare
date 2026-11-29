@@ -103,6 +103,31 @@ class MinioStorageService:
         )
         return storage_key
 
+    def list_clinical_report_pdfs(
+        self,
+        patient_id: uuid.UUID,
+        pregnancy_profile_id: uuid.UUID,
+    ) -> list[dict]:
+        """Liệt kê các báo cáo PDF đã lưu trên MinIO/S3 theo hồ sơ thai kỳ."""
+        prefix = f"clinical-reports/{patient_id}/{pregnancy_profile_id}/"
+        objects = self.client.list_objects(self.bucket_name, prefix=prefix, recursive=True)
+        items = []
+        for obj in objects:
+            if not obj.object_name.endswith(".pdf"):
+                continue
+            filename = os.path.basename(obj.object_name)
+            report_id = os.path.splitext(filename)[0]
+            items.append(
+                {
+                    "report_id": report_id,
+                    "storage_key": obj.object_name,
+                    "file_size_bytes": int(obj.size or 0),
+                    "created_at": obj.last_modified,
+                }
+            )
+        items.sort(key=lambda x: x["created_at"], reverse=True)
+        return items
+
     def generate_presigned_view_url(self, storage_key: str, expires_in_seconds: int = 1800) -> str:
         """Sinh Presigned URL truy cập riêng tư có chữ ký HMAC (mặc định 30 phút) bằng public endpoint"""
         return self.public_client.get_presigned_url(
