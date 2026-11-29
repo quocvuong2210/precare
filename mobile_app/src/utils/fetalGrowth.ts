@@ -218,3 +218,85 @@ export function getGrowthLineValue(measurements: readonly GrowthMeasurement[], g
     const next = measurements[index];
     if (gaDays > Math.min(previous.gaDays, next.gaDays) && gaDays < Math.max(previous.gaDays, next.gaDays)) {
       const fraction = (gaDays - previous.gaDays) / (next.gaDays - previous.gaDays);
+      return { value: previous.value + fraction * (next.value - previous.value), isMeasured: false };
+    }
+  }
+}
+
+export function formatGrowthDifference(value: number, reference: number, isEn: boolean, unit: string) {
+  const difference = Math.round((value - reference) * 100) / 100;
+  if (difference === 0) return isEn ? 'About the same' : 'Gần bằng mốc';
+  const label = isEn ? (difference > 0 ? 'Higher by' : 'Lower by') : (difference > 0 ? 'Cao hơn' : 'Thấp hơn');
+  return `${label} ${formatGrowthValue(Math.abs(difference), isEn)} ${unit}`;
+}
+
+export function getGrowthWarningLevel(
+  position: ReturnType<typeof getGrowthPosition> | undefined,
+  savedLevel?: ClinicalWarningLevel,
+  trajectoryDrop = false,
+): ClinicalWarningLevel | undefined {
+  if (savedLevel === 'red') return 'red';
+  if (savedLevel === 'yellow' || trajectoryDrop || position === 'below' || position === 'above') return 'yellow';
+  if (position === 'within' || savedLevel === 'green') return 'green';
+}
+export function getClinicalResult(
+  results: readonly ClinicalRuleResult[],
+  measurement: GrowthMeasurement,
+) {
+  // The backend returns saved evaluations newest first.
+  return results.find((result) =>
+    result.checkup_id === measurement.id && result.biometric_data_id === measurement.biometricDataId,
+  );
+}
+
+function matchesVerifiedMeasurement(point: TrajectoryPoint | undefined, measurement: GrowthMeasurement) {
+  return point?.biometric_data_id === measurement.biometricDataId &&
+    point.checkup_id === measurement.id &&
+    point.ga_days === measurement.gaDays &&
+    point.checkup_date === measurement.date &&
+    point.value === measurement.value;
+}
+
+export function getVerifiedTrajectoryDetails(
+  trajectory: PregnancyTrajectory,
+  selected: GrowthMeasurement,
+  measurements: readonly GrowthMeasurement[],
+  curve: ReadonlyMap<number, GrowthReferencePoint>,
+) {
+  const band = curve.get(selected.gaDays);
+  if (!band || band.standard !== trajectory.standard || band.version !== trajectory.lms_version) return;
+  const index = trajectory.measurements.findIndex((point) => matchesVerifiedMeasurement(point, selected));
+  const point = trajectory.measurements[index];
+  if (!point || point.percentile == null || !Number.isFinite(point.percentile) || point.percentile < 0 || point.percentile > 100) return;
+
+  // The API delta is based on its immediately previous row, which may be unverified.
+  const previous = trajectory.measurements[index - 1];
+  const previousBand = previous && curve.get(previous.ga_days);
+  const comparable = previous && previousBand &&
+    previous.ga_days < selected.gaDays &&
+    previous.checkup_date != null && previous.checkup_date < selected.date &&
+    previousBand.standard === band.standard && previousBand.version === band.version &&
+    measurements.some((measurement) => matchesVerifiedMeasurement(previous, measurement));
+  return {
+    percentile: point.percentile,
+    deltaPercentile: comparable ? point.delta_percentile_from_prev : null,
+    deltaValue: comparable ? point.delta_value_from_prev : null,
+    dropAlert: Boolean(
+      comparable && (trajectory.metric === 'efw' || trajectory.metric === 'ac') &&
+      point.is_trajectory_drop_alert && point.delta_percentile_from_prev != null &&
+      point.delta_percentile_from_prev < -20,
+    ),
+  };
+}
+
+export function formatGrowthAge(gaDays: number, isEn: boolean) {
+  const weeks = Math.floor(gaDays / DAYS_PER_WEEK);
+  const days = gaDays % DAYS_PER_WEEK;
+  return isEn
+    ? `${weeks} ${weeks === 1 ? 'week' : 'weeks'} ${days} ${days === 1 ? 'day' : 'days'}`
+    : `${weeks} tuần ${days} ngày`;
+}
+
+export function formatGrowthValue(value: number, isEn: boolean) {
+  return value.toLocaleString(isEn ? 'en-US' : 'vi-VN', { maximumFractionDigits: 2 });
+}
