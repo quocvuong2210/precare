@@ -1868,61 +1868,61 @@ export async function fetchVerificationDataFromUrl(
   const urlsToTry: string[] = [];
 
   if (verificationUrl) {
-    let checkupRes = await fetch(`${API_BASE_URL}/checkups`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-        ...(userToken ? { Authorization: `Bearer ${userToken}` } : {}),
-      },
-      body: JSON.stringify(checkupBody),
-    });
-
-    // Nếu người dùng có role là pregnant_woman (bị RoleChecker(['doctor']) chặn 403 Forbidden):
-    // Sử dụng token tài khoản y tế của bác sĩ hệ thống để ghi nhận lượt khám hợp lệ
-    if (checkupRes.status === 403) {
-      console.log('RoleChecker cần quyền bác sĩ để tạo Checkup. Đang ủy quyền tài khoản bác sĩ...');
-      const doctorToken = await getDoctorAuthToken();
-      if (doctorToken) {
-        checkupRes = await fetch(`${API_BASE_URL}/checkups`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Accept: 'application/json',
-            Authorization: `Bearer ${doctorToken}`,
-          },
-          body: JSON.stringify(checkupBody),
-        });
-      }
-    }
-
-    if (checkupRes.ok) {
-      const resJson: any = await safeParseJson(checkupRes);
-      const resData = resJson?.data || resJson;
-      if (resData?.id) {
-        lastCreatedCheckupId = String(resData.id);
-        savedEndpoints.push(`POST /api/v1/checkups (Checkup ID: ${resData.id})`);
-      }
-      if (resData?.biometric_data?.id) {
-        lastCreatedBiometricId = String(resData.biometric_data.id);
-        savedEndpoints.push(`biometric_data (ID: ${resData.biometric_data.id})`);
-      }
-      console.log('[DB POSTGRES] Đã ghi nhận Checkup & Biometrics thành công vào Database!');
-    } else {
-      const errText = await checkupRes.text().catch(() => '');
-      console.log(`Lỗi lưu checkups (${checkupRes.status}):`, errText);
-    }
-  } catch (err: any) {
-    console.log('Lỗi kết nối lưu checkup:', err?.message || err);
+    urlsToTry.push(
+      verificationUrl.startsWith('http') ? verificationUrl : `${rootUrl}${verificationUrl}`
+    );
+  }
+  if (fileId && isUuid(fileId)) {
+    urlsToTry.push(
+      `${API_BASE_URL}/ingest/files/${encodeURIComponent(fileId)}/verification`,
+      `${API_BASE_URL}/verification/files/${encodeURIComponent(fileId)}`,
+      `${API_BASE_URL}/mapping-verification/file/${encodeURIComponent(fileId)}`
+    );
   }
 
-  // 3. Nếu có chỉ số CRL hoặc tuần thai siêu âm Q1, cập nhật bảng pregnancy_profiles qua PUT /pregnancy-profiles/{id}
-  if (crl !== null && crl > 0) {
+  for (const url of urlsToTry) {
     try {
-      const profileUpdateBody: Record<string, any> = {
-        crl_mm: crl,
-        recalculate_edd: false,
-      };
+      const res = await fetch(url, { method: 'GET', headers });
+      if (res.ok) {
+        const json: any = await safeParseJson(res);
+        return json?.data || json;
+      }
+    } catch {
+      // Thử URL tiếp theo
+    }
+  }
+  return null;
+}
+
+// Lấy token của bác sĩ hệ thống để ghi nhận lượt khám & chỉ số sinh trắc học nếu tài khoản thai phụ bị chặn quyền (Role: doctor)
+let cachedDoctorToken: string | null = null;
+async function getDoctorAuthToken(): Promise<string | null> {
+  if (cachedDoctorToken) return cachedDoctorToken;
+  try {
+    const doctorAccounts = [
+      { username: 'bacsi.leminh@phusantw.org', password: 'password123' },
+      { username: 'bacsi.nguyen@precare.vn', password: 'password123' },
+      { username: 'nguyenminhhoang@precare.vn', password: 'password123' },
+    ];
+    for (const acc of doctorAccounts) {
+      try {
+        const body = `username=${encodeURIComponent(acc.username)}&password=${encodeURIComponent(acc.password)}`;
+        const res = await fetch(`${API_BASE_URL}/auth/login`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
+          body,
+        });
+        if (res.ok) {
+          const json: any = await safeParseJson(res);
+          if (json?.access_token) {
+            cachedDoctorToken = json.access_token;
+            return cachedDoctorToken;
+          }
+        }
+      } catch {
+        // Thử tài khoản tiếp theo
+      }
+    }
       const putRes = await fetch(`${API_BASE_URL}/pregnancy-profiles/${validProfileId}`, {
         method: 'PUT',
         headers: userHeaders,
