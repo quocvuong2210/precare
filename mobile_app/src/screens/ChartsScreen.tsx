@@ -163,61 +163,61 @@ export default function ChartsScreen({ navigation }: BottomTabScreenProps<MainTa
     ?? series[0];
   const { metric, points } = current;
   const selectedIndex = points.findIndex(({ id }) => id === selectedId);
+  const index = selectedIndex >= 0 ? selectedIndex : points.length - 1;
+  const selected = points[index];
+  const hasMeasurements = points.length > 0;
+  const reference = references[metric.id];
+  const profileId = data.status === 'ready' ? data.profileId : undefined;
 
-  return (
-    <SafeAreaView style={[s.container, { backgroundColor: theme.surface }]} edges={['top']}>
-      <StatusBar style={preferences.darkMode ? 'light' : 'dark'} />
-      <ScreenHeader
-        title={isEn ? 'Growth Charts' : 'Biểu đồ tăng trưởng'}
-        onBack={() => (navigation.canGoBack() ? navigation.goBack() : navigation.navigate('Home'))}
-        backLabel={isEn ? 'Go back' : 'Quay lại'}
-        rightIcon="ellipsis-vertical"
-        onRightPress={() => setShowInfo(true)}
-        rightAccessibilityLabel={isEn ? 'Chart info' : 'Thông tin biểu đồ'}
-      />
-      <ScrollView style={{ backgroundColor: theme.background }} showsVerticalScrollIndicator={false} contentContainerStyle={s.content}>
-        <View style={{ backgroundColor: theme.surface }}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={isEn ? 'Select growth metric' : 'Chọn chỉ số tăng trưởng'}
-            accessibilityState={{ expanded }}
-            style={[s.selectorButton, { backgroundColor: theme.surfaceAlt, borderColor: theme.border }]}
-            onPress={() => setExpanded(!expanded)}
-          >
-            <Text style={[s.selectorText, fontStyle(15, { min: 14 }), { color: theme.text }]}>{metricLabel}</Text>
-            <Ionicons name={expanded ? 'chevron-up' : 'chevron-down'} size={17} color={theme.muted} />
-          </Pressable>
-          {expanded &&
-            METRIC_ITEMS.filter((item) => item.id !== metric.id).map((item) => (
-              <Pressable
-                key={item.id}
-                accessibilityRole="button"
-                style={s.option}
-                onPress={() => {
-                  setMetric(item);
-                  setExpanded(false);
-                }}
-              >
-                <Text style={[s.selectorText, fontStyle(15, { min: 14 }), { color: theme.text }]}>
-                  {isEn ? item.labelEn : item.labelVi}
-                </Text>
-              </Pressable>
-            ))}
-        </View>
+  useEffect(() => {
+    if (!profileId || !hasMeasurements || reference) return;
+    let active = true;
+    const load = async () => {
+      const preferredTrajectory = await fetchPregnancyTrajectory(profileId, metric.id).catch(() => null);
+      if (!active) return;
+      const [preferred, fallback] = await Promise.all([
+        preferredTrajectory ? {
+          standard: preferredTrajectory.standard,
+          metric: preferredTrajectory.metric,
+          unit: preferredTrajectory.unit,
+          version: preferredTrajectory.lms_version,
+          points: preferredTrajectory.lms_curve,
+        } : fetchGrowthReferenceCurve('intergrowth_21st', metric.id),
+        fetchGrowthReferenceCurve('hadlock', metric.id, preferredTrajectory?.lms_version).catch(() => null),
+      ]);
+      if (!active) return;
 
-        <View style={s.body}>
-          <View style={[s.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-            <View style={s.cardHeader}>
-              <View style={s.flex}>
-                <Text style={[s.cardTitle, fontStyle(16, { lineHeight: 22, min: 14.5 }), { color: theme.text }]}>
-                  {metricTitle}
-                </Text>
-              </View>
-              <Text
-                accessibilityLiveRegion="polite"
-                style={[
-                  s.valueBadge,
-                  fontStyle(14, { min: 13, max: 16.5 }),
+      const references = selectGrowthReferences(metric.id, points, preferred, fallback);
+      const standard = references.values().next().value?.standard;
+      const trajectory = standard === 'hadlock' && preferredTrajectory
+        ? await fetchPregnancyTrajectory(profileId, metric.id, standard, preferredTrajectory.lms_version).catch(() => null)
+        : preferredTrajectory;
+      if (active) setReferences((current) => ({ ...current, [metric.id]: { status: 'ready', value: { references, trajectory } } }));
+    };
+    void load().catch(() => {
+      if (active) setReferences((current) => ({ ...current, [metric.id]: { status: 'error' } }));
+    });
+    return () => { active = false; };
+  }, [profileId, hasMeasurements, metric.id, points, reference, refreshKey]);
+
+  const chartReference = reference?.status === 'ready' ? reference.value : undefined;
+  const curve = chartReference?.references;
+  const trajectory = chartReference?.trajectory;
+  const trajectoryByCheckup = useMemo(() => {
+    const details = new Map<string, NonNullable<ReturnType<typeof getVerifiedTrajectoryDetails>>>();
+    if (!trajectory || !curve) return details;
+    for (const point of points) {
+      const detail = getVerifiedTrajectoryDetails(trajectory, point, points, curve);
+      if (detail) details.set(point.id, detail);
+    }
+    return details;
+  }, [trajectory, points, curve]);
+  const dropCheckups = useMemo(() => new Set(
+    [...trajectoryByCheckup].filter(([, detail]) => detail.dropAlert).map(([id]) => id),
+  ), [trajectoryByCheckup]);
+  const selectedTrajectory = selected && trajectoryByCheckup.get(selected.id);
+  const throughGaDays = getGrowthHorizon(data.status === 'ready' ? data.currentGaDays : undefined, points);
+  const band = selected && selected.gaDays <= throughGaDays ? curve?.get(selected.gaDays) : undefined;
                   { color: theme.tealText, backgroundColor: theme.tealSoft },
                 ]}
               >
