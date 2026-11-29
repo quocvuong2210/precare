@@ -438,3 +438,113 @@ def _hadlock_fl(ga_days: int) -> Tuple[float, float, float]:
 
 ### B.6. Chiều dài đầu mông — `CRL` (đơn vị: `mm`, quý 1: 58 đến 98 ngày)
 
+**Công thức toán học (INTERGROWTH-21st CRL):**
+```text
+mean = -50,6562 + 0,815118 × d + 0,00535302 × d^2
+SD   = -2,21626 + 0,0984894 × d
+
+Tham số LMS:
+  L = 1
+  M = mean
+  S = SD / mean
+```
+
+**Đoạn code trong dự án:**
+```python
+def _intergrowth_crl(ga_days: int) -> Tuple[float, float, float]:
+    mean = -50.6562 + (0.815118 * ga_days) + (0.00535302 * (ga_days ** 2))
+    sd = -2.21626 + (0.0984894 * ga_days)
+    return 1.0, mean, sd / mean
+```
+- **Link file công thức:** [`backend/app/services/growth_reference_seeder.py`](file:///d:/HOC-TAP/NCKH/precare/precare/backend/app/services/growth_reference_seeder.py#L57-L60)
+- **Tài liệu chứng minh:** Papageorghiou AT et al., Ultrasound Obstet Gynecol (2014): https://obgyn.onlinelibrary.wiley.com/doi/10.1002/uog.13448
+
+---
+
+## Phần C. Công thức xác định Vùng An Toàn & Cảnh Báo Lâm Sàng
+
+### C.1. Xác định số đo của bé có nằm trong vùng an toàn P10–P90 hay không
+
+#### 1) Công thức toán học
+Tại ngày tuổi thai của lần siêu âm đang xem, gọi **v** là số đo của bé, **P10** là ngưỡng dưới, **P90** là ngưỡng trên:
+```text
+- Nếu v < P10          --> Thấp hơn vùng tham chiếu ('below')
+- Nếu v > P90          --> Cao hơn vùng tham chiếu ('above')
+- Nếu P10 <= v <= P90  --> Nằm trong vùng an toàn ('within')
+```
+
+#### 2) Đoạn code trong dự án
+```ts
+export function getGrowthPosition(value: number, band: GrowthReferencePoint) {
+  if (value < band.p10) return 'below';
+  if (value > band.p90) return 'above';
+  return 'within';
+}
+```
+- **Vị trí trang & Link file:** Vẽ vùng xanh P10–P90 trên [`FetalGrowthChart.tsx`](file:///d:/HOC-TAP/NCKH/precare/precare/mobile_app/src/components/FetalGrowthChart.tsx#L204-L216) và tính vị trí tại [`fetalGrowth.ts`](file:///d:/HOC-TAP/NCKH/precare/precare/mobile_app/src/utils/fetalGrowth.ts#L114-L118).
+- **Tài liệu chứng minh (Download PDF chính thức miễn phí):**
+  - **ISUOG Practice Guidelines (2019):** https://www.isuog.org/resource/ultrasound-assessment-of-fetal-biometry-and-growth.html
+- **Cách nói dễ hiểu khi phản biện:** *"Vùng tô xanh trên biểu đồ là khoảng P10–P90 (nơi 80% thai nhi bình thường khỏe mạnh nằm vào). Số đo nằm trong khoảng này gọi là đạt chuẩn an toàn."*
+
+---
+
+### C.2. Phân tầng mức cảnh báo (Xanh / Vàng / Đỏ) & Cảnh báo tụt quỹ đạo (> 20 điểm)
+
+#### 1) Công thức toán học
+Gọi **P_hiện_tại** là bách phân vị lần khám này, **P_trước** là bách phân vị lần khám trước đã xác nhận:
+```text
+Độ lệch bách phân vị = P_hiện_tại - P_trước
+
+1. Cảnh báo tụt quỹ đạo (áp dụng cho EFW và AC):
+   Nếu (P_hiện_tại - P_trước) < -20  -->  Bật cảnh báo tụt nhanh hơn 20 điểm
+
+2. Phân loại màu cảnh báo tổng hợp:
+   - Mức ĐỎ (red - cần bác sĩ xem sớm):
+     Nếu P_EFW < 3  hoặc  P_AC < 3  hoặc  kết quả lưu từ Backend là 'red'
+   - Mức VÀNG (yellow - cần theo dõi thêm):
+     Nếu số đo < P10 hoặc > P90, HOẶC có tụt quỹ đạo > 20 điểm, HOẶC kết quả Backend là 'yellow'
+   - Mức XANH (green - vùng an toàn, theo dõi định kỳ):
+     Nếu P10 <= v <= P90 và không có cờ đỏ/vàng hay tụt quỹ đạo > 20 điểm
+```
+
+#### 2) Đoạn code trong dự án
+- **Trên Mobile App ([`fetalGrowth.ts`](file:///d:/HOC-TAP/NCKH/precare/precare/mobile_app/src/utils/fetalGrowth.ts#L194-L202) & [`fetalGrowth.ts`](file:///d:/HOC-TAP/NCKH/precare/precare/mobile_app/src/utils/fetalGrowth.ts#L245-L250)):**
+```ts
+export function getGrowthWarningLevel(
+  position: ReturnType<typeof getGrowthPosition> | undefined,
+  savedLevel?: ClinicalWarningLevel,
+  trajectoryDrop = false,
+): ClinicalWarningLevel | undefined {
+  if (savedLevel === 'red') return 'red';
+  if (savedLevel === 'yellow' || trajectoryDrop || position === 'below' || position === 'above') return 'yellow';
+  if (position === 'within' || savedLevel === 'green') return 'green';
+}
+```
+```ts
+dropAlert: Boolean(
+  comparable && (trajectory.metric === 'efw' || trajectory.metric === 'ac') &&
+  point.is_trajectory_drop_alert && point.delta_percentile_from_prev != null &&
+  point.delta_percentile_from_prev < -20,
+),
+```
+- **Trên Analysis Service ([`rule_engine.py`](file:///d:/HOC-TAP/NCKH/precare/precare/analysis_service/app/engines/rule_engine.py#L54-L89)):**
+```python
+if efw_p is not None and efw_p < 3.0:
+    is_red = True
+elif ac_p is not None and ac_p < 3.0:
+    is_red = True
+
+if is_red:
+    warning_level = "red"
+else:
+    if efw_p is not None and (efw_p < 10.0 or efw_p > 97.0):
+        is_yellow = True
+    elif ac_p is not None and (ac_p < 10.0 or ac_p > 97.0):
+        is_yellow = True
+    elif any(p is not None and (p < 5.0 or p > 95.0) for p in [bpd_p, hc_p, fl_p]):
+        is_yellow = True
+```
+- **Vị trí trang:** Thẻ **"Mức theo dõi của lần khám"** và màu chấm đo trên [`ChartsScreen.tsx`](file:///d:/HOC-TAP/NCKH/precare/precare/mobile_app/src/screens/ChartsScreen.tsx#L238-L246) và [`FetalGrowthChart.tsx`](file:///d:/HOC-TAP/NCKH/precare/precare/mobile_app/src/components/FetalGrowthChart.tsx#L142-L148).
+- **Tài liệu chứng minh (Download PDF chính thức miễn phí):**
+  - **ISUOG Practice Guidelines (2019):** https://www.isuog.org/resource/ultrasound-assessment-of-fetal-biometry-and-growth.html
+- **Cách nói dễ hiểu khi phản biện:** *"Hệ thống không chỉ nhìn một lần đo đứng yên mà xét cả tốc độ lớn qua nhiều lần khám. Nếu cân nặng (EFW) hoặc vòng bụng (AC) nằm dưới P3 sẽ báo Đỏ; nếu nằm ngoài P10–P90 hoặc tụt hơn 20 điểm bách phân vị so với lần trước (ví dụ từ P70 tụt xuống P45) sẽ báo Vàng để bác sĩ kiểm tra sớm."*
