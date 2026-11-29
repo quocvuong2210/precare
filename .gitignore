@@ -23,3 +23,13 @@ layout-ex/
 
 # Personal notes (local only, never pushed to GitHub)
 personal_notes/
+
+# Playwright
+playwright-report/
+**/playwright-report/
+test-results/
+**/test-results/
+blob-report/
+**/blob-report/
+playwright/.cache/
+**/playwright/.cache/
