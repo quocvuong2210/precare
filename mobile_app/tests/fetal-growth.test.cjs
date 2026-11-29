@@ -218,3 +218,38 @@ test('trajectory trend requires both verified visits and an unchanged LMS standa
 });
 
 test('chart JSX places rendered text inside a Text component', () => {
+  for (const name of ['screens/ChartsScreen.tsx', 'components/FetalGrowthChart.tsx']) {
+    const source = ts.createSourceFile(
+      name, fs.readFileSync(path.join(__dirname, '../src', name), 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX,
+    );
+    const visit = (node) => {
+      if (ts.isJsxText(node)) {
+        const lines = node.getFullText(source).split(/\r?\n/);
+        const visible = lines.map((line, index) => {
+          const leftTrimmed = index === 0 ? line : line.trimStart();
+          return index === lines.length - 1 ? leftTrimmed : leftTrimmed.trimEnd();
+        }).filter(Boolean).join(' ');
+        if (visible) {
+          const tag = ts.isJsxElement(node.parent) ? node.parent.openingElement.tagName.getText(source) : '<fragment>';
+          const { line } = source.getLineAndCharacterOfPosition(node.getStart(source));
+          assert.ok(['Text', 'SvgText'].includes(tag), `${name}:${line + 1} raw text in ${tag}`);
+        }
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(source);
+  }
+});
+
+test('vertical guide comparison picks upper, median or lower percentile without moving to prior days', () => {
+  const ys = { p95: 60, p50: 120, p5: 180 };
+  assert.equal(pickPercentileAtVerticalPosition(45, ys), 'p95');
+  assert.equal(pickPercentileAtVerticalPosition(115, ys), 'p50');
+  assert.equal(pickPercentileAtVerticalPosition(175, ys), 'p5');
+  assert.equal(pickPercentileAtVerticalPosition(Number.NaN, ys), undefined);
+
+  const chartSource = fs.readFileSync(path.join(__dirname, '../src/components/FetalGrowthChart.tsx'), 'utf8');
+  assert.equal(chartSource.includes('getGrowthDayAtPosition'), false);
+  assert.ok(chartSource.includes('pickPercentileAtVerticalPosition'));
+});
+
