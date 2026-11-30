@@ -14,6 +14,7 @@ import { PreCareLogo } from '../components/PreCareLogo';
 import { AppStoreBadge, GooglePlayBadge } from '../components/AppBadges';
 import loginIllustration from '../assets/image.png';
 import { authApi } from '../services/auth.service';
+import { useNotify } from '../context/NotificationContext';
 
 export interface LoginProps {
   onSuccess?: (authData: { user: any; token: string }) => void;
@@ -58,6 +59,7 @@ export const Login: React.FC<LoginProps> = ({
   const recaptchaRef = useRef<ReCAPTCHA>(null);
 
   const [showToast, setShowToast] = useState(Boolean(initialCaptchaError));
+  const { notify } = useNotify();
   const [showQrModal, setShowQrModal] = useState(initialModalOpen);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -88,6 +90,7 @@ export const Login: React.FC<LoginProps> = ({
 
   const triggerToast = (msg: string) => {
     setCaptchaError(msg);
+    notify.warning(msg, { title: 'Chưa xác thực bảo mật' });
     setShowToast(true);
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     toastTimerRef.current = setTimeout(() => {
@@ -546,7 +549,8 @@ export const Login: React.FC<LoginProps> = ({
 
 
       {/* Floating Error Toast Notification */}
-      {showToast && (
+      {/* Local Floating Error Toast removed in favor of global ToastContainer */}
+      {false && showToast && (
         <div
           style={{
             position: 'fixed',

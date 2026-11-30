@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import RoleChecker, get_current_user, get_db
 from app.core.audit import log_audit_event
+from app.services.notification_service import create_notification, notify_doctors
 from app.models.pregnancy_profile import PregnancyProfile
 from app.models.user import User
 from app.schemas.pregnancy_profile import (
@@ -266,6 +267,13 @@ def create_pregnancy_profile(
     )
 
     ga_detail = format_gestational_age(ga_days, today, edd)
+    notify_doctors(
+        db=db,
+        title="Hồ sơ thai kỳ mới",
+        content=f"Đã khởi tạo hồ sơ thai kỳ {new_profile.id} (EDD: {new_profile.edd}).",
+        notification_type="system",
+        commit=True,
+    )
 
     return CreatePregnancyProfileResponse(
         success=True,
@@ -604,6 +612,14 @@ def update_pregnancy_profile(
     )
 
     gt_days = 280 - (profile.edd - today).days
+    create_notification(
+        db=db,
+        user_id=current_user.id,
+        title="Cập nhật hồ sơ thai kỳ",
+        content=f"Đã cập nhật thông tin hồ sơ thai kỳ {profile.id}.",
+        notification_type="system",
+        commit=True,
+    )
     ga_detail = format_gestational_age(gt_days, today, profile.edd)
 
     return CreatePregnancyProfileResponse(
@@ -698,6 +714,14 @@ def update_pregnancy_profile_status(
         request=request
     )
 
+    create_notification(
+        db=db,
+        user_id=current_user.id,
+        title="Thay đổi trạng thái hồ sơ",
+        content=f"Hồ sơ thai kỳ {profile.id} đã chuyển sang trạng thái '{profile.status}'.",
+        notification_type="system",
+        commit=True,
+    )
     return UpdateStatusResponse(
         success=True,
         data=UpdateStatusData(

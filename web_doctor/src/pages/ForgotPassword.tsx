@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { PreCareLogo } from '../components/PreCareLogo';
 import { authApi } from '../services/auth.service';
+import { useNotify } from '../context/NotificationContext';
 
 // ─── Props ────────────────────────────────────────────────────────────────────
 interface ForgotPasswordProps {
@@ -124,6 +125,7 @@ export const ForgotPassword: React.FC<ForgotPasswordProps> = ({
 }) => {
   // ── Global state ────────────────────────────────────────────────────────────
   const [step, setStep] = useState<1 | 2 | 3>(1);
+  const { notify } = useNotify();
   const [email, setEmail] = useState('');
 
   // ── Step 1 ──────────────────────────────────────────────────────────────────
@@ -191,6 +193,7 @@ export const ForgotPassword: React.FC<ForgotPasswordProps> = ({
       sessionStorage.setItem('precare_forgot_email', trimmed);
       setIsSubmitting(false);
       setStep(2);
+      notify.success('Đã gửi mã OTP khôi phục mật khẩu đến email của bạn.');
     } catch (err: any) {
       setIsSubmitting(false);
       const status = err?.response?.status;

@@ -4,6 +4,7 @@ import { Dashboard } from './pages/Dashboard';
 import { PatientDetail } from './pages/PatientDetail';
 import { PregnancyProfile } from './pages/PregnancyProfile';
 import { TestResults } from './pages/TestResults';
+import { Reports } from './pages/Reports';
 import { Register } from './pages/Register';
 import { Login } from './pages/Login';
 import { ForgotPassword } from './pages/ForgotPassword';
@@ -11,13 +12,14 @@ import { ResetPassword } from './pages/ResetPassword';
 // ============================================================================
 import { ShieldAlert } from 'lucide-react';
 import { DeletionRequestsReview } from './components/DeletionRequestsReview';
+import { NotificationBell } from './components/NotificationBell';
+import { useNotify } from './context/NotificationContext';
 import {
   HeartPulse,
   LayoutDashboard,
   BookOpen,
   BarChart2,
   Settings,
-  Bell,
   Stethoscope,
   LogOut,
   ArrowRight,
@@ -117,6 +119,7 @@ export const App: React.FC = () => {
   const initialRoute = parseLocation(typeof window !== 'undefined' ? window.location.pathname : '');
 
   const [currentView, setCurrentView] = useState<AppView>(initialRoute.view);
+  const { notify, refreshNotifications, resetNotificationState } = useNotify();
   const [activeTab, setActiveTab] = useState<TabType>(initialRoute.tab);
   const [selectedPatientId, setSelectedPatientId] = useState<string | null>(initialRoute.patientId);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
@@ -206,6 +209,8 @@ export const App: React.FC = () => {
       localStorage.removeItem('precare_refresh_token');
       localStorage.removeItem('precare_user');
       sessionStorage.clear();
+      resetNotificationState();
+      notify.info('Đã đăng xuất khỏi hệ thống.');
       navigateTo('login');
     }
   };
@@ -225,7 +230,8 @@ export const App: React.FC = () => {
       <div className="relative">
         <Login
           onSuccess={(authData) => {
-            console.log('Login success:', authData);
+            void refreshNotifications();
+            notify.success('Đăng nhập hệ thống thành công!');
             syncRoute('overview', null);
             setCurrentView('app');
           }}
@@ -389,13 +395,7 @@ export const App: React.FC = () => {
 
             {/* Right Header Info */}
             <div className="flex items-center gap-3 shrink-0">
-              <button
-                aria-label="Thông báo"
-                className="w-10 h-10 rounded-full border border-slate-200 bg-white hover:bg-slate-50 flex items-center justify-center text-slate-600 relative transition-colors cursor-pointer"
-              >
-                <Bell className="w-4 h-4" />
-                <span className="w-2 h-2 rounded-full bg-rose-500 absolute top-2.5 right-2.5"></span>
-              </button>
+              <NotificationBell />
 
               <div className="hidden xl:block text-right pl-2">
                 <div className="text-sm font-bold text-slate-800 leading-tight">Bệnh viện Phụ sản Trung ương</div>
@@ -422,6 +422,8 @@ export const App: React.FC = () => {
             <PregnancyProfile onSelectPatient={(id) => syncRoute('records', id)} />
           ) : activeTab === 'deletions' ? (
             <DeletionRequestsReview />
+          ) : activeTab === 'reports' ? (
+            <Reports />
           ) : (
             <Dashboard onSelectPatient={(id) => syncRoute('records', id)} />
           )}

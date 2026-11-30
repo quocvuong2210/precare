@@ -23,6 +23,7 @@ from sqlalchemy.orm import Session
 from app.models.analysis_result import AnalysisResult
 from app.models.biometric_data import BiometricData
 from app.schemas.analysis import FallbackMode, WarningLevel
+from app.services.notification_service import notify_doctors
 from app.services.clinical_rule_engine import (
     MANDATORY_DISCLAIMER,
     RULE_ONLY_MODEL_VERSION,
@@ -297,6 +298,15 @@ def fuse_and_save_analysis_result(
     db.add(record)
     db.commit()
     db.refresh(record)
+    if fusion.final_warning_level in ("yellow", "red"):
+        level_label = "ĐỎ" if fusion.final_warning_level == "red" else "VÀNG"
+        notify_doctors(
+            db=db,
+            title=f"Cảnh báo lâm sàng mức {level_label}",
+            content=f"Phân tích tầng L5 phát hiện cảnh báo mức {fusion.final_warning_level.upper()} cho dữ liệu sinh trắc {bio.id}.",
+            notification_type="new_analysis",
+            commit=True,
+        )
 
     logger.info(
         "L5 analysis result persisted",

@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useEffect } from 'react';
+import { useNotify } from '../context/NotificationContext';
 import {
   ScanText,
   Search,
@@ -272,7 +273,13 @@ export const TestResults: React.FC<TestResultsProps> = ({
   const [pendingDeleteItem, setPendingDeleteItem] = useState<ParaclinicalWorklistItem | null>(null);
   const [isDeletingWorklistItem, setIsDeletingWorklistItem] = useState(false);
   const [selectedVisitDetail, setSelectedVisitDetail] = useState<CheckupTimelineRecord | null>(null);
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const { notify } = useNotify();
+  const toastMessage: string | null = null;
+  const setToastMessage = (msg: string | null) => {
+    if (!msg) return;
+    if (msg.includes('Không thể') || msg.includes('Lỗi') || msg.includes('thất bại')) notify.error(msg);
+    else notify.success(msg);
+  };
   const [successSavedModal, setSuccessSavedModal] = useState<{
     isOpen: boolean;
     patientId: string;

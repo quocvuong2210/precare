@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useEffect } from 'react';
+import { useNotify } from '../context/NotificationContext';
 import {
   Search,
   Filter,
@@ -85,7 +86,13 @@ export const PregnancyProfile: React.FC<PregnancyProfileProps> = ({ onSelectPati
   const [listError, setListError] = useState<string | null>(null);
 
   // Toast Notification
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const { notify } = useNotify();
+  const toastMessage: string | null = null;
+  const setToastMessage = (msg: string | null) => {
+    if (!msg) return;
+    if (msg.includes('Không thể') || msg.includes('Lỗi') || msg.includes('thất bại')) notify.error(msg);
+    else notify.success(msg);
+  };
 
   // 6. Create Modal State & Validation State
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);

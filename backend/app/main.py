@@ -4,7 +4,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.core.config import settings
 from app.core.exceptions import RecordAccessError, handle_record_access_error
 from app.api.auth import router as auth_router
-from app.core.database import Base, engine
+from app.core.database import Base, SessionLocal, engine
+from app.services.growth_reference_seeder import seed_growth_references
 
 from app.models.pregnancy_profile import PregnancyProfile
 from app.api.pregnancy import router as pregnancy_router
@@ -20,10 +21,25 @@ from app.api.growth_reference import router as growth_reference_router
 from app.api.clinical_rule import router as clinical_rule_router
 from app.api.internal_analysis import router as internal_analysis_router
 from app.api.records import router as records_router
+from app.models.notification import Notification
+from app.api.notifications import router as notifications_router
   
 
 # Initialize database tables
 Base.metadata.create_all(bind=engine)
+
+
+def _ensure_growth_references_seeded() -> None:
+    db = SessionLocal()
+    try:
+        seed_growth_references(db)
+    except Exception:
+        db.rollback()
+    finally:
+        db.close()
+
+
+_ensure_growth_references_seeded()
 
 app = FastAPI(
     title="PreCare Backend Gateway",
@@ -70,6 +86,9 @@ app.include_router(internal_analysis_router, prefix="/api/v1/internal/analysis",
 # Pregnancy Growth Trajectory Routes (PRC-74)
 app.include_router(records_router, prefix="/api/records", tags=["Records Trajectory"])
 app.include_router(records_router, prefix="/api/v1/records", tags=["Records Trajectory"])
+
+# Notifications Routes
+app.include_router(notifications_router, prefix="/api/v1/notifications", tags=["Notifications"])
 
 
 @app.get("/", tags=["System"])
