@@ -301,7 +301,7 @@ export const App: React.FC = () => {
       <aside
         className={`${
           isCollapsed ? 'w-[76px] px-3 py-5' : 'w-[260px] p-5'
-        } bg-white border-r border-slate-200/80 flex flex-col justify-between shrink-0 min-h-screen sticky top-0 h-screen transition-all duration-200`}
+        } bg-white border-r border-slate-200/80 flex flex-col justify-between shrink-0 min-h-screen sticky top-0 h-screen transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]`}
       >
         <div className="space-y-6">
           {/* Logo & Collapse Button */}
@@ -345,7 +345,7 @@ export const App: React.FC = () => {
                   title={isCollapsed ? item.label : undefined}
                   className={`w-full flex items-center ${
                     isCollapsed ? 'justify-center px-2 py-3' : 'gap-3.5 px-4 py-3 text-left'
-                  } rounded-xl text-sm font-medium transition-all cursor-pointer ${
+                  } rounded-xl text-sm font-medium transition-all duration-300 ease-out cursor-pointer ${
                     isActive
                       ? 'bg-[#4D7D74] text-white shadow-sm font-semibold'
                       : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
@@ -445,6 +445,7 @@ export const App: React.FC = () => {
 
         {/* Page Content Body */}
         <main className="p-8 max-w-[1440px] w-full mx-auto">
+          <div key={`${activeTab}-${selectedPatientId ?? 'list'}`} className="animate-page-enter">
           {selectedPatientId && activeTab !== 'results' ? (
             <PatientDetail
               patientId={selectedPatientId}
@@ -465,6 +466,7 @@ export const App: React.FC = () => {
           ) : (
             <Dashboard onSelectPatient={(id) => syncRoute('records', id)} />
           )}
+          </div>
         </main>
       </div>
     </div>
