@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { AlertCircle, Loader2 } from 'lucide-react';
 import { TrajectoryChart } from './TrajectoryChart';
+import { useSettings } from '../context/SettingsContext';
 import { fetchPregnancyTrajectory } from '../services/trajectory.service';
 import {
   BiometricMetric,
@@ -25,7 +26,8 @@ export const GrowthChartsSection: React.FC<{ pregnancyProfileId: string }> = ({
   pregnancyProfileId,
 }) => {
   const [trajectories, setTrajectories] = useState<TrajectoryResponse[]>([]);
-  const [standard, setStandard] = useState<GrowthStandard>('intergrowth_21st');
+  const { preferences } = useSettings();
+  const [standard, setStandard] = useState<GrowthStandard>(preferences.default_growth_standard);
   const [selectedMetric, setSelectedMetric] = useState<'all' | GrowthBiometricKey>('all');
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);

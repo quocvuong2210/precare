@@ -226,6 +226,21 @@ CREATE TABLE IF NOT EXISTS notifications (
 );
 CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id, is_read);
 
+-- 12. Bảng User Preferences (Cài đặt giao diện & lâm sàng theo tài khoản)
+CREATE TABLE IF NOT EXISTS user_preferences (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id UUID NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
+    language VARCHAR(10) NOT NULL DEFAULT 'vi' CHECK (language IN ('vi', 'en')),
+    text_size VARCHAR(20) NOT NULL DEFAULT 'default' CHECK (text_size IN ('small', 'default', 'large')),
+    sidebar_collapsed BOOLEAN NOT NULL DEFAULT FALSE,
+    default_growth_standard VARCHAR(30) NOT NULL DEFAULT 'intergrowth_21st' CHECK (default_growth_standard IN ('intergrowth_21st', 'hadlock')),
+    auto_open_delta_table BOOLEAN NOT NULL DEFAULT TRUE,
+    popup_alerts_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+    notification_poll_seconds INTEGER NOT NULL DEFAULT 15 CHECK (notification_poll_seconds IN (15, 30, 60)),
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
 -- ============================================================================
 -- Bảng Deletion Requests (PRC-37)
 -- ============================================================================

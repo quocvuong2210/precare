@@ -1,3 +1,4 @@
+import { useSettings } from './SettingsContext';
 import React, {
   createContext,
   useCallback,
@@ -63,6 +64,7 @@ const MAX_VISIBLE_TOASTS = 5;
 export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({
   children,
 }) => {
+  const { preferences } = useSettings();
   const [toasts, setToasts] = useState<ToastPopup[]>([]);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [unreadCount, setUnreadCount] = useState<number>(0);
@@ -145,7 +147,7 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({
       if (!initializedRef.current) {
         res.items.forEach((item) => seenIdsRef.current.add(item.id));
         initializedRef.current = true;
-      } else {
+      } else if (preferences.popup_alerts_enabled) {
         const incoming = res.items.filter(
           (item) => !item.is_read && !seenIdsRef.current.has(item.id)
         );
@@ -202,7 +204,7 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({
       if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
         void refreshNotifications();
       }
-    }, POLL_INTERVAL_MS);
+    }, (preferences.notification_poll_seconds || 15) * 1000);
 
     return () => {
       clearInterval(intervalId);

@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_db, get_current_user
 from app.core import security
+from app.schemas.user_preference import ChangePasswordRequest
 from app.core.config import settings
 from app.core.audit import log_audit_event
 from app.models.user import User
@@ -433,3 +434,19 @@ def logout(
         "success": True,
         "message": "Đăng xuất thành công"
     }
+
+
+@router.post("/change-password", response_model=StandardResponse)
+def change_password(
+    payload: ChangePasswordRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> Any:
+    if not security.verify_password(payload.current_password, current_user.password_hash):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Mật khẩu hiện tại không chính xác.",
+        )
+    current_user.password_hash = security.get_password_hash(payload.new_password)
+    db.commit()
+    return {"success": True, "message": "Đổi mật khẩu thành công."}

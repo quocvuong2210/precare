@@ -1,3 +1,4 @@
+import { useSettings } from '../context/SettingsContext';
 import React, { useMemo, useState } from 'react';
 import {
   AlertCircle,
@@ -369,7 +370,8 @@ export const TrajectoryChart: React.FC<TrajectoryChartProps> = ({
 
   const summary = trajectory?.summary;
   const measurements = trajectory?.measurements ?? [];
-  const [showDeltaTable, setShowDeltaTable] = useState<boolean>(measurements.length > 0);
+  const { preferences } = useSettings();
+  const [showDeltaTable, setShowDeltaTable] = useState<boolean>(preferences.auto_open_delta_table && measurements.length > 0);
   const redFlagCount = useMemo(
     () => measurements.filter((m) => resolvePointSeverity(m) === 'red').length,
     [measurements]
