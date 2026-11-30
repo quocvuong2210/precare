@@ -671,25 +671,24 @@ export default function ChartsScreen({ navigation }: BottomTabScreenProps<MainTa
                 <Text accessibilityRole="header" style={[fontStyle(17, { min: 15, max: 20 }), styles.title, { color: theme.text }]}>
                   {METRIC_GUIDE[metric.id][language].modalTitle}
                 </Text>
-              )}
-              <Text style={bodyStyle}>
-                {isEn
-                  ? 'PreCare uses the versioned LMS table from its server. P50 comes from the table, and P5 and P95 use its LMS parameters. Each chart uses one reference table. The band extends up to two weeks beyond the current gestational age, within available data.'
-                  : 'PreCare dùng bảng LMS có phiên bản từ máy chủ. P50 lấy từ bảng, P5 và P95 tính từ hệ số LMS. Mỗi biểu đồ dùng một bảng duy nhất. Dải được vẽ tối đa đến hai tuần sau tuổi thai hiện tại, trong phạm vi bảng có dữ liệu.'}
-              </Text>
-              <Text style={bodyStyle}>
-                {isEn
-                  ? 'Green indicates routine follow-up, yellow indicates a result to discuss, and red indicates that the saved assessment calls for prompt clinical review.'
-                  : 'Xanh là theo dõi định kỳ, vàng là nên trao đổi với bác sĩ và đỏ là kết quả đánh giá đã lưu cần bác sĩ xem sớm.'}
-              </Text>
-              <Text accessibilityRole="header" style={titleStyle}>{isEn ? 'Supporting publications' : 'Tài liệu chuyên môn'}</Text>
+                <Text style={[fontStyle(13, { min: 12, max: 16 }), { color: theme.muted }]}>
+                  {isEn ? 'Simple guide for expecting moms' : 'Giải thích siêu dễ hiểu cho mẹ bầu'}
+                </Text>
+              </View>
               <Pressable
-                accessibilityRole="link"
-                style={styles.sourceLink}
-                onPress={() => openSource(INTERGROWTH_TABLE_ROOT + INTERGROWTH_TABLES[metric.id])}
+                accessibilityRole="button"
+                accessibilityLabel={isEn ? 'Close' : 'Đóng'}
+                onPress={() => setShowInfo(false)}
+                style={[styles.closeCircle, { backgroundColor: theme.surfaceAlt }]}
               >
-                <Text style={[titleStyle, { color: theme.tealText }]}>
-                  {isEn ? 'Published INTERGROWTH-21st table' : 'Bảng công bố INTERGROWTH-21st'}
+                <Ionicons name="close" size={20} color={theme.text} />
+              </Pressable>
+            </View>
+
+            <ScrollView contentContainerStyle={styles.guideContent} showsVerticalScrollIndicator={false}>
+              <View style={styles.modalSection}>
+                <Text accessibilityRole="header" style={titleStyle}>
+                  {METRIC_GUIDE[metric.id][language].whatTitle}
                 </Text>
                 <Text style={bodyStyle}>{metric[language]} · P5, P50, P95</Text>
               </Pressable>
