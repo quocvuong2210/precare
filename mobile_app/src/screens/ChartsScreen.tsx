@@ -690,7 +690,145 @@ export default function ChartsScreen({ navigation }: BottomTabScreenProps<MainTa
                 <Text accessibilityRole="header" style={titleStyle}>
                   {METRIC_GUIDE[metric.id][language].whatTitle}
                 </Text>
-                <Text style={bodyStyle}>{metric[language]} · P5, P50, P95</Text>
+                <View style={[styles.whatCard, { backgroundColor: theme.tealSoft, borderColor: theme.tealBorder }]}>
+                  <Image source={require('../assets/home.png')} style={styles.modalIllustration} resizeMode="cover" />
+                  <Text style={[fontStyle(14, { lineHeight: 20, min: 13, max: 17 }), styles.whatBody, { color: theme.text }]}>
+                    {METRIC_GUIDE[metric.id][language].whatBody}
+                  </Text>
+                </View>
+              </View>
+
+              <View style={styles.modalSection}>
+                <Text accessibilityRole="header" style={titleStyle}>
+                  {isEn ? '2. How to know if baby is doing well?' : '2. Nhìn thế nào để biết con khỏe?'}
+                </Text>
+                <View style={styles.zoneRow}>
+                  <View style={[styles.zoneBox, { backgroundColor: theme.dangerBackground, borderColor: theme.dangerBorder }]}>
+                    <View style={[styles.zoneDot, { backgroundColor: theme.danger }]} />
+                    <Text style={[fontStyle(12, { min: 11, max: 14 }), styles.zoneLabel, { color: theme.danger }]}>
+                      {isEn ? 'Below range' : 'Nhỏ hơn chuẩn'}
+                    </Text>
+                    <View style={[styles.zoneBar, { backgroundColor: position === 'below' ? theme.danger : theme.border }]} />
+                  </View>
+                  <View style={[styles.zoneBox, styles.zoneBoxWide, { backgroundColor: theme.tealSoft, borderColor: theme.tealBorder }]}>
+                    <View style={[styles.zoneDot, { backgroundColor: colors.primary }]} />
+                    <Text style={[fontStyle(12, { min: 11, max: 14 }), styles.zoneLabel, { color: theme.tealText }]}>
+                      {isEn ? 'Normal (Most babies)' : 'Bình thường (Hầu hết các bé)'}
+                    </Text>
+                    <View style={[styles.zoneBar, { backgroundColor: position === 'within' ? colors.primary : theme.border }]} />
+                  </View>
+                  <View style={[styles.zoneBox, { backgroundColor: theme.badgeWarnBg, borderColor: theme.badgeWarnBg }]}>
+                    <View style={[styles.zoneDot, { backgroundColor: theme.badgeWarnText }]} />
+                    <Text style={[fontStyle(12, { min: 11, max: 14 }), styles.zoneLabel, { color: theme.badgeWarnText }]}>
+                      {isEn ? 'Above range' : 'Lớn hơn chuẩn'}
+                    </Text>
+                    <View style={[styles.zoneBar, { backgroundColor: position === 'above' ? theme.badgeWarnText : theme.border }]} />
+                  </View>
+                </View>
+
+                {selected && (
+                  <View style={[styles.pointerCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+                    <Text style={[fontStyle(14, { min: 13, max: 17 }), styles.pointerTitle, { color: theme.text }]}>
+                      {isEn
+                        ? `Your baby (${formatGrowthValue(selected.value, true)} ${metric.unit}) · Week ${Math.floor(selected.gaDays / 7)}`
+                        : `Bé của mẹ (${formatGrowthValue(selected.value, false)} ${metric.unit}) · Tuần ${Math.floor(selected.gaDays / 7)}`}
+                    </Text>
+                    <View
+                      style={[
+                        styles.pointerStatusPill,
+                        {
+                          backgroundColor:
+                            position === 'below'
+                              ? theme.dangerBackground
+                              : position === 'above'
+                                ? theme.badgeWarnBg
+                                : theme.tealSoft,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          fontStyle(12, { min: 11, max: 15 }),
+                          styles.pointerStatusText,
+                          {
+                            color:
+                              position === 'below'
+                                ? theme.danger
+                                : position === 'above'
+                                  ? theme.badgeWarnText
+                                  : theme.tealText,
+                          },
+                        ]}
+                      >
+                        {position === 'below'
+                          ? (isEn ? 'CURRENTLY BELOW EXPECTED RANGE' : 'CHỈ SỐ ĐANG NHỎ HƠN CHUẨN')
+                          : position === 'above'
+                            ? (isEn ? 'CURRENTLY ABOVE EXPECTED RANGE' : 'CHỈ SỐ ĐANG LỚN HƠN CHUẨN')
+                            : position === 'within'
+                              ? (isEn ? 'BABY IS IN THE NORMAL RANGE!' : 'CON ĐANG Ở VÙNG BÌNH THƯỜNG!')
+                              : (isEn ? 'CHECKING REFERENCE RANGE' : 'ĐANG ĐỐI CHIẾU VÙNG THAM CHIẾU')}
+                      </Text>
+                    </View>
+                  </View>
+                )}
+
+                <View style={[styles.tipBox, { backgroundColor: theme.surfaceAlt }]}>
+                  <Ionicons name="bulb-outline" size={18} color={theme.badgeWarnText} />
+                  <Text style={[fontStyle(13, { lineHeight: 19, min: 12, max: 16 }), styles.tipText, { color: theme.text }]}>
+                    {isEn
+                      ? 'Easy way to remember: Just like adults, babies naturally come in slightly smaller or larger builds. Being inside the green zone is reassuring!'
+                      : 'Nhớ nôm na: Cũng như người lớn có người gầy, người đầy đặn, các bé cũng thế. Miễn là con nằm trong vùng XANH LÁ là mẹ yên tâm nhé!'}
+                  </Text>
+                </View>
+              </View>
+
+              <View style={styles.modalSection}>
+                <Text accessibilityRole="header" style={titleStyle}>
+                  {isEn ? '3. What should mom do now?' : '3. Mẹ bầu cần làm gì lúc này?'}
+                </Text>
+                <View style={[styles.actionTipRow, { borderColor: theme.border, backgroundColor: theme.surface }]}>
+                  <Ionicons name="restaurant-outline" size={19} color={theme.tealText} />
+                  <Text style={[bodyStyle, styles.actionTipText]}>
+                    {isEn ? 'Eat balanced, nutritious meals without forcing yourself to overeat.' : 'Ăn uống đủ chất, không cần ép ăn quá nhiều.'}
+                  </Text>
+                </View>
+                <View style={[styles.actionTipRow, { borderColor: theme.border, backgroundColor: theme.surface }]}>
+                  <Ionicons name="footsteps-outline" size={19} color={theme.tealText} />
+                  <Text style={[bodyStyle, styles.actionTipText]}>
+                    {isEn ? 'Notice your baby’s kicks every day. Steady movement is a reassuring sign.' : 'Theo dõi con đạp (máy) mỗi ngày. Con đạp đều là con khỏe!'}
+                  </Text>
+                </View>
+                <View style={[styles.actionTipRow, { borderColor: theme.border, backgroundColor: theme.surface }]}>
+                  <Ionicons name="calendar-outline" size={19} color={theme.tealText} />
+                  <Text style={[bodyStyle, styles.actionTipText]}>
+                    {isEn ? 'Attend your scheduled prenatal checkups with your doctor.' : 'Đi khám thai đúng lịch hẹn với bác sĩ.'}
+                  </Text>
+                </View>
+
+                <View style={[styles.warningBanner, { backgroundColor: theme.badgeWarnBg }]}>
+                  <View style={styles.warningBannerHeader}>
+                    <Ionicons name="warning" size={18} color={theme.badgeWarnText} />
+                    <Text style={[fontStyle(14, { min: 13, max: 17 }), styles.title, { color: theme.badgeWarnText }]}>
+                      {isEn ? 'Warning signs (Very important):' : 'Dấu hiệu cần lưu ý (Rất quan trọng):'}
+                    </Text>
+                  </View>
+                  <Text style={[fontStyle(13, { lineHeight: 19, min: 12, max: 16 }), { color: theme.text }]}>
+                    {isEn
+                      ? 'If your baby suddenly moves much less than usual, contact your doctor or visit the clinic right away.'
+                      : 'Nếu thấy con bỗng dưng lười đạp, ít cử động hơn hẳn mọi ngày: Hãy báo bác sĩ hoặc đi khám ngay, đừng tự đoán mẹ nhé.'}
+                  </Text>
+                </View>
+              </View>
+
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => setShowSources((prev) => !prev)}
+                style={[styles.sourcesToggle, { borderColor: theme.border }]}
+              >
+                <Text style={[fontStyle(13, { min: 12, max: 16 }), styles.sourcesToggleLabel, { color: theme.muted }]}>
+                  {isEn ? 'Supporting publications & reference tables' : 'Tài liệu chuyên môn & bảng tham chiếu'}
+                </Text>
+                <Ionicons name={showSources ? 'chevron-up' : 'chevron-down'} size={17} color={theme.muted} />
               </Pressable>
               {metric.id === 'efw' && (
                 <Text style={bodyStyle}>
