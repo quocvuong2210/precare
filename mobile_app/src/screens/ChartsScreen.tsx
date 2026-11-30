@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Linking, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { ActivityIndicator, Image, Linking, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect } from '@react-navigation/native';
@@ -9,6 +9,7 @@ import type { MainTabParamList } from '../navigation/MainTabs';
 import FetalGrowthChart from '../components/FetalGrowthChart';
 import ScreenHeader from '../components/ScreenHeader';
 import { useAppSettings } from '../context/AppSettingsContext';
+import { colors } from '../theme/colors';
 import {
   fetchCheckupHistoryFromDB,
   fetchClinicalRuleResults,
@@ -77,21 +78,118 @@ const REFERENCES = [
 
 const CLINICAL_COPY = {
   red: {
-    vi: { title: 'Cần bác sĩ xem sớm', body: 'Mẹ hãy liên hệ bác sĩ để được hướng dẫn về kết quả này.' },
-    en: { title: 'Needs prompt clinical review', body: 'Contact your care team to discuss this result.' },
+    vi: { title: 'Cần bác sĩ xem sớm', body: 'Chỉ số hiện tại cần bác sĩ chuyên khoa xem sớm để tư vấn và theo dõi sát hơn cho mẹ và bé.' },
+    en: { title: 'Needs prompt clinical review', body: 'This measurement should be reviewed promptly by your doctor for closer follow-up.' },
   },
   yellow: {
-    vi: { title: 'Cần theo dõi thêm', body: 'Mẹ hãy trao đổi với bác sĩ về kết quả lần khám này.' },
-    en: { title: 'Needs follow-up', body: 'Discuss this scan result with your care team.' },
+    vi: { title: 'Cần theo dõi thêm', body: 'Chỉ số hiện tại có chênh lệch nhẹ so với mức phổ biến. Mẹ hãy trao đổi thêm với bác sĩ khi khám.' },
+    en: { title: 'Needs follow-up', body: 'This measurement differs slightly from the typical range. Discuss it at your next visit.' },
   },
   green: {
-    vi: { title: 'Theo dõi định kỳ', body: 'Mẹ có thể trao đổi về số đo này với bác sĩ trong lần khám định kỳ.' },
-    en: { title: 'Routine follow-up', body: 'You can discuss this measurement with your care team at your next scheduled visit.' },
+    vi: { title: 'Theo dõi định kỳ', body: 'Chỉ số hiện tại đang trong mức cần tiếp tục theo dõi cùng bác sĩ ở lần khám định kỳ.' },
+    en: { title: 'Routine follow-up', body: 'Current measurement is within the expected range for routine checkup follow-up.' },
+  },
+};
+
+const METRIC_GUIDE: Record<GrowthMetric, {
+  vi: { cardTitle: string; summary: string; chartHint: string; modalTitle: string; whatTitle: string; whatBody: string };
+  en: { cardTitle: string; summary: string; chartHint: string; modalTitle: string; whatTitle: string; whatBody: string };
+}> = {
+  efw: {
+    vi: {
+      cardTitle: 'Cân nặng ước tính của bé',
+      summary: 'Cân nặng ước tính là cân nặng của bé được ước tính từ các số đo siêu âm.',
+      chartHint: 'Biểu đồ giúp mẹ theo dõi sự thay đổi của cân nặng ước tính qua các lần siêu âm.',
+      modalTitle: 'Hiểu về cân nặng của bé (EFW)',
+      whatTitle: '1. Cân nặng ước tính là gì?',
+      whatBody: 'Là cân nặng phỏng đoán của em bé qua hình ảnh siêu âm (không phải đặt bé lên cân thật đâu mẹ nhé!). Bác sĩ đo vòng đầu, vòng bụng, xương đùi của bé rồi tính ra xem con nặng khoảng bao nhiêu.',
+    },
+    en: {
+      cardTitle: 'Estimated fetal weight',
+      summary: 'Estimated fetal weight is calculated from your baby’s ultrasound measurements.',
+      chartHint: 'This chart helps you follow changes in estimated weight across ultrasound scans.',
+      modalTitle: 'Understanding baby’s weight (EFW)',
+      whatTitle: '1. What is estimated fetal weight?',
+      whatBody: 'It is an estimate of your baby’s weight from ultrasound images. Your doctor measures head size, belly size, and thigh bone length to calculate how much your baby likely weighs.',
+    },
+  },
+  bpd: {
+    vi: {
+      cardTitle: 'Đường kính lưỡng đỉnh (BPD)',
+      summary: 'Đường kính lưỡng đỉnh là số đo bề ngang đầu của bé từ thái dương bên này sang bên kia.',
+      chartHint: 'Biểu đồ giúp mẹ theo dõi tốc độ phát triển bề ngang đầu bé qua từng lần siêu âm.',
+      modalTitle: 'Hiểu về đường kính ngang đầu (BPD)',
+      whatTitle: '1. Đường kính lưỡng đỉnh là gì?',
+      whatBody: 'Là khoảng cách ngang giữa hai bên thái dương của đầu em bé trên ảnh siêu âm. Đây là một trong những số đo cơ bản giúp bác sĩ theo dõi sự phát triển khung đầu của bé.',
+    },
+    en: {
+      cardTitle: 'Biparietal diameter (BPD)',
+      summary: 'Biparietal diameter measures the width of your baby’s head across the temples.',
+      chartHint: 'This chart helps you follow how your baby’s head width grows across scans.',
+      modalTitle: 'Understanding head width (BPD)',
+      whatTitle: '1. What is biparietal diameter?',
+      whatBody: 'It measures the side-to-side width of your baby’s head on ultrasound. Doctors use it along with other measurements to track steady fetal growth.',
+    },
+  },
+  hc: {
+    vi: {
+      cardTitle: 'Chu vi vòng đầu (HC)',
+      summary: 'Chu vi vòng đầu đo tổng kích thước xung quanh đầu bé ở mặt cắt chuẩn trên siêu âm.',
+      chartHint: 'Biểu đồ giúp mẹ theo dõi chu vi vòng đầu của bé qua các lần siêu âm.',
+      modalTitle: 'Hiểu về chu vi vòng đầu (HC)',
+      whatTitle: '1. Chu vi vòng đầu là gì?',
+      whatBody: 'Là số đo vòng quanh phần rộng nhất của đầu em bé trên siêu âm. Chỉ số này giúp bác sĩ đánh giá sự phát triển đều đặn của đầu và não bộ thai nhi theo từng tuần.',
+    },
+    en: {
+      cardTitle: 'Head circumference (HC)',
+      summary: 'Head circumference measures the total distance around your baby’s head on ultrasound.',
+      chartHint: 'This chart helps you track your baby’s head circumference across scans.',
+      modalTitle: 'Understanding head circumference (HC)',
+      whatTitle: '1. What is head circumference?',
+      whatBody: 'It measures the full loop around the widest part of your baby’s head on ultrasound, helping doctors check steady weekly head growth.',
+    },
+  },
+  ac: {
+    vi: {
+      cardTitle: 'Chu vi vòng bụng (AC)',
+      summary: 'Chu vi vòng bụng phản ánh dự trữ dinh dưỡng và sự tăng trưởng cân nặng của bé.',
+      chartHint: 'Biểu đồ giúp mẹ theo dõi chu vi vòng bụng của bé qua các lần siêu âm.',
+      modalTitle: 'Hiểu về chu vi vòng bụng (AC)',
+      whatTitle: '1. Chu vi vòng bụng là gì?',
+      whatBody: 'Là số đo vòng quanh bụng em bé trên hình ảnh siêu âm. Đây là chỉ số rất nhạy giúp bác sĩ biết bé có đang nhận đủ dinh dưỡng và tăng cân đều hay không.',
+    },
+    en: {
+      cardTitle: 'Abdominal circumference (AC)',
+      summary: 'Abdominal circumference reflects your baby’s nutritional reserves and weight growth.',
+      chartHint: 'This chart helps you follow your baby’s abdominal circumference across scans.',
+      modalTitle: 'Understanding belly size (AC)',
+      whatTitle: '1. What is abdominal circumference?',
+      whatBody: 'It measures around your baby’s belly on ultrasound. This is a key indicator showing whether your baby is getting good nutrition and growing steadily.',
+    },
+  },
+  fl: {
+    vi: {
+      cardTitle: 'Chiều dài xương đùi (FL)',
+      summary: 'Chiều dài xương đùi đo xương dài nhất của bé, phản ánh sự phát triển chiều dài cơ thể.',
+      chartHint: 'Biểu đồ giúp mẹ theo dõi sự dài ra của xương đùi bé qua các lần siêu âm.',
+      modalTitle: 'Hiểu về chiều dài xương đùi (FL)',
+      whatTitle: '1. Chiều dài xương đùi là gì?',
+      whatBody: 'Là số đo chiều dài phần thân xương đùi của em bé trên siêu âm. Chỉ số này giúp bác sĩ theo dõi sự phát triển hệ xương và chiều dài của bé theo tuổi thai.',
+    },
+    en: {
+      cardTitle: 'Femur length (FL)',
+      summary: 'Femur length measures your baby’s thigh bone, reflecting longitudinal skeletal growth.',
+      chartHint: 'This chart helps you follow your baby’s femur length growth across scans.',
+      modalTitle: 'Understanding femur length (FL)',
+      whatTitle: '1. What is femur length?',
+      whatBody: 'It measures the length of your baby’s thigh bone on ultrasound, helping your care team follow bone growth over the weeks.',
+    },
   },
 };
 
 export default function ChartsScreen({ navigation }: BottomTabScreenProps<MainTabParamList, 'Charts'>) {
   const { preferences, theme, fontStyle } = useAppSettings();
+  const insets = useSafeAreaInsets();
   const language = preferences.language;
   const isEn = language === 'en';
   const [data, setData] = useState<ChartData>({ status: 'loading' });
@@ -101,10 +199,12 @@ export default function ChartsScreen({ navigation }: BottomTabScreenProps<MainTa
   const [metricId, setMetricId] = useState<GrowthMetric | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [showInfo, setShowInfo] = useState(false);
+  const [showSources, setShowSources] = useState(false);
   const [sourceLinkError, setSourceLinkError] = useState(false);
 
   const openGuide = () => {
     setSourceLinkError(false);
+    setShowSources(false);
     setShowInfo(true);
   };
 
