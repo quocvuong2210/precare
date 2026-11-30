@@ -1,0 +1,342 @@
+import React, { useEffect, useId, useMemo, useState } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import Svg, { Circle, ClipPath, Defs, Line, Polygon, Polyline, Rect, Text as SvgText } from 'react-native-svg';
+import { useAppSettings } from '../context/AppSettingsContext';
+import type { ClinicalRuleResult, GrowthReferencePoint, GrowthUnit } from '../services/api';
+import {
+  formatGrowthAge,
+  formatGrowthValue,
+  getClinicalResult,
+  getGrowthLineValue,
+  getGrowthPosition,
+  getGrowthViewport,
+  getGrowthWarningLevel,
+  MAX_GROWTH_ZOOM,
+  MIN_GROWTH_VIEW_DAYS,
+  splitGrowthReferences,
+  type GrowthMeasurement,
+} from '../utils/fetalGrowth';
+
+type Props = {
+  unit: GrowthUnit;
+  measurements: GrowthMeasurement[];
+  references?: ReadonlyMap<number, GrowthReferencePoint>;
+  throughGaDays: number;
+  clinicalResults: readonly ClinicalRuleResult[];
+  dropCheckups: ReadonlySet<string>;
+  selectedId: string;
+  onSelect: (id: string) => void;
+};
+
+const PLOT_TOP = 24;
+const PLOT_HEIGHT = 184;
+const AXIS_LEFT = 46;
+const AXIS_RIGHT = 14;
+const POINT_TARGET = 44;
+
+const EMPTY_REFERENCES: ReadonlyMap<number, GrowthReferencePoint> = new Map();
+
+export default function FetalGrowthChart({
+  unit,
+  measurements,
+  references = EMPTY_REFERENCES,
+  throughGaDays,
+  clinicalResults,
+  dropCheckups,
+  selectedId,
+  onSelect,
+}: Props) {
+  const { preferences, theme, scaleText, fontStyle } = useAppSettings();
+  const { language, darkMode } = preferences;
+  const isEn = language === 'en';
+  const [width, setWidth] = useState(0);
+  const [zoom, setZoom] = useState(1);
+  const [zoomFocusDay, setZoomFocusDay] = useState<number | null>(null);
+
+  useEffect(() => {
+    setZoomFocusDay(null);
+  }, [selectedId]);
+
+  const plotClipId = `growthPlot${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
+  const tickSize = scaleText(11, { max: 13 });
+  const valueColor = darkMode ? theme.tealText : '#0F766E';
+  const bandColor = darkMode ? 'rgba(34, 197, 94, 0.18)' : '#DCFCE7';
+  const bandStroke = darkMode ? 'rgba(74, 222, 128, 0.35)' : '#86EFAC';
+
+  const allSegments = useMemo(
+    () => splitGrowthReferences(references, throughGaDays),
+    [references, throughGaDays],
+  );
+
+  const firstReferenceDay = allSegments[0]?.[0]?.ga_days;
+  const lastReferenceDay = allSegments[allSegments.length - 1]?.at(-1)?.ga_days;
+  const firstDay = measurements.reduce((min, point) => Math.min(min, point.gaDays), firstReferenceDay ?? Infinity);
+  const latestDays = measurements.reduce((max, point) => Math.max(max, point.gaDays), lastReferenceDay ?? 0);
+  const lastDay = Math.max(firstDay + MIN_GROWTH_VIEW_DAYS, latestDays);
+  const selectedMeasurement = measurements.find((point) => point.id === selectedId);
+  const focusDay = zoomFocusDay ?? selectedMeasurement?.gaDays ?? latestDays;
+  const { startDay: minDays, endDay: maxDays } = getGrowthViewport(firstDay, lastDay, focusDay, zoom);
+  const span = maxDays - minDays;
+  const plotWidth = width - AXIS_LEFT - AXIS_RIGHT;
+
+  const inViewport = (gaDays: number) => gaDays >= minDays && gaDays <= maxDays;
+  const segments = allSegments
+    .map((points) => points.filter((point) => inViewport(point.ga_days)))
+    .filter((points) => points.length > 0);
+
+  const plotValues = [
+    ...measurements.filter((point) => inViewport(point.gaDays)).map((point) => point.value),
+    ...[minDays, maxDays].flatMap((day) => {
+      const point = getGrowthLineValue(measurements, day, selectedId);
+      return point ? [point.value] : [];
+    }),
+    ...segments.flatMap((points) => points.flatMap((point) => [point.p10, point.p90])),
+  ];
+
+  const maxValue = plotValues.length ? Math.max(...plotValues) : 1;
+  const minValue = Math.min(maxValue, ...plotValues);
+  const padding = zoom > 1 ? Math.max((maxValue - minValue) * 0.12, maxValue * 0.04) : 0;
+  const lowerValue = zoom > 1 ? Math.max(0, minValue - padding) : 0;
+  const upperValue = maxValue + padding;
+  const rawStep = (upperValue - lowerValue) / 3 || 1;
+  const magnitude = 10 ** Math.floor(Math.log10(rawStep));
+  const step = ([1, 2, 2.5, 5, 10].find((size) => size * magnitude >= rawStep) ?? 10) * magnitude;
+  const firstValueTick = Math.floor(lowerValue / step);
+  const lastValueTick = Math.max(firstValueTick + 1, Math.ceil(upperValue / step));
+  const yTicks = Array.from({ length: lastValueTick - firstValueTick + 1 }, (_, index) => (firstValueTick + index) * step);
+
+  const x = (gaDays: number) => AXIS_LEFT + ((gaDays - minDays) / span) * plotWidth;
+  const y = (value: number) => PLOT_TOP + (1 - (value / step - firstValueTick) / (lastValueTick - firstValueTick)) * PLOT_HEIGHT;
+  const plotBottom = PLOT_TOP + PLOT_HEIGHT;
+
+  const showDayTicks = span <= 21;
+  const tickUnit = showDayTicks ? 1 : 7;
+  const tickDays = Math.ceil(span / (tickUnit * (width >= 320 ? 5 : 4))) * tickUnit;
+  const firstDayTick = Math.ceil(minDays / tickDays) * tickDays;
+  const dayTicks: number[] = [];
+  for (let gaDays = firstDayTick; gaDays <= maxDays; gaDays += tickDays) {
+    dayTicks.push(gaDays);
+  }
+
+  const dots = measurements.map((point) => {
+    const range = point.gaDays <= throughGaDays ? references.get(point.gaDays) : undefined;
+    const position = range && getGrowthPosition(point.value, range);
+    const level = getGrowthWarningLevel(
+      position,
+      getClinicalResult(clinicalResults, point)?.warning_level,
+      Boolean(range && dropCheckups.has(point.id)),
+    );
+    const color = level === 'red'
+      ? (darkMode ? '#FCA5A5' : '#DC2626')
+      : level === 'yellow'
+        ? (darkMode ? '#FCD34D' : '#D97706')
+        : valueColor;
+    return { point, cx: x(point.gaDays), cy: y(point.value), color };
+  });
+
+  const visibleDots = dots.filter(({ point }) => inViewport(point.gaDays));
+  const selectedDot = visibleDots.find(({ point }) => point.id === selectedId);
+  const zoomInDisabled = zoom >= MAX_GROWTH_ZOOM || span <= MIN_GROWTH_VIEW_DAYS;
+
+  return (
+    <>
+      <View style={styles.zoomBar}>
+        <View style={[styles.zoomGroup, { backgroundColor: theme.surfaceAlt, borderColor: theme.border }]}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={isEn ? 'Zoom out' : 'Thu nhỏ biểu đồ'}
+            disabled={zoom === 1}
+            onPress={() => {
+              setZoomFocusDay(selectedMeasurement?.gaDays ?? null);
+              setZoom((current) => Math.max(1, current * 0.5));
+            }}
+            style={[styles.zoomButton, { opacity: zoom === 1 ? 0.35 : 1 }]}
+          >
+            <Text style={[fontStyle(18, { min: 16, max: 20 }), styles.zoomSymbol, { color: theme.text }]}>−</Text>
+          </Pressable>
+          <Text accessibilityLiveRegion="polite" style={[fontStyle(12.5, { min: 11.5, max: 15 }), styles.zoomLabel, { color: theme.textSecondary }]}>
+            {zoom}×
+          </Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={isEn ? 'Zoom in' : 'Phóng to biểu đồ'}
+            disabled={zoomInDisabled}
+            onPress={() => {
+              setZoomFocusDay(selectedMeasurement?.gaDays ?? null);
+              setZoom((current) => Math.min(MAX_GROWTH_ZOOM, current * 2));
+            }}
+            style={[styles.zoomButton, { opacity: zoomInDisabled ? 0.35 : 1 }]}
+          >
+            <Text style={[fontStyle(18, { min: 16, max: 20 }), styles.zoomSymbol, { color: theme.text }]}>+</Text>
+          </Pressable>
+        </View>
+      </View>
+
+      <View
+        style={styles.plot}
+        onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
+      >
+        {plotWidth > 0 && (
+          <>
+            <View pointerEvents="none" accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+              <Svg width={width} height={plotBottom + 26}>
+                <Defs>
+                  <ClipPath id={plotClipId}>
+                    <Rect x={AXIS_LEFT} y={PLOT_TOP} width={plotWidth} height={PLOT_HEIGHT} />
+                  </ClipPath>
+                </Defs>
+                <SvgText x={AXIS_LEFT} y={14} fill={theme.muted} fontSize={tickSize}>
+                  {unit === 'g' ? (isEn ? 'Weight (g)' : 'Cân nặng (g)') : `${unit}`}
+                </SvgText>
+                {yTicks.map((tick) => (
+                  <React.Fragment key={tick}>
+                    <Line
+                      x1={AXIS_LEFT}
+                      x2={width - AXIS_RIGHT}
+                      y1={y(tick)}
+                      y2={y(tick)}
+                      stroke={tick === firstValueTick ? theme.border : theme.divider}
+                    />
+                    <SvgText x={AXIS_LEFT - 7} y={y(tick) + 4} textAnchor="end" fill={theme.muted} fontSize={tickSize}>
+                      {formatGrowthValue(tick, isEn)}
+                    </SvgText>
+                  </React.Fragment>
+                ))}
+                <Line x1={AXIS_LEFT} x2={AXIS_LEFT} y1={PLOT_TOP} y2={plotBottom} stroke={theme.border} />
+                {segments.map((segment) => {
+                  const first = segment[0];
+                  if (segment.length === 1) {
+                    return (
+                      <Line
+                        key={first.ga_days}
+                        x1={x(first.ga_days)}
+                        x2={x(first.ga_days)}
+                        y1={y(first.p10)}
+                        y2={y(first.p90)}
+                        stroke={bandStroke}
+                        strokeWidth={3}
+                        clipPath={`url(#${plotClipId})`}
+                      />
+                    );
+                  }
+                  const coordinates = [
+                    ...segment.map((point) => `${x(point.ga_days)},${y(point.p90)}`),
+                    ...[...segment].reverse().map((point) => `${x(point.ga_days)},${y(point.p10)}`),
+                  ].join(' ');
+                  return (
+                    <Polygon
+                      key={first.ga_days}
+                      points={coordinates}
+                      fill={bandColor}
+                      fillOpacity={0.85}
+                      stroke={bandStroke}
+                      strokeWidth={1}
+                      clipPath={`url(#${plotClipId})`}
+                    />
+                  );
+                })}
+                {dayTicks.map((gaDays) => (
+                  <SvgText key={gaDays} x={x(gaDays)} y={plotBottom + 18} textAnchor="middle" fill={theme.muted} fontSize={tickSize}>
+                    {showDayTicks ? `${Math.floor(gaDays / 7)}+${gaDays % 7}` : gaDays / 7}
+                  </SvgText>
+                ))}
+                {dots.length > 1 && (
+                  <Polyline
+                    points={dots.map(({ cx, cy }) => `${cx},${cy}`).join(' ')}
+                    fill="none"
+                    stroke={valueColor}
+                    strokeWidth={2.5}
+                    strokeLinejoin="round"
+                    clipPath={`url(#${plotClipId})`}
+                  />
+                )}
+                {visibleDots.map(({ point, cx, cy, color }) => (
+                  <Circle
+                    key={point.id}
+                    cx={cx}
+                    cy={cy}
+                    r={4}
+                    fill={theme.surface}
+                    stroke={color}
+                    strokeWidth={2.2}
+                  />
+                ))}
+                {selectedDot && (
+                  <>
+                    <Circle cx={selectedDot.cx} cy={selectedDot.cy} r={10} fill={selectedDot.color} fillOpacity={0.18} />
+                    <Circle
+                      cx={selectedDot.cx}
+                      cy={selectedDot.cy}
+                      r={6.5}
+                      fill={selectedDot.color}
+                      stroke={theme.surface}
+                      strokeWidth={2.5}
+                    />
+                  </>
+                )}
+              </Svg>
+            </View>
+            {visibleDots.map(({ point, cx, cy }) => (
+              <Pressable
+                key={point.id}
+                accessibilityRole="button"
+                accessibilityLabel={`${formatGrowthAge(point.gaDays, isEn)}, ${formatGrowthValue(point.value, isEn)} ${unit}`}
+                accessibilityState={{ selected: point.id === selectedId }}
+                onPress={() => {
+                  setZoomFocusDay(null);
+                  onSelect(point.id);
+                }}
+                style={[
+                  styles.pointTarget,
+                  { left: cx - POINT_TARGET / 2, top: cy - POINT_TARGET / 2 },
+                ]}
+              />
+            ))}
+          </>
+        )}
+      </View>
+      <Text style={[styles.axisTitle, fontStyle(12.5, { min: 11, max: 15 }), { color: theme.muted }]}>
+        {showDayTicks
+          ? (isEn ? 'Gestational age (weeks + days)' : 'Tuổi thai (tuần + ngày)')
+          : (isEn ? 'Gestational age (weeks)' : 'Tuổi thai (tuần)')}
+      </Text>
+      <View style={styles.legend}>
+        <View style={styles.legendItem}>
+          <View style={styles.legendLineWrap}>
+            <View style={[styles.legendLineDash, { backgroundColor: valueColor }]} />
+            <View style={[styles.legendDot, { backgroundColor: valueColor }]} />
+            <View style={[styles.legendLineDash, { backgroundColor: valueColor }]} />
+          </View>
+          <Text style={[fontStyle(13, { min: 11.5, max: 15.5 }), { color: theme.textSecondary, flexShrink: 1 }]}>
+            {isEn ? 'Baby’s results' : 'Kết quả của bé'}
+          </Text>
+        </View>
+        {segments.length > 0 && (
+          <View style={styles.legendItem}>
+            <View style={[styles.legendBand, { backgroundColor: bandColor, borderColor: bandStroke }]} />
+            <Text style={[fontStyle(13, { min: 11.5, max: 15.5 }), { color: theme.textSecondary, flexShrink: 1 }]}>
+              {isEn ? 'Reference range by gestational age' : 'Khoảng tham chiếu theo tuổi thai'}
+            </Text>
+          </View>
+        )}
+      </View>
+    </>
+  );
+}
+
+const styles = StyleSheet.create({
+  zoomBar: { flexDirection: 'row', justifyContent: 'flex-end', marginBottom: 2 },
+  zoomGroup: { flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderRadius: 12, paddingHorizontal: 4, height: 36, gap: 2 },
+  zoomButton: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center', borderRadius: 8 },
+  zoomSymbol: { fontWeight: '600', lineHeight: 20 },
+  zoomLabel: { minWidth: 32, textAlign: 'center', fontWeight: '700' },
+  plot: { height: PLOT_TOP + PLOT_HEIGHT + 26 },
+  pointTarget: { position: 'absolute', width: POINT_TARGET, height: POINT_TARGET },
+  axisTitle: { textAlign: 'center', marginTop: 2 },
+  legend: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: 16, marginTop: 8, marginBottom: 2 },
+  legendItem: { flexDirection: 'row', alignItems: 'center', gap: 7, maxWidth: '100%' },
+  legendBand: { width: 20, height: 11, borderRadius: 4, borderWidth: 1 },
+  legendLineWrap: { flexDirection: 'row', alignItems: 'center', gap: 2 },
+  legendLineDash: { width: 7, height: 2.5, borderRadius: 1.5 },
+  legendDot: { width: 9, height: 9, borderRadius: 5 },
+});

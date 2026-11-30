@@ -1160,6 +1160,159 @@ export async function fetchCheckupHistoryFromDB(
   return Array.isArray(json?.data) ? json.data : [];
 }
 
+export type GrowthMetric = 'efw' | 'bpd' | 'hc' | 'ac' | 'fl';
+export type GrowthStandard = 'intergrowth_21st' | 'hadlock';
+export type GrowthUnit = 'g' | 'mm';
+export type ClinicalWarningLevel = 'green' | 'yellow' | 'red';
+
+export interface GrowthReferencePoint {
+  standard: GrowthStandard;
+  metric: GrowthMetric;
+  ga_days: number;
+  unit: GrowthUnit;
+  l_value: number;
+  m_value: number;
+  s_value: number;
+  p3: number;
+  p10: number;
+  p50: number;
+  p90: number;
+  p97: number;
+  version: string;
+}
+
+export interface GrowthReferenceCurve {
+  standard: GrowthStandard;
+  metric: GrowthMetric;
+  unit: GrowthUnit;
+  version: string;
+  points: GrowthReferencePoint[];
+}
+
+export interface ClinicalRuleResult {
+  id: string;
+  pregnancy_profile_id: string;
+  checkup_id: string;
+  biometric_data_id: string;
+  model_version: string;
+  rules_version: string;
+  bpd_zscore: number | null;
+  bpd_percentile: number | null;
+  hc_zscore: number | null;
+  hc_percentile: number | null;
+  ac_zscore: number | null;
+  ac_percentile: number | null;
+  fl_zscore: number | null;
+  fl_percentile: number | null;
+  efw_zscore: number | null;
+  efw_percentile: number | null;
+  anomaly_probability: number;
+  warning_level: ClinicalWarningLevel;
+  explanation_doctor: string;
+  explanation_patient: string;
+  disclaimer_text: string;
+  analyzed_at: string;
+  flags: string[];
+}
+
+async function fetchGrowthData(path: string): Promise<Response> {
+  const token = currentAccessToken || (await getStoredAccessToken());
+  if (!token) {
+    throw new Error('Phiên đăng nhập đã hết. Vui lòng đăng nhập lại.');
+  }
+  return fetchWithTimeout(`${API_BASE_URL}${path}`, {
+    headers: { Accept: 'application/json', Authorization: `Bearer ${token}` },
+  });
+}
+
+export async function fetchGrowthReferenceCurve(
+  standard: GrowthStandard,
+  metric: GrowthMetric,
+  version?: string,
+): Promise<GrowthReferenceCurve | null> {
+  const versionQuery = version ? `&version=${encodeURIComponent(version)}` : '';
+  const response = await fetchGrowthData(`/growth-references/curves?standard=${standard}&metric=${metric}${versionQuery}`);
+  if (response.status === 404) return null;
+  const curve: GrowthReferenceCurve = await handleResponse(response);
+  if (curve?.standard !== standard || curve.metric !== metric || (version && curve.version !== version) || !Array.isArray(curve.points)) {
+    throw new Error('Dữ liệu đường tham chiếu không hợp lệ.');
+  }
+  return curve;
+}
+
+export interface TrajectoryPoint {
+  biometric_data_id: string;
+  checkup_id: string;
+  checkup_date: string | null;
+  ga_days: number;
+  ga_formatted: string;
+  value: number;
+  z_score: number | null;
+  percentile: number | null;
+  classification: string | null;
+  warning_level: string | null;
+  delta_from_median: number | null;
+  delta_from_median_pct: number | null;
+  delta_value_from_prev: number | null;
+  delta_ga_days_from_prev: number | null;
+  growth_velocity_per_week: number | null;
+  delta_percentile_from_prev: number | null;
+  is_trajectory_drop_alert: boolean;
+}
+
+export interface PregnancyTrajectory {
+  pregnancy_profile_id: string;
+  patient_id: string;
+  metric: GrowthMetric;
+  standard: GrowthStandard;
+  unit: GrowthUnit;
+  lms_version: string;
+  measurements: TrajectoryPoint[];
+  summary: {
+    total_points: number;
+    latest_ga_days: number | null;
+    latest_value: number | null;
+    latest_percentile: number | null;
+    latest_z_score: number | null;
+    overall_delta_value: number | null;
+    overall_delta_percentile: number | null;
+    has_trajectory_drop_alert: boolean;
+  };
+  lms_curve: GrowthReferencePoint[];
+}
+
+export async function fetchPregnancyTrajectory(
+  profileId: string,
+  metric: GrowthMetric,
+  standard: GrowthStandard = 'intergrowth_21st',
+  version?: string,
+): Promise<PregnancyTrajectory | null> {
+  if (!isUuid(profileId)) throw new Error('ID hồ sơ thai kỳ không hợp lệ.');
+  const id = encodeURIComponent(profileId.trim());
+  const versionQuery = version ? `&version=${encodeURIComponent(version)}` : '';
+  const response = await fetchGrowthData(`/records/${id}/trajectory?metric=${metric}&standard=${standard}&min_ga_days=14&max_ga_days=310${versionQuery}`);
+  if (response.status === 404) return null;
+  const trajectory: PregnancyTrajectory = await handleResponse(response);
+  if (
+    trajectory?.pregnancy_profile_id !== profileId.trim() ||
+    trajectory.metric !== metric || trajectory.standard !== standard ||
+    trajectory.unit !== (metric === 'efw' ? 'g' : 'mm') ||
+    typeof trajectory.lms_version !== 'string' || !trajectory.lms_version || (version && trajectory.lms_version !== version) ||
+    !Array.isArray(trajectory.measurements) || !Array.isArray(trajectory.lms_curve)
+  ) {
+    throw new Error('Dữ liệu quỹ đạo tăng trưởng không hợp lệ.');
+  }
+  return trajectory;
+}
+
+export async function fetchClinicalRuleResults(profileId: string): Promise<ClinicalRuleResult[]> {
+  if (!isUuid(profileId)) throw new Error('ID hồ sơ thai kỳ không hợp lệ.');
+  const response = await fetchGrowthData(`/clinical-rules/pregnancy-profile/${encodeURIComponent(profileId.trim())}`);
+  const results: unknown = await handleResponse(response);
+  if (!Array.isArray(results)) throw new Error('Dữ liệu đánh giá lâm sàng không hợp lệ.');
+  return results;
+}
+
 export async function requireActivePregnancyProfileId(): Promise<string> {
   const profile = await fetchPregnancyProfileFromDB(undefined, { throwOnError: true });
   const profileId = profile?.id || profile?.profile_id || profile?.pregnancy_profile_id;
