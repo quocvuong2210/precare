@@ -32,6 +32,7 @@ class Settings(BaseSettings):
     MINIO_SECRET_KEY: str = "precare_minio_secret"
     MINIO_BUCKET_NAME: str = "precare-paraclinical-files"
     MINIO_SECURE: bool = False
+    MINIO_ALLOW_ANDROID_EMULATOR_PREVIEW: bool = False
 
     # Cấu hình OCR Engine (PaddleOCR)
     OCR_LANG: str = "vi"

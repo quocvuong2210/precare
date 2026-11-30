@@ -328,9 +328,17 @@ def test_get_task_status_api_endpoint_resilience():
     db = TestingSession()
 
     task_uuid = str(uuid.uuid4())
+    patient = User(
+        email="ocr-patient@example.test", full_name="OCR test patient", password_hash="unused", role="pregnant_woman"
+    )
+    db.add(patient)
+    db.flush()
+    profile = PregnancyProfile(patient_id=patient.id, edd=date.today())
+    db.add(profile)
+    db.flush()
     uploaded_file = UploadedFile(
         id=uuid.uuid4(),
-        pregnancy_profile_id=uuid.uuid4(),
+        pregnancy_profile_id=profile.id,
         file_url="paraclinical-documents/sample.png",
         file_type="image/png",
         file_name="sample.png",
@@ -352,7 +360,7 @@ def test_get_task_status_api_endpoint_resilience():
     }
 
     with patch("app.api.ingest.AsyncResult", return_value=mock_async_result):
-        resp = get_task_status(task_uuid, db=db)
+        resp = get_task_status(task_uuid, db=db, current_user=patient)
 
     assert resp["success"] is True
     assert resp["data"].state == "PROCESSING"
@@ -362,7 +370,7 @@ def test_get_task_status_api_endpoint_resilience():
 
     # 2. Giả lập trường hợp Celery backend bị lỗi/DisabledBackend: endpoint vẫn an toàn fallback về DB
     with patch("app.api.ingest.AsyncResult", side_effect=AttributeError("'DisabledBackend' object has no attribute '_get_task_meta_for'")):
-        resp_fallback = get_task_status(task_uuid, db=db)
+        resp_fallback = get_task_status(task_uuid, db=db, current_user=patient)
 
     assert resp_fallback["success"] is True
     assert resp_fallback["data"].state == "PROCESSING"

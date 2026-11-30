@@ -4,9 +4,9 @@ from datetime import datetime
 from typing import Optional, List, Any, Dict
 from pydantic import BaseModel, Field
 
-
 class UploadedFileSummary(BaseModel):
     id: uuid.UUID
+    checkup_id: Optional[uuid.UUID] = None
     file_name: Optional[str] = None
     document_type: str
     file_type: str

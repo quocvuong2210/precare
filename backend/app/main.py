@@ -2,6 +2,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import settings
+from app.core.exceptions import RecordAccessError, handle_record_access_error
 from app.api.auth import router as auth_router
 from app.core.database import Base, SessionLocal, engine
 from app.services.growth_reference_seeder import seed_growth_references
@@ -47,6 +48,7 @@ app = FastAPI(
     docs_url="/docs",
     redoc_url="/redoc"
 )
+app.add_exception_handler(RecordAccessError, handle_record_access_error)
 
 # CORS Configuration
 app.add_middleware(
