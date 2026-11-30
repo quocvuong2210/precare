@@ -234,10 +234,12 @@ export default function FetalGrowthChart({
                       clipPath={`url(#${plotClipId})`}
                     />
                   );
-                }))}
-                {guideX !== undefined && (
-                  <Line x1={guideX} x2={guideX} y1={PLOT_TOP} y2={plotBottom} stroke={theme.muted} strokeWidth={1.6} strokeDasharray="4 4" />
-                )}
+                })}
+                {dayTicks.map((gaDays) => (
+                  <SvgText key={gaDays} x={x(gaDays)} y={plotBottom + 18} textAnchor="middle" fill={theme.muted} fontSize={tickSize}>
+                    {showDayTicks ? `${Math.floor(gaDays / 7)}+${gaDays % 7}` : gaDays / 7}
+                  </SvgText>
+                ))}
                 {dots.length > 1 && (
                   <Polyline
                     points={dots.map(({ cx, cy }) => `${cx},${cy}`).join(' ')}
@@ -248,65 +250,32 @@ export default function FetalGrowthChart({
                     clipPath={`url(#${plotClipId})`}
                   />
                 )}
-                {guideX !== undefined && selectedDot && comparedY !== undefined && (
-                  <Line
-                    x1={guideX}
-                    x2={guideX}
-                    y1={selectedDot.cy}
-                    y2={comparedY}
-                    stroke={lineColor(comparedPercentile)}
-                    strokeWidth={3}
-                  />
-                )}
-                {guideX !== undefined && guidePercentiles && GROWTH_PERCENTILE_KEYS.map((key) => {
-                  const isActive = key === comparedPercentile;
-                  const cy = y(guidePercentiles[key]);
-                  const color = lineColor(key);
-                  return (
-                    <React.Fragment key={key}>
-                      {isActive && <Circle cx={guideX} cy={cy} r={11} fill={color} fillOpacity={0.22} />}
-                      <Circle
-                        cx={guideX}
-                        cy={cy}
-                        r={isActive ? 6.5 : 4}
-                        fill={isActive ? color : theme.surface}
-                        stroke={isActive ? theme.surface : color}
-                        strokeWidth={isActive ? 2.5 : 2}
-                      />
-                    </React.Fragment>
-                  );
-                })}
                 {visibleDots.map(({ point, cx, cy, color }) => (
-                  <Circle key={point.id} cx={cx} cy={cy} r={4.5} fill={color} stroke={theme.surface} strokeWidth={2} />
+                  <Circle
+                    key={point.id}
+                    cx={cx}
+                    cy={cy}
+                    r={4}
+                    fill={theme.surface}
+                    stroke={color}
+                    strokeWidth={2.2}
+                  />
                 ))}
                 {selectedDot && (
-                  <Circle cx={selectedDot.cx} cy={selectedDot.cy} r={7.5} fill={selectedDot.color} stroke={theme.surface} strokeWidth={2.5} />
+                  <>
+                    <Circle cx={selectedDot.cx} cy={selectedDot.cy} r={10} fill={selectedDot.color} fillOpacity={0.18} />
+                    <Circle
+                      cx={selectedDot.cx}
+                      cy={selectedDot.cy}
+                      r={6.5}
+                      fill={selectedDot.color}
+                      stroke={theme.surface}
+                      strokeWidth={2.5}
+                    />
+                  </>
                 )}
               </Svg>
             </View>
-            <Pressable
-              accessibilityRole="adjustable"
-              accessibilityLabel={plotLabel}
-              accessibilityValue={{ text: GROWTH_PERCENTILE_LABELS[comparedPercentile][language] }}
-              accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
-              onAccessibilityAction={({ nativeEvent }) => {
-                const currentIdx = GROWTH_PERCENTILE_KEYS.indexOf(comparedPercentile);
-                const nextIdx = nativeEvent.actionName === 'increment'
-                  ? Math.min(GROWTH_PERCENTILE_KEYS.length - 1, currentIdx + 1)
-                  : Math.max(0, currentIdx - 1);
-                setComparedPercentile(GROWTH_PERCENTILE_KEYS[nextIdx]);
-              }}
-              onPress={({ nativeEvent }) => {
-                if (!guidePercentiles) return;
-                const picked = pickPercentileAtVerticalPosition(PLOT_TOP + nativeEvent.locationY, {
-                  p5: y(guidePercentiles.p5),
-                  p50: y(guidePercentiles.p50),
-                  p95: y(guidePercentiles.p95),
-                });
-                if (picked) setComparedPercentile(picked);
-              }}
-              style={[styles.plotTarget, { left: AXIS_LEFT, top: PLOT_TOP, width: plotWidth, height: PLOT_HEIGHT }]}
-            />
             {visibleDots.map(({ point, cx, cy }) => (
               <Pressable
                 key={point.id}
@@ -326,7 +295,7 @@ export default function FetalGrowthChart({
           </>
         )}
       </View>
-      <Text style={[styles.axisTitle, fontStyle(13, { min: 11.5, max: 15.5 }), { color: theme.muted }]}>
+      <Text style={[styles.axisTitle, fontStyle(12.5, { min: 11, max: 15 }), { color: theme.muted }]}>
         {showDayTicks
           ? (isEn ? 'Gestational age (weeks + days)' : 'Tuổi thai (tuần + ngày)')
           : (isEn ? 'Gestational age (weeks)' : 'Tuổi thai (tuần)')}
