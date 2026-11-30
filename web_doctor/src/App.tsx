@@ -9,6 +9,7 @@ import { Login } from './pages/Login';
 import { ForgotPassword } from './pages/ForgotPassword';
 import { ResetPassword } from './pages/ResetPassword';
 import { Settings as SettingsPage } from './pages/Settings';
+import { NotificationsPage } from './pages/Notifications';
 import precareIcon from './assets/precare-icon.png';
 import { useSettings } from './context/SettingsContext';
 // ============================================================================
@@ -28,11 +29,12 @@ import {
   Loader2,
   ScanText,
   PanelLeftClose,
+  Bell,
   PanelLeftOpen,
 } from 'lucide-react';
 
 type AppView = 'login' | 'register' | 'app' | 'forgot-password' | 'reset-password';
-type TabType = 'overview' | 'records' | 'results' | 'deletions' | 'reports' | 'settings';
+type TabType = 'overview' | 'records' | 'results' | 'deletions' | 'reports' | 'notifications' | 'settings';
 
 interface ParsedRoute {
   view: AppView;
@@ -110,6 +112,10 @@ function parseLocation(pathname: string): ParsedRoute {
     return { view: 'app', tab: 'reports', patientId: null };
   }
 
+  if (path === '/notifications' || path.startsWith('/notifications')) {
+    return { view: 'app', tab: 'notifications', patientId: null };
+  }
+
   // Tab Cài đặt: /settings
   if (path === '/settings' || path.startsWith('/settings')) {
     return { view: 'app', tab: 'settings', patientId: null };
@@ -123,7 +129,7 @@ export const App: React.FC = () => {
   const initialRoute = parseLocation(typeof window !== 'undefined' ? window.location.pathname : '');
 
   const [currentView, setCurrentView] = useState<AppView>(initialRoute.view);
-  const { notify, refreshNotifications, resetNotificationState } = useNotify();
+  const { notify, unreadCount, refreshNotifications, resetNotificationState } = useNotify();
   const { preferences, updatePreferences, syncFromServer, t } = useSettings();
   const [activeTab, setActiveTab] = useState<TabType>(initialRoute.tab);
   const [selectedPatientId, setSelectedPatientId] = useState<string | null>(initialRoute.patientId);
@@ -292,6 +298,7 @@ export const App: React.FC = () => {
     { id: 'results', label: t('nav.results'), icon: ScanText },
     { id: 'deletions', label: t('nav.deletions'), icon: ShieldAlert },
     { id: 'reports', label: t('nav.reports'), icon: BarChart2 },
+    { id: 'notifications', label: t('nav.notifications'), icon: Bell },
     { id: 'settings', label: t('nav.settings'), icon: Settings },
   ] as const;
 
@@ -352,7 +359,12 @@ export const App: React.FC = () => {
                   }`}
                 >
                   <Icon className={`w-5 h-5 shrink-0 ${isActive ? 'text-white' : 'text-slate-500'}`} />
-                  {!isCollapsed && <span className="truncate">{item.label}</span>}
+                  {!isCollapsed && <span className="truncate flex-1">{item.label}</span>}
+                  {!isCollapsed && item.id === 'notifications' && unreadCount > 0 && (
+                    <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-500 text-white">
+                      {unreadCount > 99 ? '99+' : unreadCount}
+                    </span>
+                  )}
                 </button>
               );
             })}
@@ -415,6 +427,8 @@ export const App: React.FC = () => {
                         ? t('header.deletions')
                         : activeTab === 'reports'
                           ? t('header.reports')
+                          : activeTab === 'notifications'
+                            ? t('header.notifications')
                           : activeTab === 'settings'
                             ? t('header.settings')
                             : t('header.overview')}
@@ -433,7 +447,7 @@ export const App: React.FC = () => {
 
             {/* Right Header Info */}
             <div className="flex items-center gap-3 shrink-0">
-              <NotificationBell />
+              <NotificationBell onNavigate={syncRoute} />
 
               <div className="hidden xl:block text-right pl-2">
                 <div className="text-sm font-bold text-slate-800 leading-tight">Bệnh viện Phụ sản Trung ương</div>
@@ -461,6 +475,8 @@ export const App: React.FC = () => {
             <PregnancyProfile onSelectPatient={(id) => syncRoute('records', id)} />
           ) : activeTab === 'deletions' ? (
             <DeletionRequestsReview />
+          ) : activeTab === 'notifications' ? (
+            <NotificationsPage onNavigate={syncRoute} />
           ) : activeTab === 'settings' ? (
             <SettingsPage />
           ) : (

@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Activity,
+  ArrowRight,
   Bell,
   CalendarClock,
   CheckCheck,
@@ -8,7 +9,16 @@ import {
   Loader2,
 } from 'lucide-react';
 import { useNotify } from '../context/NotificationContext';
+import { useSettings } from '../context/SettingsContext';
+import {
+  NotificationTargetTab,
+  resolveNotificationTarget,
+} from '../lib/notificationNavigation';
 import { NotificationType } from '../types/notification.types';
+
+interface NotificationBellProps {
+  onNavigate?: (tab: NotificationTargetTab, patientId: string | null) => void;
+}
 
 function formatRelativeTime(isoDate: string): string {
   const date = new Date(isoDate);
@@ -46,7 +56,9 @@ function getTypeBadge(type: NotificationType): React.ReactNode {
   }
 }
 
-export const NotificationBell: React.FC = () => {
+export const NotificationBell: React.FC<NotificationBellProps> = ({
+  onNavigate,
+}) => {
   const {
     notifications,
     unreadCount,
@@ -55,6 +67,8 @@ export const NotificationBell: React.FC = () => {
     markAsRead,
     markAllAsRead,
   } = useNotify();
+  const { preferences } = useSettings();
+  const isEn = preferences.language === 'en';
 
   const [isOpen, setIsOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -89,7 +103,7 @@ export const NotificationBell: React.FC = () => {
       <button
         type="button"
         onClick={handleToggle}
-        aria-label="Thông báo"
+        aria-label={isEn ? 'Notifications' : 'Thông báo'}
         aria-expanded={isOpen}
         className="w-10 h-10 rounded-full border border-slate-200 bg-white hover:bg-slate-50 flex items-center justify-center text-slate-600 relative transition-colors cursor-pointer"
       >
@@ -102,13 +116,15 @@ export const NotificationBell: React.FC = () => {
       </button>
 
       {isOpen && (
-        <div className="absolute right-0 mt-2 w-80 sm:w-96 rounded-2xl border border-slate-200 bg-white shadow-xl z-50 overflow-hidden animate-dropdown-enter">
+        <div className="absolute right-0 mt-2 w-80 sm:w-[420px] rounded-2xl border border-slate-200 bg-white shadow-xl z-50 overflow-hidden animate-dropdown-enter">
           <div className="flex items-center justify-between px-4 py-3 border-b border-slate-100 bg-slate-50/70">
             <div className="flex items-center gap-2">
-              <h3 className="text-sm font-bold text-slate-800">Thông báo</h3>
+              <h3 className="text-sm font-bold text-slate-800">
+                {isEn ? 'Notifications' : 'Thông báo'}
+              </h3>
               {unreadCount > 0 && (
                 <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-rose-100 text-rose-700">
-                  {unreadCount} mới
+                  {unreadCount} {isEn ? 'new' : 'mới'}
                 </span>
               )}
             </div>
@@ -119,7 +135,7 @@ export const NotificationBell: React.FC = () => {
               className="text-xs font-medium text-teal-700 hover:text-teal-800 disabled:text-slate-400 disabled:cursor-not-allowed flex items-center gap-1 cursor-pointer"
             >
               <CheckCheck className="w-3.5 h-3.5" />
-              Đọc tất cả
+              {isEn ? 'Mark all read' : 'Đọc tất cả'}
             </button>
           </div>
 
@@ -127,53 +143,101 @@ export const NotificationBell: React.FC = () => {
             {isLoadingNotifications && notifications.length === 0 ? (
               <div className="py-10 flex flex-col items-center justify-center text-slate-400 gap-2">
                 <Loader2 className="w-5 h-5 animate-spin" />
-                <span className="text-xs">Đang tải thông báo...</span>
+                <span className="text-xs">
+                  {isEn ? 'Loading notifications...' : 'Đang tải thông báo...'}
+                </span>
               </div>
             ) : notifications.length === 0 ? (
               <div className="py-10 px-4 text-center text-slate-500 text-xs">
-                Chưa có thông báo nào từ hệ thống.
+                {isEn
+                  ? 'No notifications from the system yet.'
+                  : 'Chưa có thông báo nào từ hệ thống.'}
               </div>
             ) : (
-              notifications.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => {
-                    if (!item.is_read) {
-                      void markAsRead(item.id);
-                    }
-                  }}
-                  className={`w-full text-left px-4 py-3 flex items-start gap-3 transition-colors cursor-pointer ${
-                    item.is_read
-                      ? 'bg-white hover:bg-slate-50'
-                      : 'bg-teal-50/40 hover:bg-teal-50/70'
-                  }`}
-                >
-                  {getTypeBadge(item.type)}
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center justify-between gap-2">
-                      <p
-                        className={`text-xs font-semibold truncate ${
-                          item.is_read ? 'text-slate-700' : 'text-slate-900'
-                        }`}
-                      >
-                        {item.title}
+              notifications.map((item) => {
+                const target = resolveNotificationTarget(item);
+                return (
+                  <div
+                    key={item.id}
+                    className={`px-4 py-3 flex items-start gap-3 transition-colors ${
+                      item.is_read
+                        ? 'bg-white hover:bg-slate-50'
+                        : 'bg-teal-50/40 hover:bg-teal-50/70'
+                    }`}
+                  >
+                    {getTypeBadge(item.type)}
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-start justify-between gap-2">
+                        <p
+                          className={`text-xs leading-snug break-words ${
+                            item.is_read
+                              ? 'font-semibold text-slate-700'
+                              : 'font-bold text-slate-900'
+                          }`}
+                        >
+                          {item.title}
+                        </p>
+                        {!item.is_read && (
+                          <span className="w-2 h-2 rounded-full bg-teal-600 shrink-0 mt-1" />
+                        )}
+                      </div>
+                      <p className="text-xs text-slate-600 mt-1 leading-relaxed break-words">
+                        {item.content}
                       </p>
-                      {!item.is_read && (
-                        <span className="w-2 h-2 rounded-full bg-teal-600 shrink-0" />
-                      )}
+                      <div className="mt-2 flex items-center justify-between gap-2">
+                        <span className="text-[11px] text-slate-400">
+                          {formatRelativeTime(item.created_at)}
+                        </span>
+                        <div className="flex items-center gap-2">
+                          {!item.is_read && (
+                            <button
+                              type="button"
+                              onClick={() => void markAsRead(item.id)}
+                              className="text-[11px] font-medium text-slate-500 hover:text-slate-800 cursor-pointer"
+                            >
+                              {isEn ? 'Mark read' : 'Đã đọc'}
+                            </button>
+                          )}
+                          {onNavigate && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (!item.is_read) {
+                                  void markAsRead(item.id);
+                                }
+                                setIsOpen(false);
+                                onNavigate(target.tab, target.patientId);
+                              }}
+                              className="inline-flex items-center gap-1 rounded-lg bg-teal-50 hover:bg-teal-100 border border-teal-200 px-2 py-0.5 text-[11px] font-semibold text-teal-800 transition-colors cursor-pointer"
+                            >
+                              {isEn ? target.actionLabelEn : target.actionLabelVi}
+                              <ArrowRight className="w-3 h-3" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
                     </div>
-                    <p className="text-xs text-slate-600 mt-0.5 line-clamp-2 leading-relaxed">
-                      {item.content}
-                    </p>
-                    <p className="text-[11px] text-slate-400 mt-1">
-                      {formatRelativeTime(item.created_at)}
-                    </p>
                   </div>
-                </button>
-              ))
+                );
+              })
             )}
           </div>
+
+          {onNavigate && (
+            <div className="border-t border-slate-100 bg-slate-50/70 px-4 py-2.5 text-center">
+              <button
+                type="button"
+                onClick={() => {
+                  setIsOpen(false);
+                  onNavigate('notifications', null);
+                }}
+                className="w-full inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-[#275248] hover:text-[#1f423a] cursor-pointer"
+              >
+                {isEn ? 'View all notifications' : 'Xem tất cả thông báo'}
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
         </div>
       )}
     </div>

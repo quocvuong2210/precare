@@ -6,6 +6,7 @@ export type TranslationKey =
   | 'nav.results'
   | 'nav.deletions'
   | 'nav.reports'
+  | 'nav.notifications'
   | 'nav.settings'
   | 'nav.logout'
   | 'nav.loggingOut'
@@ -18,6 +19,7 @@ export type TranslationKey =
   | 'header.deletions'
   | 'header.deletionsSubtitle'
   | 'header.reports'
+  | 'header.notifications'
   | 'header.settings'
   | 'header.patientDetail'
   | 'header.hospitalName'
@@ -67,6 +69,7 @@ export const TRANSLATIONS: Record<LanguageCode, Record<TranslationKey, string>> 
     'nav.results': 'Tiếp nhận & Đối chiếu cận lâm sàng',
     'nav.deletions': 'Xét duyệt xóa hồ sơ',
     'nav.reports': 'Báo cáo',
+    'nav.notifications': 'Thông báo',
     'nav.settings': 'Cài đặt',
     'nav.logout': 'Đăng xuất',
     'nav.loggingOut': 'Đang đăng xuất...',
@@ -79,6 +82,7 @@ export const TRANSLATIONS: Record<LanguageCode, Record<TranslationKey, string>> 
     'header.deletions': 'Thẩm định Yêu cầu Xóa Hồ sơ Y tế',
     'header.deletionsSubtitle': 'Quy trình phê duyệt hai bước (Two-Step Approval) tuân thủ bảo mật dữ liệu y tế và quyền riêng tư NCKH.',
     'header.reports': 'Báo cáo thống kê',
+    'header.notifications': 'Trung tâm Thông báo',
     'header.settings': 'Cài đặt hệ thống',
     'header.patientDetail': 'Chi tiết Hồ sơ Thai phụ',
     'header.hospitalName': 'Bệnh viện Phụ sản Trung ương',
@@ -127,6 +131,7 @@ export const TRANSLATIONS: Record<LanguageCode, Record<TranslationKey, string>> 
     'nav.results': 'Paraclinical Queue',
     'nav.deletions': 'Deletion Reviews',
     'nav.reports': 'Reports',
+    'nav.notifications': 'Notifications',
     'nav.settings': 'Settings',
     'nav.logout': 'Sign Out',
     'nav.loggingOut': 'Signing out...',
@@ -139,6 +144,7 @@ export const TRANSLATIONS: Record<LanguageCode, Record<TranslationKey, string>> 
     'header.deletions': 'Medical Record Deletion Reviews',
     'header.deletionsSubtitle': 'Two-step clinical approval workflow compliant with medical privacy regulations.',
     'header.reports': 'Clinical Reports',
+    'header.notifications': 'Notification Center',
     'header.settings': 'System Settings',
     'header.patientDetail': 'Pregnancy Record Detail',
     'header.hospitalName': 'National Hospital of Obstetrics & Gynecology',
