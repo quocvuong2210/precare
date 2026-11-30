@@ -310,7 +310,7 @@ export const App: React.FC = () => {
               className="flex items-center gap-3 cursor-pointer select-none min-w-0"
               onClick={() => syncRoute('overview', null)}
             >
-              <img src={precareIcon} alt="PreCare" className="w-10 h-10 rounded-xl object-contain shrink-0" />
+              <img src={precareIcon} alt="PreCare" className={`${isCollapsed ? 'w-11 h-11' : 'w-12 h-12'} rounded-xl object-contain shrink-0`} />
               {!isCollapsed && (
                 <div className="min-w-0">
                   <div className="text-xl font-bold text-slate-800 tracking-tight leading-tight">PreCare</div>

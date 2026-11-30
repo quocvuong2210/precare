@@ -18,7 +18,7 @@ export const PreCareLogo: React.FC<PreCareLogoProps> = ({
 }) => {
   const isDark = variant === 'dark';
 
-  const iconSize = size === 'sm' ? 30 : size === 'lg' ? 48 : 40;
+  const iconSize = size === 'sm' ? 38 : size === 'lg' ? 64 : 52;
   const textSize = size === 'sm' ? 'text-sm' : size === 'lg' ? 'text-2xl' : 'text-lg';
   const subtextSize = size === 'sm' ? 'text-[8px]' : size === 'lg' ? 'text-[11px]' : 'text-[9.5px]';
 
