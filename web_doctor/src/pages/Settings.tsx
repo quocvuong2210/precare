@@ -132,7 +132,7 @@ export const Settings: React.FC = () => {
   const pollOptions: PollIntervalSeconds[] = [15, 30, 60];
 
   return (
-    <div className="space-y-6 max-w-5xl">
+    <div className="space-y-6 w-full">
       {/* Top Status & Action Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-white px-5 py-4 shadow-2xs">
         <div>
