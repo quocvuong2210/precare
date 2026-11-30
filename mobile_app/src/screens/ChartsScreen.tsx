@@ -325,13 +325,34 @@ export default function ChartsScreen({ navigation }: BottomTabScreenProps<MainTa
   const hasEvaluatedBiometrics = savedResult && METRICS.some(({ id }) => Number.isFinite(savedResult[`${id}_percentile`]));
   const validSavedLevel = savedLevel === 'green' && !hasEvaluatedBiometrics ? undefined : savedLevel;
   const warningLevel = getGrowthWarningLevel(position, validSavedLevel, Boolean(band && selectedTrajectory?.dropAlert));
-  const warningStyle = warningLevel === 'red'
-    ? { backgroundColor: theme.dangerBackground, borderColor: theme.dangerBorder }
-    : warningLevel === 'yellow' ? { backgroundColor: theme.badgeWarnBg, borderColor: theme.badgeWarnText }
-      : warningLevel === 'green' ? { backgroundColor: theme.tealSoft, borderColor: theme.tealBorder } : undefined;
-  const warningColor = warningLevel === 'red' ? theme.danger
-    : warningLevel === 'yellow' ? theme.badgeWarnText
-      : warningLevel === 'green' ? theme.badgeGreenText : theme.text;
+  const isDark = preferences.darkMode;
+  const warningPalette = warningLevel === 'red'
+    ? {
+        bg: isDark ? '#2D171B' : '#FEF2F2',
+        border: isDark ? '#6E2B33' : '#FECACA',
+        iconBg: isDark ? '#452026' : '#FEE2E2',
+        text: isDark ? '#FCA5A5' : '#B91C1C',
+      }
+    : warningLevel === 'yellow'
+      ? {
+          bg: isDark ? '#2B2212' : '#FFFBEB',
+          border: isDark ? '#5E461D' : '#FDE68A',
+          iconBg: isDark ? '#3F3116' : '#FEF3C7',
+          text: isDark ? '#FCD34D' : '#92400E',
+        }
+      : warningLevel === 'green'
+        ? {
+            bg: isDark ? '#102A23' : '#ECFDF5',
+            border: isDark ? '#1E5242' : '#A7F3D0',
+            iconBg: isDark ? '#173E33' : '#D1FAE5',
+            text: isDark ? '#6EE7B7' : '#047857',
+          }
+        : undefined;
+  const warningStyle = warningPalette
+    ? { backgroundColor: warningPalette.bg, borderColor: warningPalette.border }
+    : undefined;
+  const warningColor = warningPalette ? warningPalette.text : theme.text;
+  const warningIconBg = warningPalette ? warningPalette.iconBg : theme.tealSoft;
   const warningCopy = warningLevel && CLINICAL_COPY[warningLevel][language];
   const pending = data.status === 'ready' && data.checkups.some(({ biometric_data, checkup_date }) =>
     biometric_data?.status === 'pending_verification' && typeof biometric_data[metric.id] === 'number'
@@ -405,7 +426,6 @@ export default function ChartsScreen({ navigation }: BottomTabScreenProps<MainTa
             );
           })}
         </ScrollView>
-        <Text accessibilityRole="header" style={[titleStyle, styles.metricTitle]}>{metric[language]}</Text>
 
         {data.status !== 'ready' ? (
           <View style={[cardStyle, styles.state]} accessibilityLiveRegion="polite">
@@ -444,16 +464,100 @@ export default function ChartsScreen({ navigation }: BottomTabScreenProps<MainTa
         ) : (
           <>
             <View style={cardStyle}>
-              <View style={styles.readingRow}>
+              <View style={styles.summaryRow}>
                 <View style={styles.reading} accessibilityLiveRegion="polite">
-                  <Text style={[fontStyle(27, { min: 23 }), styles.value, { color: theme.text }]}>
+                  <Text style={[fontStyle(16, { min: 14, max: 19 }), styles.summaryTitle, { color: theme.text }]}>
+                    {METRIC_GUIDE[metric.id][language].cardTitle}
+                  </Text>
+                  <Text style={[fontStyle(30, { min: 25, max: 35 }), styles.value, { color: theme.text }]}>
                     {formatGrowthValue(selected.value, isEn)} {metric.unit}
                   </Text>
-                  <Text style={bodyStyle}>
-                    {formatGrowthAge(selected.gaDays, isEn)} · {isEn ? 'Trimester' : 'Tam cá nguyệt'} {selected.trimester}
+                  <Text style={[fontStyle(13, { lineHeight: 19, min: 12, max: 16 }), { color: theme.muted }]}>
+                    {formatGrowthAge(selected.gaDays, isEn)} · {isEn ? 'Scan' : 'Siêu âm'} {formatIsoToDmy(selected.date)}
                   </Text>
+                  {points.length > 1 && (
+                    <View style={styles.visitControls}>
+                      {([
+                        { offset: -1, label: isEn ? 'Previous scan' : 'Lần siêu âm trước', icon: 'chevron-back' },
+                        { offset: 1, label: isEn ? 'Next scan' : 'Lần siêu âm sau', icon: 'chevron-forward' },
+                      ] as const).map(({ offset, label, icon }) => {
+                        const visit = points[index + offset];
+                        return (
+                          <Pressable
+                            key={offset}
+                            accessibilityRole="button"
+                            accessibilityLabel={label}
+                            accessibilityState={{ disabled: !visit }}
+                            disabled={!visit}
+                            onPress={() => visit && setSelectedId(visit.id)}
+                            style={[styles.visitButton, { backgroundColor: theme.surfaceAlt, opacity: visit ? 1 : 0.4 }]}
+                          >
+                            <Ionicons name={icon} size={18} color={theme.text} />
+                          </Pressable>
+                        );
+                      })}
+                      <Text style={[fontStyle(12, { min: 11, max: 15 }), styles.visitCounter, { color: theme.muted }]}>
+                        {isEn ? `Scan ${index + 1}/${points.length}` : `Lần ${index + 1}/${points.length}`}
+                      </Text>
+                    </View>
+                  )}
+                </View>
+                <View style={[styles.heroCircle, { backgroundColor: theme.tealSoft, borderColor: theme.tealBorder }]}>
+                  <Image source={require('../assets/home.png')} style={styles.heroImage} resizeMode="cover" />
+                  <View style={[styles.heartBadge, { backgroundColor: theme.surface, borderColor: theme.tealBorder }]}>
+                    <Ionicons name="heart" size={13} color={colors.primary} />
+                  </View>
+                </View>
+              </View>
+            </View>
+
+            <View
+              style={[
+                cardStyle,
+                styles.statusBanner,
+                warningStyle ?? { backgroundColor: isDark ? '#102A23' : '#ECFDF5', borderColor: isDark ? '#1E5242' : '#A7F3D0' },
+              ]}
+              accessibilityLiveRegion="polite"
+            >
+              <View
+                style={[
+                  styles.statusIconBox,
+                  {
+                    backgroundColor: warningIconBg,
+                    borderWidth: 0,
+                  },
+                ]}
+              >
+                <Ionicons
+                  name={warningLevel === 'red' ? 'alert-circle-outline' : warningLevel === 'yellow' ? 'warning-outline' : 'calendar-outline'}
+                  size={22}
+                  color={warningPalette ? warningColor : theme.tealText}
+                />
+              </View>
+              <View style={styles.statusContent}>
+                {warningCopy ? (
+                  <>
+                    <Text style={[fontStyle(16, { min: 14, max: 19 }), styles.title, { color: warningColor }]}>
+                      {warningCopy.title}
+                    </Text>
+                    <Text style={bodyStyle}>{warningCopy.body}</Text>
+                    {warningLevel !== validSavedLevel && !selectedTrajectory?.dropAlert && (
+                      <Text style={bodyStyle}>
+                        {isEn ? 'This level reflects the position of the measurement in the reference band.' : 'Mức theo dõi này dựa trên vị trí số đo so với dải tham chiếu.'}
+                      </Text>
+                    )}
+                  </>
+                ) : savedResult ? (
                   <Text style={bodyStyle}>
-                    {isEn ? 'Scan' : 'Siêu âm'} {formatIsoToDmy(selected.date)}
+                    {isEn ? 'The saved assessment has no biometric comparison for this visit.' : 'Đánh giá đã lưu chưa có đối chiếu số đo của lần khám này.'}
+                  </Text>
+                ) : (
+                  <Text style={bodyStyle}>
+                    {clinical.status === 'loading'
+                      ? (isEn ? 'Loading clinical assessment…' : 'Đang tải đánh giá lâm sàng…')
+                      : clinical.status === 'error'
+                        ? (isEn ? 'Couldn’t load the clinical assessment. Pull down to retry.' : 'Chưa thể tải đánh giá lâm sàng. Mẹ kéo xuống để thử lại.')
+                        : (isEn ? 'No saved clinical assessment for this visit yet.' : 'Lần khám này chưa có kết quả đánh giá lâm sàng đã lưu.')}
                   </Text>
                 </View>
                 {points.length > 1 && (
