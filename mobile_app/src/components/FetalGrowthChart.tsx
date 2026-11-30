@@ -140,102 +140,98 @@ export default function FetalGrowthChart({
 
   return (
     <>
-      <View style={styles.toolbarRow}>
-        {referenceTable ? (
-          <View style={[styles.lmsBadge, { backgroundColor: theme.surfaceAlt, borderColor: theme.border }]}>
-            <Text numberOfLines={1} style={[styles.lmsTitle, fontStyle(12, { min: 11, max: 13.5 }), { color: theme.textSecondary }]}>
-              {isEn ? 'LMS' : 'Bảng LMS'} · {referenceTable.standard === 'intergrowth_21st' ? 'INTERGROWTH-21st' : 'Hadlock'} · {referenceTable.version}
-            </Text>
-          </View>
-        ) : (
-          <View style={styles.toolbarSpacer} />
-        )}
-        <View style={styles.zoomControls}>
-          {([
-            { amount: 0.5, symbol: '−', label: isEn ? 'Zoom out' : 'Thu nhỏ biểu đồ', disabled: zoom === 1 },
-            { amount: 2, symbol: '+', label: isEn ? 'Zoom in' : 'Phóng to biểu đồ', disabled: zoomInDisabled },
-          ] as const).map(({ amount, symbol, label, disabled }) => (
-            <Pressable
-              key={symbol}
-              accessibilityRole="button"
-              accessibilityLabel={label}
-              disabled={disabled}
-              onPress={() => {
-                setZoomFocusDay(guideDay ?? null);
-                setZoom((current) => Math.min(MAX_GROWTH_ZOOM, Math.max(1, current * amount)));
-              }}
-              style={[styles.zoomButton, { borderColor: theme.border, backgroundColor: theme.surfaceAlt, opacity: disabled ? 0.45 : 1 }]}
-            >
-              <Text style={[fontStyle(21, { min: 19 }), { color: theme.text }]}>{symbol}</Text>
-            </Pressable>
-          ))}
-          <Text accessibilityLiveRegion="polite" style={[fontStyle(14, { min: 13 }), { color: theme.muted }]}>
+      <View style={styles.zoomBar}>
+        <View style={[styles.zoomGroup, { backgroundColor: theme.surfaceAlt, borderColor: theme.border }]}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={isEn ? 'Zoom out' : 'Thu nhỏ biểu đồ'}
+            disabled={zoom === 1}
+            onPress={() => {
+              setZoomFocusDay(selectedMeasurement?.gaDays ?? null);
+              setZoom((current) => Math.max(1, current * 0.5));
+            }}
+            style={[styles.zoomButton, { opacity: zoom === 1 ? 0.35 : 1 }]}
+          >
+            <Text style={[fontStyle(18, { min: 16, max: 20 }), styles.zoomSymbol, { color: theme.text }]}>−</Text>
+          </Pressable>
+          <Text accessibilityLiveRegion="polite" style={[fontStyle(12.5, { min: 11.5, max: 15 }), styles.zoomLabel, { color: theme.textSecondary }]}>
             {zoom}×
           </Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={isEn ? 'Zoom in' : 'Phóng to biểu đồ'}
+            disabled={zoomInDisabled}
+            onPress={() => {
+              setZoomFocusDay(selectedMeasurement?.gaDays ?? null);
+              setZoom((current) => Math.min(MAX_GROWTH_ZOOM, current * 2));
+            }}
+            style={[styles.zoomButton, { opacity: zoomInDisabled ? 0.35 : 1 }]}
+          >
+            <Text style={[fontStyle(18, { min: 16, max: 20 }), styles.zoomSymbol, { color: theme.text }]}>+</Text>
+          </Pressable>
         </View>
       </View>
+
       <View
-        style={[styles.plot, { backgroundColor: theme.surfaceAlt }]}
+        style={styles.plot}
         onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
       >
         {plotWidth > 0 && (
           <>
             <View pointerEvents="none" accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-              <Svg width={width} height={plotBottom + 29}>
+              <Svg width={width} height={plotBottom + 26}>
                 <Defs>
                   <ClipPath id={plotClipId}>
                     <Rect x={AXIS_LEFT} y={PLOT_TOP} width={plotWidth} height={PLOT_HEIGHT} />
                   </ClipPath>
                 </Defs>
-                <SvgText x={12} y={17} fill={theme.muted} fontSize={tickSize}>{unit}</SvgText>
+                <SvgText x={AXIS_LEFT} y={14} fill={theme.muted} fontSize={tickSize}>
+                  {unit === 'g' ? (isEn ? 'Weight (g)' : 'Cân nặng (g)') : `${unit}`}
+                </SvgText>
+                {yTicks.map((tick) => (
+                  <React.Fragment key={tick}>
+                    <Line
+                      x1={AXIS_LEFT}
+                      x2={width - AXIS_RIGHT}
+                      y1={y(tick)}
+                      y2={y(tick)}
+                      stroke={tick === firstValueTick ? theme.border : theme.divider}
+                    />
+                    <SvgText x={AXIS_LEFT - 7} y={y(tick) + 4} textAnchor="end" fill={theme.muted} fontSize={tickSize}>
+                      {formatGrowthValue(tick, isEn)}
+                    </SvgText>
+                  </React.Fragment>
+                ))}
+                <Line x1={AXIS_LEFT} x2={AXIS_LEFT} y1={PLOT_TOP} y2={plotBottom} stroke={theme.border} />
                 {segments.map((segment) => {
                   const first = segment[0];
                   if (segment.length === 1) {
                     return (
-                      <Line key={first.ga_days} x1={x(first.ga_days)} x2={x(first.ga_days)} y1={y(first.p10)} y2={y(first.p90)} stroke={theme.tealBorder} strokeWidth={2} />
+                      <Line
+                        key={first.ga_days}
+                        x1={x(first.ga_days)}
+                        x2={x(first.ga_days)}
+                        y1={y(first.p10)}
+                        y2={y(first.p90)}
+                        stroke={bandStroke}
+                        strokeWidth={3}
+                        clipPath={`url(#${plotClipId})`}
+                      />
                     );
                   }
                   const coordinates = [
                     ...segment.map((point) => `${x(point.ga_days)},${y(point.p90)}`),
                     ...[...segment].reverse().map((point) => `${x(point.ga_days)},${y(point.p10)}`),
                   ].join(' ');
-                  return <Polygon key={first.ga_days} points={coordinates} fill={bandColor} stroke={theme.tealBorder} strokeWidth={1} />;
-                })}
-                {yTicks.map((tick) => (
-                  <React.Fragment key={tick}>
-                    <Line x1={AXIS_LEFT} x2={width - AXIS_RIGHT} y1={y(tick)} y2={y(tick)} stroke={theme.border} />
-                    <SvgText x={AXIS_LEFT - 7} y={y(tick) + 4} textAnchor="end" fill={theme.muted} fontSize={tickSize}>
-                      {formatGrowthValue(tick, isEn)}
-                    </SvgText>
-                  </React.Fragment>
-                ))}
-                {dayTicks.map((gaDays) => (
-                  <React.Fragment key={gaDays}>
-                    <Line x1={x(gaDays)} x2={x(gaDays)} y1={PLOT_TOP} y2={plotBottom} stroke={theme.border} strokeDasharray="3 4" />
-                    <SvgText x={x(gaDays)} y={plotBottom + 20} textAnchor="middle" fill={theme.muted} fontSize={tickSize}>
-                      {showDayTicks ? `${Math.floor(gaDays / 7)}+${gaDays % 7}` : gaDays / 7}
-                    </SvgText>
-                  </React.Fragment>
-                ))}
-                <Rect x={AXIS_LEFT} y={PLOT_TOP} width={plotWidth} height={PLOT_HEIGHT} fill="none" stroke={theme.border} />
-                {visiblePercentileSegments.map((segment) => GROWTH_PERCENTILE_KEYS.map((key) => {
-                  const points = segment.flatMap(({ ga_days }) => {
-                    const percentiles = percentilesByDay.get(ga_days);
-                    return percentiles ? [{ x: x(ga_days), y: y(percentiles[key]) }] : [];
-                  });
-                  const lineKey = `${segment[0].ga_days}-${key}`;
-                  const color = lineColor(key);
-                  if (points.length === 1) {
-                    return <Circle key={lineKey} cx={points[0].x} cy={points[0].y} r={2} fill={color} />;
-                  }
                   return (
-                    <Polyline
-                      key={lineKey}
-                      points={points.map((point) => `${point.x},${point.y}`).join(' ')}
-                      fill="none"
-                      stroke={color}
-                      strokeWidth={1.4}
-                      strokeDasharray={PERCENTILE_LINES[key].dash}
+                    <Polygon
+                      key={first.ga_days}
+                      points={coordinates}
+                      fill={bandColor}
+                      fillOpacity={0.85}
+                      stroke={bandStroke}
+                      strokeWidth={1}
+                      clipPath={`url(#${plotClipId})`}
                     />
                   );
                 }))}
