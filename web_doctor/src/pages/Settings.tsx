@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Activity,
   BellRing,
@@ -29,6 +30,15 @@ export const Settings: React.FC = () => {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [isChangingPassword, setIsChangingPassword] = useState(false);
   const [pendingLanguage, setPendingLanguage] = useState<LanguageCode | null>(null);
+
+  useEffect(() => {
+    if (!pendingLanguage || typeof document === 'undefined') return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [pendingLanguage]);
 
   const storedUser = (() => {
     try {
@@ -569,62 +579,65 @@ export const Settings: React.FC = () => {
           </div>
         </form>
       </section>
-      {/* Language Switch Confirmation Modal */}
-      {pendingLanguage && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs"
-        >
-          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl animate-page-enter space-y-4">
-            <div className="flex items-start gap-3">
-              <div className="w-10 h-10 rounded-xl bg-teal-50 text-[#275248] flex items-center justify-center shrink-0">
-                <Globe className="w-5 h-5" />
+      {/* Language Switch Confirmation Modal (Portal to document.body to cover full viewport) */}
+      {pendingLanguage &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm"
+          >
+            <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl animate-page-enter space-y-4">
+              <div className="flex items-start gap-3">
+                <div className="w-10 h-10 rounded-xl bg-teal-50 text-[#275248] flex items-center justify-center shrink-0">
+                  <Globe className="w-5 h-5" />
+                </div>
+                <div>
+                  <h4 className="text-sm font-bold text-slate-900">
+                    {pendingLanguage === 'en'
+                      ? 'Xác nhận chuyển sang Tiếng Anh?'
+                      : 'Confirm switching to Vietnamese?'}
+                  </h4>
+                  <p className="text-xs text-slate-600 mt-1 leading-relaxed">
+                    {pendingLanguage === 'en'
+                      ? 'Giao diện điều hướng, thanh tiêu đề và trang cài đặt sẽ được chuyển sang English và lưu vào tài khoản của bạn.'
+                      : 'Navigation, headers, and settings labels will switch to Vietnamese and sync to your account.'}
+                  </p>
+                </div>
               </div>
-              <div>
-                <h4 className="text-sm font-bold text-slate-900">
-                  {pendingLanguage === 'en'
-                    ? 'Xác nhận chuyển sang Tiếng Anh?'
-                    : 'Confirm switching to Vietnamese?'}
-                </h4>
-                <p className="text-xs text-slate-600 mt-1 leading-relaxed">
-                  {pendingLanguage === 'en'
-                    ? 'Giao diện điều hướng, thanh tiêu đề và trang cài đặt sẽ được chuyển sang English và lưu vào tài khoản của bạn.'
-                    : 'Navigation, headers, and settings labels will switch to Vietnamese and sync to your account.'}
-                </p>
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setPendingLanguage(null)}
+                  className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                >
+                  {preferences.language === 'en' ? 'Cancel' : 'Hủy'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const targetLang = pendingLanguage;
+                    setPendingLanguage(null);
+                    void handleUpdate(
+                      { language: targetLang },
+                      targetLang === 'en'
+                        ? 'Đã chuyển ngôn ngữ sang English.'
+                        : 'Đã chuyển ngôn ngữ sang Tiếng Việt.',
+                      targetLang === 'en'
+                        ? 'Switched language to English.'
+                        : 'Switched language to Vietnamese.'
+                    );
+                  }}
+                  className="rounded-xl bg-[#275248] px-4 py-2 text-xs font-semibold text-white hover:bg-[#1f423a] cursor-pointer"
+                >
+                  {preferences.language === 'en' ? 'Confirm' : 'Xác nhận'}
+                </button>
               </div>
             </div>
-            <div className="flex items-center justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setPendingLanguage(null)}
-                className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
-              >
-                {preferences.language === 'en' ? 'Cancel' : 'Hủy'}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const targetLang = pendingLanguage;
-                  setPendingLanguage(null);
-                  void handleUpdate(
-                    { language: targetLang },
-                    targetLang === 'en'
-                      ? 'Đã chuyển ngôn ngữ sang English.'
-                      : 'Đã chuyển ngôn ngữ sang Tiếng Việt.',
-                    targetLang === 'en'
-                      ? 'Switched language to English.'
-                      : 'Switched language to Vietnamese.'
-                  );
-                }}
-                className="rounded-xl bg-[#275248] px-4 py-2 text-xs font-semibold text-white hover:bg-[#1f423a] cursor-pointer"
-              >
-                {preferences.language === 'en' ? 'Confirm' : 'Xác nhận'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+          </div>,
+          document.body
+        )}
     </div>
   );
 };
