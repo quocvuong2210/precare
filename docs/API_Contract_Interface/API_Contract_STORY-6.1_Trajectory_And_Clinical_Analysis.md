@@ -24,7 +24,7 @@ Trả về chuỗi điểm đo sinh trắc học theo thứ tự thời gian (`g
 - **Query Parameters:**
   - `metric` (`string`, default `"efw"`): `"crl" | "bpd" | "hc" | "ac" | "fl" | "efw"`
   - `standard` (`string`, default `"intergrowth_21st"`): `"intergrowth_21st" | "hadlock"`
-  - `version` (`string`, default `"1.0.0"`): Phiên bản bảng tham chiếu LMS.
+  - `version` (`string`, default `"v1.0"`): Phiên bản bảng tham chiếu LMS.
   - `min_ga_days` (`int`, optional, `14..310`): Lọc tuổi thai tối thiểu (ngày).
   - `max_ga_days` (`int`, optional, `14..310`): Lọc tuổi thai tối đa (ngày).
 
@@ -36,7 +36,7 @@ Trả về chuỗi điểm đo sinh trắc học theo thứ tự thời gian (`g
   "metric": "efw",
   "standard": "intergrowth_21st",
   "unit": "g",
-  "lms_version": "1.0.0",
+  "lms_version": "v1.0",
   "measurements": [
     {
       "biometric_data_id": "d21a8e41-2d2f-4e8a-9b3b-12d6b66f9d11",
@@ -102,7 +102,7 @@ Trả về chuỗi điểm đo sinh trắc học theo thứ tự thời gian (`g
       "p90": 1310.4,
       "p97": 1412.9,
       "unit": "g",
-      "version": "1.0.0"
+      "version": "v1.0"
     }
   ]
 }
@@ -121,7 +121,7 @@ Trả về chuỗi điểm đo sinh trắc học theo thứ tự thời gian (`g
 ### 2.1 `GET /api/v1/growth-references/point`
 Tra cứu thông số LMS và 5 mốc bách phân vị (`p3`, `p10`, `p50`, `p90`, `p97`) tại đúng 1 ngày tuổi thai (`ga_days`).
 - **RBAC:** Authenticated User (`get_current_user`).
-- **Query Params:** `standard`, `metric`, `ga_days` (`14..310`), `version` (default `"1.0.0"`).
+- **Query Params:** `standard`, `metric`, `ga_days` (`14..310`), `version` (default `"v1.0"`).
 - **Response `200 OK`:** `GrowthReferenceItemResponse`.
 
 ### 2.2 `GET /api/v1/growth-references/curves`

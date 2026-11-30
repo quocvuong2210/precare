@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import { deletionApi } from '../services/deletion.service';
 import { DeletionRequestItem } from '../types/deletion.types';
+import { useNotify } from '../context/NotificationContext';
 
 export const DeletionRequestsReview: React.FC = () => {
   const [requests, setRequests] = useState<DeletionRequestItem[]>([]);
@@ -17,6 +18,7 @@ export const DeletionRequestsReview: React.FC = () => {
   const [reviewNotes, setReviewNotes] = useState('');
   const [isProcessing, setIsProcessing] = useState(false);
   const [statusMessage, setStatusMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const { notify } = useNotify();
 
   const fetchRequests = async () => {
     try {
@@ -25,6 +27,7 @@ export const DeletionRequestsReview: React.FC = () => {
       setRequests(data);
     } catch (err) {
       console.error('Lỗi tải danh sách yêu cầu xóa:', err);
+      notify.error('Không thể tải danh sách yêu cầu xóa hồ sơ.');
     } finally {
       setIsLoading(false);
     }
@@ -50,10 +53,12 @@ export const DeletionRequestsReview: React.FC = () => {
       });
 
       setSelectedRequest(null);
+      notify.success(decision === 'approved' ? 'Đã phê duyệt xóa hồ sơ thành công.' : 'Đã từ chối yêu cầu xóa hồ sơ.');
       setReviewNotes('');
       fetchRequests();
     } catch (err: any) {
       const detail = err.response?.data?.detail;
+      notify.error(typeof detail === 'string' ? detail : 'Thao tác xét duyệt thất bại. Vui lòng kiểm tra thẩm quyền.');
       setStatusMessage({
         type: 'error',
         text: typeof detail === 'string' ? detail : 'Thao tác xét duyệt thất bại. Vui lòng kiểm tra thẩm quyền.',

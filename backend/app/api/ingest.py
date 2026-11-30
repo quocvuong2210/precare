@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_db, RoleChecker
 from app.core.config import settings
 from app.core.audit import log_audit_event
+from app.services.notification_service import create_notification
 from app.models.user import User
 from app.models.pregnancy_profile import PregnancyProfile
 from app.models.ocr_correction_log import OcrCorrectionLog
@@ -788,8 +789,16 @@ def verify_uploaded_file(
         request=request
     )
 
+    create_notification(
+        db=db,
+        user_id=current_user.id,
+        title="Ph? duy?t k?t qu? OCR",
+        content=f"?? ??i chi?u v? ph? duy?t t?i li?u c?n l?m s?ng {db_file.id}.",
+        notification_type="system",
+        commit=True,
+    )
     return {
         "success": True,
-        "message": "Đã xác nhận phê duyệt tài liệu cận lâm sàng.",
+        "message": "?? x?c nh?n ph? duy?t t?i li?u c?n l?m s?ng.",
         "data": {"file_id": str(db_file.id), "status": db_file.status, "correction_logged": correction_logged},
     }

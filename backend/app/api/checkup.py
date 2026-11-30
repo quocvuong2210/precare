@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_db, RoleChecker
 from app.core.audit import log_audit_event
+from app.services.notification_service import create_notification
 from app.models.user import User
 from app.models.pregnancy_profile import PregnancyProfile
 from app.models.checkup import Checkup
@@ -178,5 +179,14 @@ def create_checkup(
         target_table="checkups",
         target_id=checkup.id,
         request=request,
+    )
+
+    create_notification(
+        db=db,
+        user_id=current_user.id,
+        title="Ghi nhận lần khám thai mới",
+        content=f"Đã lưu kết quả khám thai {checkup.id} cho hồ sơ {checkup.pregnancy_profile_id}.",
+        notification_type="checkup_reminder",
+        commit=True,
     )
     return response
