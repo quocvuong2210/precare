@@ -5,24 +5,16 @@ import { useAppSettings } from '../context/AppSettingsContext';
 import type { ClinicalRuleResult, GrowthReferencePoint, GrowthUnit } from '../services/api';
 import {
   formatGrowthAge,
-  formatGrowthDifference,
   formatGrowthValue,
   getClinicalResult,
   getGrowthLineValue,
-  getGrowthPercentiles,
   getGrowthPosition,
   getGrowthViewport,
   getGrowthWarningLevel,
-  GROWTH_PERCENTILE_KEYS,
-  GROWTH_PERCENTILE_LABELS,
-  GROWTH_PERCENTILE_NOTES,
-  GROWTH_PERCENTILE_SHORT_LABELS,
   MAX_GROWTH_ZOOM,
   MIN_GROWTH_VIEW_DAYS,
-  pickPercentileAtVerticalPosition,
   splitGrowthReferences,
   type GrowthMeasurement,
-  type GrowthPercentileKey,
 } from '../utils/fetalGrowth';
 
 type Props = {
@@ -36,16 +28,11 @@ type Props = {
   onSelect: (id: string) => void;
 };
 
-const PLOT_TOP = 28;
+const PLOT_TOP = 24;
 const PLOT_HEIGHT = 184;
-const AXIS_LEFT = 49;
-const AXIS_RIGHT = 22;
+const AXIS_LEFT = 46;
+const AXIS_RIGHT = 14;
 const POINT_TARGET = 44;
-const PERCENTILE_LINES = {
-  p5: { light: '#9A4F0B', dark: '#F8BC6C', dash: '3 4' },
-  p50: { light: '#2653AA', dark: '#9FB8FF', dash: undefined },
-  p95: { light: '#743B99', dark: '#D5AAFF', dash: '8 4' },
-};
 
 const EMPTY_REFERENCES: ReadonlyMap<number, GrowthReferencePoint> = new Map();
 
@@ -65,33 +52,23 @@ export default function FetalGrowthChart({
   const [width, setWidth] = useState(0);
   const [zoom, setZoom] = useState(1);
   const [zoomFocusDay, setZoomFocusDay] = useState<number | null>(null);
-  const [comparedPercentile, setComparedPercentile] = useState<GrowthPercentileKey>('p50');
+
   useEffect(() => {
-    setComparedPercentile('p50');
     setZoomFocusDay(null);
   }, [selectedId]);
+
   const plotClipId = `growthPlot${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
   const tickSize = scaleText(11, { max: 13 });
   const valueColor = darkMode ? theme.tealText : '#0F766E';
-  const bandColor = theme.badgeGreenBg;
-  const lineColor = (key: typeof GROWTH_PERCENTILE_KEYS[number]) => PERCENTILE_LINES[key][darkMode ? 'dark' : 'light'];
+  const bandColor = darkMode ? 'rgba(34, 197, 94, 0.18)' : '#DCFCE7';
+  const bandStroke = darkMode ? 'rgba(74, 222, 128, 0.35)' : '#86EFAC';
 
-  const { allSegments, percentileSegments, percentilesByDay } = useMemo(() => {
-    const allSegments = splitGrowthReferences(references, throughGaDays);
-    const rowsWithPercentiles = new Map<number, GrowthReferencePoint>();
-    const percentilesByDay = new Map<number, NonNullable<ReturnType<typeof getGrowthPercentiles>>>();
-    for (const point of allSegments.flat()) {
-      const percentiles = getGrowthPercentiles(point);
-      if (percentiles) {
-        rowsWithPercentiles.set(point.ga_days, point);
-        percentilesByDay.set(point.ga_days, percentiles);
-      }
-    }
-    const percentileSegments = splitGrowthReferences(rowsWithPercentiles);
-    return { allSegments, percentileSegments, percentilesByDay };
-  }, [references, throughGaDays]);
-  const referenceTable = allSegments[0]?.[0];
-  const firstReferenceDay = referenceTable?.ga_days;
+  const allSegments = useMemo(
+    () => splitGrowthReferences(references, throughGaDays),
+    [references, throughGaDays],
+  );
+
+  const firstReferenceDay = allSegments[0]?.[0]?.ga_days;
   const lastReferenceDay = allSegments[allSegments.length - 1]?.at(-1)?.ga_days;
   const firstDay = measurements.reduce((min, point) => Math.min(min, point.gaDays), firstReferenceDay ?? Infinity);
   const latestDays = measurements.reduce((max, point) => Math.max(max, point.gaDays), lastReferenceDay ?? 0);
@@ -101,64 +78,65 @@ export default function FetalGrowthChart({
   const { startDay: minDays, endDay: maxDays } = getGrowthViewport(firstDay, lastDay, focusDay, zoom);
   const span = maxDays - minDays;
   const plotWidth = width - AXIS_LEFT - AXIS_RIGHT;
+
   const inViewport = (gaDays: number) => gaDays >= minDays && gaDays <= maxDays;
   const segments = allSegments
     .map((points) => points.filter((point) => inViewport(point.ga_days)))
     .filter((points) => points.length > 0);
-  const visiblePercentileSegments = percentileSegments
-    .map((points) => points.filter((point) => inViewport(point.ga_days)))
-    .filter((points) => points.length > 0);
+
   const plotValues = [
     ...measurements.filter((point) => inViewport(point.gaDays)).map((point) => point.value),
     ...[minDays, maxDays].flatMap((day) => {
       const point = getGrowthLineValue(measurements, day, selectedId);
       return point ? [point.value] : [];
     }),
-    ...segments.flatMap((points) => points.flatMap((point) => {
-      const percentiles = percentilesByDay.get(point.ga_days);
-      return [percentiles?.p5 ?? point.p10, percentiles?.p95 ?? point.p90];
-    })),
+    ...segments.flatMap((points) => points.flatMap((point) => [point.p10, point.p90])),
   ];
+
   const maxValue = plotValues.length ? Math.max(...plotValues) : 1;
   const minValue = Math.min(maxValue, ...plotValues);
-  const padding = zoom > 1 ? Math.max((maxValue - minValue) * 0.08, maxValue * 0.04) : 0;
+  const padding = zoom > 1 ? Math.max((maxValue - minValue) * 0.12, maxValue * 0.04) : 0;
   const lowerValue = zoom > 1 ? Math.max(0, minValue - padding) : 0;
   const upperValue = maxValue + padding;
-  const rawStep = (upperValue - lowerValue) / 4;
+  const rawStep = (upperValue - lowerValue) / 3 || 1;
   const magnitude = 10 ** Math.floor(Math.log10(rawStep));
   const step = ([1, 2, 2.5, 5, 10].find((size) => size * magnitude >= rawStep) ?? 10) * magnitude;
   const firstValueTick = Math.floor(lowerValue / step);
-  const lastValueTick = Math.ceil(upperValue / step);
+  const lastValueTick = Math.max(firstValueTick + 1, Math.ceil(upperValue / step));
   const yTicks = Array.from({ length: lastValueTick - firstValueTick + 1 }, (_, index) => (firstValueTick + index) * step);
 
-  const x = (gaDays: number) => AXIS_LEFT + (gaDays - minDays) / span * plotWidth;
+  const x = (gaDays: number) => AXIS_LEFT + ((gaDays - minDays) / span) * plotWidth;
   const y = (value: number) => PLOT_TOP + (1 - (value / step - firstValueTick) / (lastValueTick - firstValueTick)) * PLOT_HEIGHT;
   const plotBottom = PLOT_TOP + PLOT_HEIGHT;
+
   const showDayTicks = span <= 21;
   const tickUnit = showDayTicks ? 1 : 7;
-  const tickDays = Math.ceil(span / (tickUnit * (width >= 340 ? 5 : 4))) * tickUnit;
+  const tickDays = Math.ceil(span / (tickUnit * (width >= 320 ? 5 : 4))) * tickUnit;
   const firstDayTick = Math.ceil(minDays / tickDays) * tickDays;
-  const dayTicks = [];
-  for (let gaDays = firstDayTick; gaDays <= maxDays; gaDays += tickDays) dayTicks.push(gaDays);
+  const dayTicks: number[] = [];
+  for (let gaDays = firstDayTick; gaDays <= maxDays; gaDays += tickDays) {
+    dayTicks.push(gaDays);
+  }
 
   const dots = measurements.map((point) => {
     const range = point.gaDays <= throughGaDays ? references.get(point.gaDays) : undefined;
     const position = range && getGrowthPosition(point.value, range);
-    const level = getGrowthWarningLevel(position, getClinicalResult(clinicalResults, point)?.warning_level, Boolean(range && dropCheckups.has(point.id)));
-    const color = level === 'red' ? theme.danger : level === 'yellow' ? theme.badgeWarnText : valueColor;
+    const level = getGrowthWarningLevel(
+      position,
+      getClinicalResult(clinicalResults, point)?.warning_level,
+      Boolean(range && dropCheckups.has(point.id)),
+    );
+    const color = level === 'red'
+      ? (darkMode ? '#FCA5A5' : '#DC2626')
+      : level === 'yellow'
+        ? (darkMode ? '#FCD34D' : '#D97706')
+        : valueColor;
     return { point, cx: x(point.gaDays), cy: y(point.value), color };
   });
+
   const visibleDots = dots.filter(({ point }) => inViewport(point.gaDays));
   const selectedDot = visibleDots.find(({ point }) => point.id === selectedId);
-  const guideDay = selectedDot?.point.gaDays;
-  const guideX = guideDay === undefined ? undefined : x(guideDay);
-  const guidePercentiles = guideDay === undefined ? undefined : percentilesByDay.get(guideDay);
-  const comparedValue = guidePercentiles?.[comparedPercentile];
-  const comparedY = comparedValue === undefined ? undefined : y(comparedValue);
-  const zoomInDisabled = zoom === MAX_GROWTH_ZOOM || span <= MIN_GROWTH_VIEW_DAYS;
-  const plotLabel = isEn
-    ? 'Tap above or below on the dashed vertical line to pick a reference point to compare'
-    : 'Chạm lên trên hoặc xuống dưới trên nét đứt dọc để chọn mốc so sánh';
+  const zoomInDisabled = zoom >= MAX_GROWTH_ZOOM || span <= MIN_GROWTH_VIEW_DAYS;
 
   return (
     <>
