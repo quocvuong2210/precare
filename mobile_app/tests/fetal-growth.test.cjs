@@ -250,6 +250,7 @@ test('vertical guide comparison picks upper, median or lower percentile without 
 
   const chartSource = fs.readFileSync(path.join(__dirname, '../src/components/FetalGrowthChart.tsx'), 'utf8');
   assert.equal(chartSource.includes('getGrowthDayAtPosition'), false);
-  assert.ok(chartSource.includes('pickPercentileAtVerticalPosition'));
+  assert.equal(chartSource.includes('GROWTH_PERCENTILE_KEYS'), false);
+  assert.equal(chartSource.includes('pickPercentileAtVerticalPosition'), false);
 });
 
