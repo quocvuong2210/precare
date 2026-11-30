@@ -830,32 +830,59 @@ export default function ChartsScreen({ navigation }: BottomTabScreenProps<MainTa
                 </Text>
                 <Ionicons name={showSources ? 'chevron-up' : 'chevron-down'} size={17} color={theme.muted} />
               </Pressable>
-              {metric.id === 'efw' && (
-                <Text style={bodyStyle}>
-                  {isEn
-                    ? 'Some weight centiles in the PreCare LMS table differ from the published INTERGROWTH-21st table. Your care team can interpret your scan using its clinical reference.'
-                    : 'Một số mốc cân nặng trong bảng LMS PreCare chênh với bảng INTERGROWTH-21st công bố. Bác sĩ sẽ đối chiếu kết quả theo bảng tham chiếu dùng tại nơi khám.'}
-                </Text>
-              )}
-              {REFERENCES.map((source) => (
-                <Pressable
-                  key={source.url}
-                  accessibilityRole="link"
-                  style={styles.sourceLink}
-                  onPress={() => openSource(source.url)}
-                >
-                  <Text style={[titleStyle, { color: theme.tealText }]}>{source.title}</Text>
-                  <Text style={bodyStyle}>{source[language]}</Text>
-                </Pressable>
-              ))}
-              {sourceLinkError && (
-                <Text style={bodyStyle} accessibilityLiveRegion="polite">
-                  {isEn ? 'Couldn’t open the publication.' : 'Chưa mở được tài liệu.'}
-                </Text>
+
+              {showSources && (
+                <View style={[styles.sourcesContainer, { backgroundColor: theme.surfaceAlt, borderColor: theme.border }]}>
+                  <Text style={bodyStyle}>
+                    {isEn
+                      ? 'PreCare uses the versioned LMS table from its server (P5, P50, P95). Each chart uses one reference table.'
+                      : 'PreCare dùng bảng LMS có phiên bản từ máy chủ (P5, P50, P95). Mỗi biểu đồ dùng một bảng tham chiếu duy nhất.'}
+                  </Text>
+                  <Pressable
+                    accessibilityRole="link"
+                    style={styles.sourceLink}
+                    onPress={() => openSource(INTERGROWTH_TABLE_ROOT + INTERGROWTH_TABLES[metric.id])}
+                  >
+                    <Text style={[titleStyle, { color: theme.tealText }]}>
+                      {isEn ? 'Published INTERGROWTH-21st table' : 'Bảng công bố INTERGROWTH-21st'}
+                    </Text>
+                    <Text style={bodyStyle}>{metric[language]} · P5, P50, P95</Text>
+                  </Pressable>
+                  {metric.id === 'efw' && (
+                    <Text style={bodyStyle}>
+                      {isEn
+                        ? 'Some weight centiles in the PreCare LMS table differ from the published INTERGROWTH-21st table.'
+                        : 'Một số mốc cân nặng trong bảng LMS PreCare chênh với bảng INTERGROWTH-21st công bố.'}
+                    </Text>
+                  )}
+                  {REFERENCES.map((source) => (
+                    <Pressable
+                      key={source.url}
+                      accessibilityRole="link"
+                      style={styles.sourceLink}
+                      onPress={() => openSource(source.url)}
+                    >
+                      <Text style={[titleStyle, { color: theme.tealText }]}>{source.title}</Text>
+                      <Text style={bodyStyle}>{source[language]}</Text>
+                    </Pressable>
+                  ))}
+                  {sourceLinkError && (
+                    <Text style={bodyStyle} accessibilityLiveRegion="polite">
+                      {isEn ? 'Couldn’t open the publication.' : 'Chưa mở được tài liệu.'}
+                    </Text>
+                  )}
+                </View>
               )}
             </ScrollView>
-            <Pressable accessibilityRole="button" style={[styles.action, { backgroundColor: theme.tealSoft }]} onPress={() => setShowInfo(false)}>
-              <Text style={[titleStyle, { color: theme.tealText }]}>{isEn ? 'Got it' : 'Đã hiểu'}</Text>
+
+            <Pressable
+              accessibilityRole="button"
+              style={[styles.primaryCta, { backgroundColor: colors.primary }]}
+              onPress={() => setShowInfo(false)}
+            >
+              <Text style={[fontStyle(15, { min: 14, max: 18 }), styles.primaryCtaText, { color: colors.white }]}>
+                {isEn ? 'Got it • Close' : 'Đã hiểu rồi • Đóng'}
+              </Text>
             </Pressable>
           </View>
         </View>
@@ -869,17 +896,34 @@ const styles = StyleSheet.create({
   content: { width: '100%', maxWidth: 640, alignSelf: 'center', padding: 16, paddingBottom: 28, gap: 13 },
   metricScroll: { flexGrow: 0, marginHorizontal: -16 },
   metricButtons: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, paddingVertical: 2 },
-  metricButton: { flexShrink: 0, minHeight: 42, paddingHorizontal: 15, paddingVertical: 9, alignItems: 'center', justifyContent: 'center', borderWidth: 1.5, borderRadius: 21 },
+  metricButton: { flexShrink: 0, minHeight: 40, paddingHorizontal: 14, paddingVertical: 8, alignItems: 'center', justifyContent: 'center', borderWidth: 1.5, borderRadius: 20 },
   metricLabel: { fontWeight: '600', textAlign: 'center' },
-  metricTitle: { marginHorizontal: 2 },
   title: { fontWeight: '700' },
-  card: { borderWidth: 1, borderRadius: 16, padding: 14, gap: 8 },
+  card: { borderWidth: 1, borderRadius: 18, padding: 15, gap: 10 },
   state: { paddingVertical: 21, alignItems: 'flex-start', gap: 9 },
-  readingRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 4 },
-  reading: { flexGrow: 1, flexShrink: 1, gap: 2 },
-  value: { fontWeight: '700' },
-  visitControls: { flexDirection: 'row', gap: 4 },
-  visitButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 12 },
+  summaryRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
+  summaryTitle: { fontWeight: '700' },
+  reading: { flex: 1, gap: 3 },
+  value: { fontWeight: '800' },
+  visitControls: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 6 },
+  visitButton: { width: 34, height: 34, alignItems: 'center', justifyContent: 'center', borderRadius: 10 },
+  visitCounter: { fontWeight: '600', paddingHorizontal: 4 },
+  heroCircle: { width: 78, height: 78, borderRadius: 39, borderWidth: 1, alignItems: 'center', justifyContent: 'center', position: 'relative' },
+  heroImage: { width: 66, height: 66, borderRadius: 33 },
+  heartBadge: { position: 'absolute', top: 0, left: 0, width: 24, height: 24, borderRadius: 12, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  statusBanner: { flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
+  statusIconBox: { width: 42, height: 42, borderRadius: 12, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  statusContent: { flex: 1, gap: 3 },
+  hintBox: { flexDirection: 'row', alignItems: 'center', gap: 10, borderRadius: 12, padding: 11 },
+  hintDivider: { width: 1, alignSelf: 'stretch' },
+  hintText: { flex: 1 },
+  learnRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
+  learnIconBox: { width: 40, height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  learnTextWrap: { flex: 1, gap: 3 },
+  deepDiveButton: { minHeight: 44, borderRadius: 12, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  deepDiveLabel: { fontWeight: '700' },
+  disclaimerRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingHorizontal: 8, paddingTop: 2 },
+  disclaimerText: { flexShrink: 1, textAlign: 'center' },
   action: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 14, borderRadius: 11, alignSelf: 'flex-start', marginTop: 3 },
   overlay: { flex: 1, padding: 20, justifyContent: 'center', alignItems: 'center' },
   dialog: { width: '100%', maxWidth: 440, maxHeight: '88%', padding: 18, gap: 12 },
