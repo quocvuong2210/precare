@@ -9,6 +9,7 @@ import { Login } from './pages/Login';
 import { ForgotPassword } from './pages/ForgotPassword';
 import { ResetPassword } from './pages/ResetPassword';
 import { Settings as SettingsPage } from './pages/Settings';
+import precareIcon from './assets/precare-icon.png';
 import { useSettings } from './context/SettingsContext';
 // ============================================================================
 import { ShieldAlert } from 'lucide-react';
@@ -309,9 +310,7 @@ export const App: React.FC = () => {
               className="flex items-center gap-3 cursor-pointer select-none min-w-0"
               onClick={() => syncRoute('overview', null)}
             >
-              <div className="w-10 h-10 rounded-xl bg-[#4D7D74] flex items-center justify-center text-white shadow-sm shadow-teal-900/10 shrink-0">
-                <HeartPulse className="w-6 h-6 stroke-[2.2]" />
-              </div>
+              <img src={precareIcon} alt="PreCare" className="w-10 h-10 rounded-xl object-contain shrink-0" />
               {!isCollapsed && (
                 <div className="min-w-0">
                   <div className="text-xl font-bold text-slate-800 tracking-tight leading-tight">PreCare</div>
