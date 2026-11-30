@@ -1,5 +1,7 @@
 import React, { useState, useMemo, useEffect } from 'react';
-import { Trash2 } from 'lucide-react';
+import { useNotify } from '../context/NotificationContext';
+import { Trash2, FileText } from 'lucide-react';
+import { ClinicalReportPanel } from '../components/ClinicalReportPanel';
 import { RequestDeletionModal } from '../components/RequestDeletionModal';
 import { VisitTimeline } from '../components/VisitTimeline';
 import { GrowthChartsSection } from '../components/GrowthChartsSection';
@@ -110,7 +112,14 @@ export const PatientDetail: React.FC<PatientDetailProps> = ({
     currentRecord?.status || 'active'
   );
   const [statusReason, setStatusReason] = useState('');
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [isReportModalOpen, setIsReportModalOpen] = useState(false);
+  const { notify } = useNotify();
+  const toastMessage: string | null = null;
+  const setToastMessage = (msg: string | null) => {
+    if (!msg) return;
+    if (msg.includes('Không thể') || msg.includes('Lỗi') || msg.includes('thất bại')) notify.error(msg);
+    else notify.success(msg);
+  };
 
   // Xử lý lưu đổi trạng thái qua API Axios
   const handleConfirmStatusChange = async () => {
@@ -340,6 +349,15 @@ export const PatientDetail: React.FC<PatientDetailProps> = ({
         >
           <ArrowLeft className="w-4 h-4" /> Quay lại danh sách
         </button>
+        {currentRecord && (
+          <button
+            type="button"
+            onClick={() => setIsReportModalOpen(true)}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold text-white bg-[#275248] hover:bg-[#1f423a] transition-colors shadow-xs shrink-0 cursor-pointer"
+          >
+            <FileText className="w-4 h-4" /> Preview &amp; Xuất báo cáo PDF
+          </button>
+        )}
       </div>
 
       {!currentRecord && !isLoading ? (
@@ -906,6 +924,34 @@ export const PatientDetail: React.FC<PatientDetailProps> = ({
         </div>
 
       )}
+        {isReportModalOpen && currentRecord && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs"
+        >
+          <div className="relative w-full max-w-6xl max-h-[92vh] overflow-y-auto rounded-2xl bg-slate-50 p-5 shadow-2xl">
+            <div className="mb-3 flex items-center justify-between border-b border-slate-200 pb-3">
+              <h3 className="text-sm font-bold text-slate-900">
+                Báo cáo Lâm sàng PDF — {currentRecord.patientName}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setIsReportModalOpen(false)}
+                aria-label="Đóng"
+                className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-200 hover:text-slate-800 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <ClinicalReportPanel
+              pregnancyProfileId={currentRecord.id}
+              patientName={currentRecord.patientName}
+            />
+          </div>
+        </div>
+      )}
+
       {currentRecord && (
         <RequestDeletionModal
           isOpen={isDeleteModalOpen}

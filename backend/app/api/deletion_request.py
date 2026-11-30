@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_db, get_current_user, RoleChecker
 from app.core.audit import log_audit_event
+from app.services.notification_service import create_notification, notify_doctors
 from app.models.user import User
 from app.models.pregnancy_profile import PregnancyProfile
 from app.models.checkup import Checkup
@@ -104,6 +105,13 @@ def submit_deletion_request(
         request=request
     )
 
+    notify_doctors(
+        db=db,
+        title="Yêu cầu xóa hồ sơ mới",
+        content=f"Có yêu cầu xóa hồ sơ y tế mới ({del_req.id}) đang chờ thẩm định.",
+        notification_type="system",
+        commit=True,
+    )
     return DeletionRequestCreateResponse(
         success=True,
         data=DeletionRequestCreatedData(
@@ -255,6 +263,13 @@ def review_deletion_request(
         request=request
     )
 
+    notify_doctors(
+        db=db,
+        title="Thẩm định yêu cầu xóa hồ sơ",
+        content=f"Yêu cầu xóa hồ sơ {del_req.id} đã được cập nhật trạng thái '{del_req.status}'.",
+        notification_type="system",
+        commit=True,
+    )
     return ReviewDeletionResponse(
         success=True,
         data=ReviewDeletionData(
