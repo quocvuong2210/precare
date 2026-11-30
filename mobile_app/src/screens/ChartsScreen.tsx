@@ -559,31 +559,14 @@ export default function ChartsScreen({ navigation }: BottomTabScreenProps<MainTa
                         ? (isEn ? 'Couldn’t load the clinical assessment. Pull down to retry.' : 'Chưa thể tải đánh giá lâm sàng. Mẹ kéo xuống để thử lại.')
                         : (isEn ? 'No saved clinical assessment for this visit yet.' : 'Lần khám này chưa có kết quả đánh giá lâm sàng đã lưu.')}
                   </Text>
-                </View>
-                {points.length > 1 && (
-                  <View style={styles.visitControls}>
-                    {([
-                      { offset: -1, label: isEn ? 'Previous scan' : 'Lần siêu âm trước', icon: 'chevron-back' },
-                      { offset: 1, label: isEn ? 'Next scan' : 'Lần siêu âm sau', icon: 'chevron-forward' },
-                    ] as const).map(({ offset, label, icon }) => {
-                      const visit = points[index + offset];
-                      return (
-                        <Pressable
-                          key={offset}
-                          accessibilityRole="button"
-                          accessibilityLabel={label}
-                          accessibilityState={{ disabled: !visit }}
-                          disabled={!visit}
-                          onPress={() => visit && setSelectedId(visit.id)}
-                          style={[styles.visitButton, { backgroundColor: theme.surfaceAlt, opacity: visit ? 1 : 0.45 }]}
-                        >
-                          <Ionicons name={icon} size={20} color={theme.text} />
-                        </Pressable>
-                      );
-                    })}
-                  </View>
                 )}
               </View>
+            </View>
+
+            <View style={cardStyle}>
+              <Text accessibilityRole="header" style={[fontStyle(17, { min: 15, max: 20 }), styles.title, { color: theme.text }]}>
+                {isEn ? 'Baby’s growth progress' : 'Quá trình tăng trưởng của bé'}
+              </Text>
               <FetalGrowthChart
                 key={metric.id}
                 unit={metric.unit}
@@ -616,76 +599,77 @@ export default function ChartsScreen({ navigation }: BottomTabScreenProps<MainTa
                   {isEn ? 'Change between scans is temporarily unavailable.' : 'Chưa tải được thay đổi giữa các lần siêu âm.'}
                 </Text>
               )}
-              <Pressable accessibilityRole="button" onPress={openGuide} style={styles.guideButton}>
-                <Ionicons name="book-outline" size={19} color={theme.tealText} />
-                <Text style={[fontStyle(14, { min: 14 }), styles.guideLabel, { color: theme.tealText }]}>
-                  {isEn ? 'Sources · ISUOG (2019), Hadlock (1984)' : 'Tài liệu · ISUOG (2019), Hadlock (1984)'}
-                </Text>
-              </Pressable>
               {pending && (
                 <Text style={bodyStyle}>
                   {isEn ? 'A more recent result is waiting for confirmation.' : 'Có kết quả gần đây đang chờ xác nhận.'}
                 </Text>
               )}
+              <View style={[styles.hintBox, { backgroundColor: theme.surfaceAlt }]}>
+                <Ionicons name="information-circle-outline" size={20} color={theme.tealText} />
+                <View style={[styles.hintDivider, { backgroundColor: theme.border }]} />
+                <Text style={[fontStyle(13, { lineHeight: 19, min: 12, max: 16 }), styles.hintText, { color: theme.muted }]}>
+                  {METRIC_GUIDE[metric.id][language].chartHint}
+                </Text>
+              </View>
             </View>
 
-            <View style={[cardStyle, warningStyle]} accessibilityLiveRegion="polite">
-              <Text accessibilityRole="header" style={titleStyle}>
-                {isEn ? 'Follow-up guidance' : 'Mức theo dõi của lần khám'}
+            <View style={cardStyle}>
+              <View style={styles.learnRow}>
+                <View style={[styles.learnIconBox, { backgroundColor: theme.tealSoft }]}>
+                  <Ionicons name="book-outline" size={20} color={theme.tealText} />
+                </View>
+                <View style={styles.learnTextWrap}>
+                  <Text accessibilityRole="header" style={titleStyle}>
+                    {isEn ? 'Learn more about this measurement' : 'Hiểu thêm về chỉ số này'}
+                  </Text>
+                  <Text style={bodyStyle}>{METRIC_GUIDE[metric.id][language].summary}</Text>
+                </View>
+              </View>
+              <Pressable
+                accessibilityRole="button"
+                onPress={openGuide}
+                style={[styles.deepDiveButton, { backgroundColor: theme.tealSoft }]}
+              >
+                <Text style={[fontStyle(14, { min: 13, max: 17 }), styles.deepDiveLabel, { color: theme.tealText }]}>
+                  {isEn ? 'View detailed guide' : 'Xem thông tin chuyên sâu'}
+                </Text>
+                <Ionicons name="chevron-forward" size={18} color={theme.tealText} />
+              </Pressable>
+            </View>
+
+            <View style={styles.disclaimerRow}>
+              <Ionicons name="information-circle-outline" size={15} color={theme.muted} />
+              <Text style={[fontStyle(12, { lineHeight: 17, min: 11, max: 15 }), styles.disclaimerText, { color: theme.muted }]}>
+                {isEn
+                  ? 'This information supports tracking and does not replace a doctor’s diagnosis.'
+                  : 'Thông tin mang tính hỗ trợ theo dõi, không thay thế chẩn đoán của bác sĩ.'}
               </Text>
-              {warningCopy ? (
-                <>
-                  <Text style={[titleStyle, { color: warningColor }]}>{warningCopy.title}</Text>
-                  <Text style={bodyStyle}>{warningCopy.body}</Text>
-                  {warningLevel !== validSavedLevel && !selectedTrajectory?.dropAlert && (
-                    <Text style={bodyStyle}>
-                      {isEn ? 'This level reflects the position of the measurement in the reference band.' : 'Mức theo dõi này dựa trên vị trí số đo so với dải tham chiếu.'}
-                    </Text>
-                  )}
-                </>
-              ) : savedResult ? (
-                <Text style={bodyStyle}>
-                  {isEn ? 'The saved assessment has no biometric comparison for this visit.' : 'Đánh giá đã lưu chưa có đối chiếu số đo của lần khám này.'}
-                </Text>
-              ) : (
-                <Text style={bodyStyle}>
-                  {clinical.status === 'loading'
-                    ? (isEn ? 'Loading clinical assessment…' : 'Đang tải đánh giá lâm sàng…')
-                    : clinical.status === 'error'
-                      ? (isEn ? 'Couldn’t load the clinical assessment. Pull down to retry.' : 'Chưa thể tải đánh giá lâm sàng. Mẹ kéo xuống để thử lại.')
-                      : (isEn ? 'No saved clinical assessment for this visit yet.' : 'Lần khám này chưa có kết quả đánh giá lâm sàng đã lưu.')}
-                </Text>
-              )}
             </View>
-
-            <Text style={[fontStyle(13, { lineHeight: 19, min: 12 }), { color: theme.muted }]}>
-              {isEn
-                ? 'The chart helps you follow this measurement. Your care team assesses your baby’s growth using the full set of scan results.'
-                : 'Biểu đồ giúp mẹ theo dõi từng chỉ số. Bác sĩ đánh giá sự phát triển của bé dựa trên toàn bộ kết quả khám và siêu âm.'}
-            </Text>
           </>
         )}
       </ScrollView>
 
-      <Modal transparent visible={showInfo} animationType="fade" onRequestClose={() => setShowInfo(false)}>
+      <Modal transparent visible={showInfo} animationType="slide" onRequestClose={() => setShowInfo(false)}>
         <View style={[styles.overlay, { backgroundColor: theme.overlay }]}>
           <Pressable style={StyleSheet.absoluteFill} accessible={false} onPress={() => setShowInfo(false)} />
-          <View accessibilityViewIsModal style={[cardStyle, styles.dialog]}>
-            <Text accessibilityRole="header" style={titleStyle}>{isEn ? 'Chart guide and sources' : 'Cách đọc và nguồn tham chiếu'}</Text>
-            <ScrollView contentContainerStyle={styles.guideContent}>
-              <Text style={bodyStyle}>
-                {isEn
-                  ? 'Tap inside the chart to line up the reference markers at the same gestational age. Use + and − to zoom around that age. Tap a scan dot to open the confirmed measurement.'
-                  : 'Chạm trong biểu đồ để đặt các dấu tham chiếu thẳng hàng theo cùng tuổi thai. Dùng + và − để xem kỹ quanh tuổi thai đó. Chạm chấm số đo để mở lần siêu âm đã xác nhận.'}
-              </Text>
-              <Text style={bodyStyle}>
-                {isEn
-                  ? 'The green band is P10–P90. At the same age, about 5% of the reference group is below P5, 50% is below the median (P50), and 95% is below P95.'
-                  : 'Vùng xanh là dải P10–P90. Trong nhóm tham chiếu cùng tuổi thai, khoảng 5% có số đo dưới P5, 50% dưới trung vị P50 và 95% dưới P95.'}
-              </Text>
-              {metric.id === 'bpd' && (
-                <Text style={bodyStyle}>
-                  {isEn ? 'BPD measures the width of your baby’s head.' : 'Đường kính lưỡng đỉnh (BPD) là số đo bề ngang đầu bé.'}
+          <View
+            accessibilityViewIsModal
+            style={[
+              styles.sheet,
+              {
+                backgroundColor: theme.surface,
+                borderColor: theme.border,
+                paddingBottom: Math.max(insets.bottom, 16),
+              },
+            ]}
+          >
+            <View style={[styles.sheetHeader, { borderBottomColor: theme.border }]}>
+              <View style={[styles.bulbCircle, { backgroundColor: theme.badgeWarnBg }]}>
+                <Ionicons name="bulb-outline" size={22} color={theme.badgeWarnText} />
+              </View>
+              <View style={styles.sheetHeaderText}>
+                <Text accessibilityRole="header" style={[fontStyle(17, { min: 15, max: 20 }), styles.title, { color: theme.text }]}>
+                  {METRIC_GUIDE[metric.id][language].modalTitle}
                 </Text>
               )}
               <Text style={bodyStyle}>
