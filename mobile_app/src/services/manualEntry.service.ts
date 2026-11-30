@@ -14,6 +14,7 @@ export interface ManualBiometricsInput {
 }
 
 export interface CreateManualCheckupPayload {
+  uploaded_file_id?: string | null;
   pregnancy_profile_id: string;
   checkup_date: string; // Định dạng ISO: YYYY-MM-DD
   weight_kg?: number | null;
