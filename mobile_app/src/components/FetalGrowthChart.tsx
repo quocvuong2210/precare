@@ -300,127 +300,37 @@ export default function FetalGrowthChart({
           ? (isEn ? 'Gestational age (weeks + days)' : 'Tuổi thai (tuần + ngày)')
           : (isEn ? 'Gestational age (weeks)' : 'Tuổi thai (tuần)')}
       </Text>
-      {visiblePercentileSegments.length > 0 && (
-        <View style={styles.percentileLegend}>
-          {GROWTH_PERCENTILE_KEYS.map((key) => (
-            <View key={key} style={styles.legendItem}>
-              <Svg width={24} height={12} accessible={false}>
-                <Line x1={0} y1={6} x2={24} y2={6} stroke={lineColor(key)} strokeWidth={2.5} strokeDasharray={PERCENTILE_LINES[key].dash} />
-              </Svg>
-              <Text style={[fontStyle(13.5, { min: 12, max: 16 }), { color: lineColor(key), flexShrink: 1 }]}>
-                {GROWTH_PERCENTILE_LABELS[key][language]}
-              </Text>
-            </View>
-          ))}
-        </View>
-      )}
-      {guidePercentiles && selectedMeasurement ? (
-        <View style={[styles.comparison, { borderColor: theme.border, backgroundColor: theme.surfaceAlt }]} accessibilityLiveRegion="polite">
-          <Text style={[fontStyle(13.5, { lineHeight: 19, min: 12, max: 16 }), { color: theme.muted }]}>
-            {isEn
-              ? 'Tap above or below on the dashed vertical line to pick a reference point:'
-              : 'Chạm lên trên hoặc xuống dưới trên nét đứt dọc để chọn điểm so sánh:'}
-          </Text>
-          <View style={styles.pillRow}>
-            {GROWTH_PERCENTILE_KEYS.map((key) => {
-              const active = key === comparedPercentile;
-              const color = lineColor(key);
-              return (
-                <Pressable
-                  key={key}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: active }}
-                  onPress={() => setComparedPercentile(key)}
-                  style={[
-                    styles.pillButton,
-                    {
-                      backgroundColor: active ? theme.surface : 'transparent',
-                      borderColor: active ? color : theme.border,
-                    },
-                  ]}
-                >
-                  <View style={[styles.pillDot, { backgroundColor: color }]} />
-                  <Text
-                    numberOfLines={1}
-                    style={[
-                      fontStyle(14, { min: 12, max: 16.5 }),
-                      { color: active ? color : theme.textSecondary, fontWeight: active ? '700' : '500' },
-                    ]}
-                  >
-                    {GROWTH_PERCENTILE_SHORT_LABELS[key][language]}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
-          <Text accessibilityRole="header" style={[styles.comparisonTitle, fontStyle(15.5, { min: 14, max: 18.5 }), { color: theme.text }]}>
-            {isEn ? 'Comparing at' : 'Đang so sánh tại'} {formatGrowthAge(selectedMeasurement.gaDays, isEn)}
-          </Text>
-          <View style={styles.compareGrid}>
-            <View style={[styles.compareBox, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-              <View style={styles.compareLabelRow}>
-                <View style={[styles.pillDot, { backgroundColor: selectedDot?.color ?? valueColor }]} />
-                <Text style={[fontStyle(13.5, { min: 12, max: 16 }), { color: theme.muted, flexShrink: 1 }]}>
-                  {isEn ? 'Baby’s scan' : 'Số đo của bé'}
-                </Text>
-              </View>
-              <Text style={[styles.compareValue, fontStyle(17, { min: 15, max: 20.5 }), { color: theme.text }]}>
-                {formatGrowthValue(selectedMeasurement.value, isEn)} {unit}
-              </Text>
-            </View>
-            <View style={[styles.compareBox, { backgroundColor: theme.surface, borderColor: lineColor(comparedPercentile) }]}>
-              <View style={styles.compareLabelRow}>
-                <View style={[styles.pillDot, { backgroundColor: lineColor(comparedPercentile) }]} />
-                <Text style={[fontStyle(13.5, { min: 12, max: 16 }), { color: lineColor(comparedPercentile), flexShrink: 1 }]}>
-                  {GROWTH_PERCENTILE_LABELS[comparedPercentile][language]}
-                </Text>
-              </View>
-              <Text style={[styles.compareValue, fontStyle(17, { min: 15, max: 20.5 }), { color: theme.text }]}>
-                {formatGrowthValue(guidePercentiles[comparedPercentile], isEn)} {unit}
-              </Text>
-            </View>
-          </View>
-          <Text style={[styles.compareResult, fontStyle(15.5, { lineHeight: 22, min: 14, max: 18.5 }), { color: theme.tealText }]}>
-            {formatGrowthDifference(selectedMeasurement.value, guidePercentiles[comparedPercentile], isEn, unit)}
-          </Text>
-          <Text style={[fontStyle(14, { lineHeight: 20, min: 12.5, max: 16.5 }), { color: theme.textSecondary }]}>
-            {GROWTH_PERCENTILE_NOTES[comparedPercentile][language]}
-          </Text>
-        </View>
-      ) : (
-        <Text style={[fontStyle(14.5, { min: 13, max: 17 }), { color: theme.textSecondary }]}>
-          {isEn
-            ? 'Tap a scan dot to inspect that visit.'
-            : 'Chạm vào chấm số đo để xem chi tiết lần siêu âm đó.'}
-        </Text>
-      )}
       <View style={styles.legend}>
+        <View style={styles.legendItem}>
+          <View style={styles.legendLineWrap}>
+            <View style={[styles.legendLineDash, { backgroundColor: valueColor }]} />
+            <View style={[styles.legendDot, { backgroundColor: valueColor }]} />
+            <View style={[styles.legendLineDash, { backgroundColor: valueColor }]} />
+          </View>
+          <Text style={[fontStyle(13, { min: 11.5, max: 15.5 }), { color: theme.textSecondary, flexShrink: 1 }]}>
+            {isEn ? 'Baby’s results' : 'Kết quả của bé'}
+          </Text>
+        </View>
         {segments.length > 0 && (
           <View style={styles.legendItem}>
-            <View style={[styles.legendBand, { backgroundColor: bandColor, borderColor: theme.tealBorder }]} />
-            <Text style={[fontStyle(14, { min: 12.5, max: 16.5 }), { color: theme.textSecondary, flexShrink: 1 }]}>
-              {isEn ? 'Reference band P10–P90' : 'Vùng tham chiếu P10–P90'}
+            <View style={[styles.legendBand, { backgroundColor: bandColor, borderColor: bandStroke }]} />
+            <Text style={[fontStyle(13, { min: 11.5, max: 15.5 }), { color: theme.textSecondary, flexShrink: 1 }]}>
+              {isEn ? 'Reference range by gestational age' : 'Khoảng tham chiếu theo tuổi thai'}
             </Text>
           </View>
         )}
-        <View style={styles.legendItem}>
-          <View style={[styles.legendDot, { backgroundColor: valueColor }]} />
-          <Text style={[fontStyle(14, { min: 12.5, max: 16.5 }), { color: theme.textSecondary, flexShrink: 1 }]}>
-            {isEn ? 'Baby’s measurements' : 'Số đo của bé'}
-          </Text>
-        </View>
       </View>
     </>
   );
 }
 
 const styles = StyleSheet.create({
-  toolbarRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
-  toolbarSpacer: { flex: 1 },
-  lmsBadge: { flex: 1, borderWidth: 1, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 6, gap: 2 },
-  lmsTitle: { fontWeight: '600' },
-  plot: { height: PLOT_TOP + PLOT_HEIGHT + 29, borderRadius: 12 },
-  plotTarget: { position: 'absolute' },
+  zoomBar: { flexDirection: 'row', justifyContent: 'flex-end', marginBottom: 2 },
+  zoomGroup: { flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderRadius: 12, paddingHorizontal: 4, height: 36, gap: 2 },
+  zoomButton: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center', borderRadius: 8 },
+  zoomSymbol: { fontWeight: '600', lineHeight: 20 },
+  zoomLabel: { minWidth: 32, textAlign: 'center', fontWeight: '700' },
+  plot: { height: PLOT_TOP + PLOT_HEIGHT + 26 },
   pointTarget: { position: 'absolute', width: POINT_TARGET, height: POINT_TARGET },
   comparison: { borderWidth: 1, borderRadius: 12, padding: 12, gap: 10 },
   comparisonTitle: { flexShrink: 1, fontWeight: '700' },
