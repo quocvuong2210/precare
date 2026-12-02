@@ -383,3 +383,90 @@ test('login clears stale profile ID and fetchPregnancyProfileFromDB rejects mism
   assert.equal(mismatchedProfile, null);
   assert.equal(stored.has('precare_pregnancy_profile_id'), false);
 });
+
+
+test('growth data uses the signed-in profile and requests saved results with GET', async () => {
+  const { api, calls } = setup((url) => {
+    if (url.endsWith('/growth-references/curves?standard=intergrowth_21st&metric=efw')) {
+      return { body: { standard: 'intergrowth_21st', metric: 'efw', unit: 'g', version: 'v1.0', points: [{ ga_days: 210, p10: 1250, p90: 1750 }] } };
+    }
+    if (url.endsWith('/growth-references/curves?standard=hadlock&metric=efw')) {
+      return { status: 404, body: { detail: 'No reference curve available.' } };
+    }
+    assert.ok(url.endsWith(`/clinical-rules/pregnancy-profile/${PROFILE_UUID}`));
+    return { body: [{ checkup_id: CHECKUP_UUID, warning_level: 'red' }] };
+  });
+
+  await assert.rejects(api.fetchClinicalRuleResults('invalid-profile'), /ID/);
+  assert.equal(calls.length, 0);
+
+  const curve = await api.fetchGrowthReferenceCurve('intergrowth_21st', 'efw');
+  assert.equal(curve.points[0].p10, 1250);
+  assert.equal(await api.fetchGrowthReferenceCurve('hadlock', 'efw'), null);
+  const results = await api.fetchClinicalRuleResults(PROFILE_UUID);
+  assert.equal(results[0].warning_level, 'red');
+
+  for (const { options } of calls) {
+    assert.equal(options.method ?? 'GET', 'GET');
+    assert.equal(options.headers.Authorization, 'Bearer access-token');
+    assert.equal(options.body, undefined);
+  }
+});
+
+test('growth API distinguishes an empty clinical history from a failed request', async () => {
+  const { api } = setup((url) => url.includes('/clinical-rules/')
+    ? { body: [] }
+    : { status: 503, body: { detail: 'Service unavailable' } });
+  assert.equal((await api.fetchClinicalRuleResults(PROFILE_UUID)).length, 0);
+  await assert.rejects(api.fetchGrowthReferenceCurve('intergrowth_21st', 'efw'), /Service unavailable/);
+});
+
+
+test('trajectory uses the authenticated v1 route and the backend default table version', async () => {
+  const { api, calls } = setup((url) => {
+    if (url.includes('/growth-references/curves')) {
+      assert.ok(url.endsWith('/growth-references/curves?standard=hadlock&metric=efw&version=v1.0'));
+      return { body: { standard: 'hadlock', metric: 'efw', unit: 'g', version: 'v1.0', points: [] } };
+    }
+    assert.ok(url.endsWith(`/records/${PROFILE_UUID}/trajectory?metric=efw&standard=intergrowth_21st&min_ga_days=14&max_ga_days=310`));
+    return { body: {
+      pregnancy_profile_id: PROFILE_UUID, metric: 'efw', standard: 'intergrowth_21st',
+      unit: 'g', lms_version: 'v1.0', measurements: [], lms_curve: [],
+    } };
+  });
+  const trajectory = await api.fetchPregnancyTrajectory(PROFILE_UUID, 'efw');
+  assert.equal(trajectory.lms_version, 'v1.0');
+  const fallback = await api.fetchGrowthReferenceCurve('hadlock', 'efw', trajectory.lms_version);
+  assert.equal(fallback.version, trajectory.lms_version);
+  for (const { options } of calls) {
+    assert.equal(options.method ?? 'GET', 'GET');
+    assert.equal(options.headers.Authorization, 'Bearer access-token');
+    assert.equal(options.body, undefined);
+  }
+});
+
+test('trajectory requests and verifies the chosen reference standard and version', async () => {
+  const { api } = setup((url) => {
+    const params = new URL(url).searchParams;
+    assert.equal(params.get('standard'), 'hadlock');
+    assert.match(params.get('version'), /^v1\./);
+    return { body: {
+      pregnancy_profile_id: PROFILE_UUID, metric: 'efw', standard: 'hadlock',
+      unit: 'g', lms_version: 'v1.0', measurements: [], lms_curve: [],
+    } };
+  });
+  const trajectory = await api.fetchPregnancyTrajectory(PROFILE_UUID, 'efw', 'hadlock', 'v1.0');
+  assert.equal(trajectory.standard, 'hadlock');
+  await assert.rejects(api.fetchPregnancyTrajectory(PROFILE_UUID, 'efw', 'hadlock', 'v1.1'), /không hợp lệ/);
+});
+
+test('trajectory rejects a different profile and returns null when an older server lacks the route', async () => {
+  const { api } = setup((url) => url.includes('metric=fl')
+    ? { status: 404, body: { detail: 'Not Found' } }
+    : { body: {
+      pregnancy_profile_id: CHECKUP_UUID, metric: 'efw', standard: 'intergrowth_21st',
+      unit: 'g', lms_version: 'v1.0', measurements: [], lms_curve: [],
+    } });
+  assert.equal(await api.fetchPregnancyTrajectory(PROFILE_UUID, 'fl'), null);
+  await assert.rejects(api.fetchPregnancyTrajectory(PROFILE_UUID, 'efw'), /không hợp lệ/);
+});

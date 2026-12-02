@@ -45,6 +45,7 @@ class CreateCheckupRequest(BaseModel):
     blood_pressure_diastolic: Optional[int] = Field(None, ge=40, le=150)
     notes: Optional[str] = Field(None, description="Lời dặn hoặc chẩn đoán sơ bộ")
     biometrics: Optional[BiometricsInput] = Field(None, description="Chỉ số siêu âm thai nhi")
+    uploaded_file_id: Optional[UUID] = Field(None, description="Tài liệu gốc của kết quả OCR")
 
     @model_validator(mode="after")
     def validate_all(self):

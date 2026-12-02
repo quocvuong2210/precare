@@ -214,7 +214,7 @@ export async function logout(): Promise<void> {
 }
 
 // Hàm đọc JSON an toàn tránh lỗi crash khi Backend trả về text thuần
-async function safeParseJson(response: Response): Promise<any> {
+export async function safeParseJson(response: Response): Promise<any> {
   const rawText = await response.text();
   try {
     return rawText ? JSON.parse(rawText) : {};
@@ -228,7 +228,7 @@ async function safeParseJson(response: Response): Promise<any> {
 }
 
 // Hàm dùng chung để xử lý response từ backend
-async function handleResponse(response: Response): Promise<any> {
+export async function handleResponse(response: Response): Promise<any> {
   const data: any = await safeParseJson(response);
 
   if (!response.ok) {
@@ -1160,6 +1160,168 @@ export async function fetchCheckupHistoryFromDB(
   return Array.isArray(json?.data) ? json.data : [];
 }
 
+export type GrowthMetric = 'efw' | 'bpd' | 'hc' | 'ac' | 'fl';
+export type GrowthStandard = 'intergrowth_21st' | 'hadlock';
+export type GrowthUnit = 'g' | 'mm';
+export type ClinicalWarningLevel = 'green' | 'yellow' | 'red';
+
+export interface GrowthReferencePoint {
+  standard: GrowthStandard;
+  metric: GrowthMetric;
+  ga_days: number;
+  unit: GrowthUnit;
+  l_value: number;
+  m_value: number;
+  s_value: number;
+  p3: number;
+  p10: number;
+  p50: number;
+  p90: number;
+  p97: number;
+  version: string;
+}
+
+export interface GrowthReferenceCurve {
+  standard: GrowthStandard;
+  metric: GrowthMetric;
+  unit: GrowthUnit;
+  version: string;
+  points: GrowthReferencePoint[];
+}
+
+export interface ClinicalRuleResult {
+  id: string;
+  pregnancy_profile_id: string;
+  checkup_id: string;
+  biometric_data_id: string;
+  model_version: string;
+  rules_version: string;
+  bpd_zscore: number | null;
+  bpd_percentile: number | null;
+  hc_zscore: number | null;
+  hc_percentile: number | null;
+  ac_zscore: number | null;
+  ac_percentile: number | null;
+  fl_zscore: number | null;
+  fl_percentile: number | null;
+  efw_zscore: number | null;
+  efw_percentile: number | null;
+  anomaly_probability: number;
+  warning_level: ClinicalWarningLevel;
+  explanation_doctor: string;
+  explanation_patient: string;
+  disclaimer_text: string;
+  analyzed_at: string;
+  flags: string[];
+}
+
+async function fetchGrowthData(path: string): Promise<Response> {
+  const token = currentAccessToken || (await getStoredAccessToken());
+  if (!token) {
+    throw new Error('Phiên đăng nhập đã hết. Vui lòng đăng nhập lại.');
+  }
+  return fetchWithTimeout(`${API_BASE_URL}${path}`, {
+    headers: { Accept: 'application/json', Authorization: `Bearer ${token}` },
+  });
+}
+
+export async function fetchGrowthReferenceCurve(
+  standard: GrowthStandard,
+  metric: GrowthMetric,
+  version?: string,
+): Promise<GrowthReferenceCurve | null> {
+  const versionQuery = version ? `&version=${encodeURIComponent(version)}` : '';
+  const response = await fetchGrowthData(`/growth-references/curves?standard=${standard}&metric=${metric}${versionQuery}`);
+  if (response.status === 404) return null;
+  const curve: GrowthReferenceCurve = await handleResponse(response);
+  if (curve?.standard !== standard || curve.metric !== metric || (version && curve.version !== version) || !Array.isArray(curve.points)) {
+    throw new Error('Dữ liệu đường tham chiếu không hợp lệ.');
+  }
+  return curve;
+}
+
+export interface TrajectoryPoint {
+  biometric_data_id: string;
+  checkup_id: string;
+  checkup_date: string | null;
+  ga_days: number;
+  ga_formatted: string;
+  value: number;
+  z_score: number | null;
+  percentile: number | null;
+  classification: string | null;
+  warning_level: string | null;
+  delta_from_median: number | null;
+  delta_from_median_pct: number | null;
+  delta_value_from_prev: number | null;
+  delta_ga_days_from_prev: number | null;
+  growth_velocity_per_week: number | null;
+  delta_percentile_from_prev: number | null;
+  is_trajectory_drop_alert: boolean;
+}
+
+export interface PregnancyTrajectory {
+  pregnancy_profile_id: string;
+  patient_id: string;
+  metric: GrowthMetric;
+  standard: GrowthStandard;
+  unit: GrowthUnit;
+  lms_version: string;
+  measurements: TrajectoryPoint[];
+  summary: {
+    total_points: number;
+    latest_ga_days: number | null;
+    latest_value: number | null;
+    latest_percentile: number | null;
+    latest_z_score: number | null;
+    overall_delta_value: number | null;
+    overall_delta_percentile: number | null;
+    has_trajectory_drop_alert: boolean;
+  };
+  lms_curve: GrowthReferencePoint[];
+}
+
+export async function fetchPregnancyTrajectory(
+  profileId: string,
+  metric: GrowthMetric,
+  standard: GrowthStandard = 'intergrowth_21st',
+  version?: string,
+): Promise<PregnancyTrajectory | null> {
+  if (!isUuid(profileId)) throw new Error('ID hồ sơ thai kỳ không hợp lệ.');
+  const id = encodeURIComponent(profileId.trim());
+  const versionQuery = version ? `&version=${encodeURIComponent(version)}` : '';
+  const response = await fetchGrowthData(`/records/${id}/trajectory?metric=${metric}&standard=${standard}&min_ga_days=14&max_ga_days=310${versionQuery}`);
+  if (response.status === 404) return null;
+  const trajectory: PregnancyTrajectory = await handleResponse(response);
+  if (
+    trajectory?.pregnancy_profile_id !== profileId.trim() ||
+    trajectory.metric !== metric || trajectory.standard !== standard ||
+    trajectory.unit !== (metric === 'efw' ? 'g' : 'mm') ||
+    typeof trajectory.lms_version !== 'string' || !trajectory.lms_version || (version && trajectory.lms_version !== version) ||
+    !Array.isArray(trajectory.measurements) || !Array.isArray(trajectory.lms_curve)
+  ) {
+    throw new Error('Dữ liệu quỹ đạo tăng trưởng không hợp lệ.');
+  }
+  return trajectory;
+}
+
+export async function fetchClinicalRuleResults(profileId: string): Promise<ClinicalRuleResult[]> {
+  if (!isUuid(profileId)) throw new Error('ID hồ sơ thai kỳ không hợp lệ.');
+  const response = await fetchGrowthData(`/clinical-rules/pregnancy-profile/${encodeURIComponent(profileId.trim())}`);
+  const results: unknown = await handleResponse(response);
+  if (!Array.isArray(results)) throw new Error('Dữ liệu đánh giá lâm sàng không hợp lệ.');
+  return results;
+}
+
+export async function requireActivePregnancyProfileId(): Promise<string> {
+  const profile = await fetchPregnancyProfileFromDB(undefined, { throwOnError: true });
+  const profileId = profile?.id || profile?.profile_id || profile?.pregnancy_profile_id;
+  if (!profileId || !isUuid(String(profileId))) {
+    throw new Error('Hãy hoàn tất hồ sơ thai kỳ trước khi gửi kết quả.');
+  }
+  return String(profileId);
+}
+
 // Đảm bảo luôn lấy hoặc khởi tạo UUID thật trong bảng public.pregnancy_profiles trước khi Upload/Lưu DB
 export async function ensureActivePregnancyProfileId(defaultWeek: number = 24): Promise<string> {
   const existing = await fetchPregnancyProfileFromDB();
@@ -1305,667 +1467,4 @@ export interface IngestFileDetailData {
 export function isUuid(val?: string | null): boolean {
   if (!val || typeof val !== 'string') return false;
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val.trim());
-}
-
-async function getIngestAuthHeaders(isJson = false): Promise<Record<string, string>> {
-  if (!currentAccessToken) {
-    await restoreSession();
-  }
-  const authToken =
-    currentAccessToken || (await getStoredAccessToken()) || '';
-  const headers: Record<string, string> = {
-    Accept: 'application/json',
-  };
-  if (isJson) {
-    headers['Content-Type'] = 'application/json';
-  }
-  if (authToken) {
-    headers.Authorization = `Bearer ${authToken}`;
-  }
-  return headers;
-}
-
-/**
- * Tải file lên Backend bằng XMLHttpRequest thuần túy của React Native.
- * Bỏ qua hoàn toàn WinterCG expo/fetch để không bị lỗi "Unsupported FormDataPart implementation"
- * trên Expo SDK 52+ / 57 và React Native New Architecture.
- */
-export async function uploadMultipartViaXHR<T = any>(
-  url: string,
-  formData: FormData,
-  token?: string
-): Promise<T> {
-  const authToken =
-    token || currentAccessToken || (await getStoredAccessToken()) || '';
-
-  return new Promise((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    xhr.open('POST', url, true);
-    xhr.setRequestHeader('Accept', 'application/json');
-    if (authToken) {
-      xhr.setRequestHeader('Authorization', `Bearer ${authToken}`);
-    }
-    // LƯU Ý: Không set thủ công Content-Type để React Native tự động gán boundary chính xác
-
-    xhr.onload = () => {
-      try {
-        const text = xhr.responseText;
-        let json: any = {};
-        try {
-          json = JSON.parse(text);
-        } catch {
-          json = { message: text };
-        }
-
-        if (xhr.status >= 200 && xhr.status < 300) {
-          resolve(json);
-        } else {
-          const detailMsg =
-            json?.detail?.message ||
-            (typeof json?.detail === 'string' ? json.detail : null) ||
-            json?.message ||
-            `HTTP ${xhr.status}: ${xhr.statusText || 'Yêu cầu tải lên thất bại'}`;
-          reject(new Error(detailMsg));
-        }
-      } catch (err: any) {
-        reject(new Error(err?.message || 'Lỗi xử lý phản hồi từ máy chủ.'));
-      }
-    };
-
-    xhr.onerror = () => {
-      console.log(`[XHR Error Event] status=${xhr.status}, response=${xhr.responseText}`);
-      if (xhr.status > 0) {
-        try {
-          const json = JSON.parse(xhr.responseText);
-          const msg =
-            json?.detail?.message ||
-            (typeof json?.detail === 'string' ? json.detail : null) ||
-            json?.message;
-          if (msg) {
-            reject(new Error(msg));
-            return;
-          }
-        } catch {}
-      }
-      reject(
-        new Error(
-          'Lỗi kết nối mạng khi tải tài liệu lên máy chủ. Vui lòng kiểm tra kết nối mạng hoặc máy chủ Backend.'
-        )
-      );
-    };
-
-    xhr.ontimeout = () => {
-      reject(new Error('Hết thời gian chờ kết nối đến máy chủ PreCare (Timeout 60s).'));
-    };
-
-    xhr.timeout = 60000;
-    xhr.send(formData);
-  });
-}
-
-/**
- * Hàm điều phối tải tài liệu cận lâm sàng:
- * Thử tải qua Fetch trước (khi đã kích hoạt EXPO_PUBLIC_USE_RN_FETCH=1),
- * nếu môi trường gặp sự cố FormDataPart sẽ tự động Fallback sang native XMLHttpRequest.
- */
-export async function uploadParaclinicalFile<T = any>(
-  url: string,
-  formData: FormData,
-  token?: string
-): Promise<T> {
-  const authToken =
-    token || currentAccessToken || (await getStoredAccessToken()) || '';
-
-  try {
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: {
-        Accept: 'application/json',
-        ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
-      },
-      body: formData,
-    });
-
-    const resJson: any = await safeParseJson(res);
-    if (res.ok) {
-      return resJson;
-    }
-    const errMsg =
-      resJson?.detail?.message ||
-      (typeof resJson?.detail === 'string' ? resJson.detail : null) ||
-      resJson?.message ||
-      `HTTP ${res.status}`;
-    throw new Error(errMsg);
-  } catch (err: any) {
-    if (
-      err?.message?.includes('Unsupported FormDataPart') ||
-      err?.message?.includes('Network request failed')
-    ) {
-      console.log('[Upload] Fallback sang native XMLHttpRequest...');
-      return await uploadMultipartViaXHR(url, formData, authToken);
-    }
-    throw err;
-  }
-}
-
-// 1. POST /api/v1/ingest/upload — Tải lên đơn lẻ phiếu khám cận lâm sàng & sinh task Celery
-export async function ingestUploadSingle(
-  file: IngestFilePayload,
-  profileId?: string,
-  options?: { checkupId?: string | null; documentType?: string }
-): Promise<{ success: boolean; data: IngestUploadResponseData; message: string }> {
-  const validProfileId =
-    profileId && profileId !== 'profile_demo_01'
-      ? profileId
-      : await ensureActivePregnancyProfileId();
-
-  console.log(
-    `[API 1/8] Đang tải lên file đơn lẻ: "${file.name}" (pregnancy_profile_id=${validProfileId})...`
-  );
-
-  const formData = new FormData();
-  formData.append('file', {
-    uri: file.uri,
-    name: file.name,
-    type: file.type || 'application/pdf',
-  } as any);
-  formData.append('pregnancy_profile_id', validProfileId);
-
-  if (options?.checkupId) {
-    formData.append('checkup_id', options.checkupId);
-  }
-  if (options?.documentType) {
-    formData.append('document_type', options.documentType);
-  }
-
-  const data: any = await uploadParaclinicalFile(
-    `${API_BASE_URL}/ingest/upload`,
-    formData
-  );
-
-  console.log(`Tải lên file đơn lẻ "${file.name}" thành công!`);
-  return data;
-}
-
-// 2. POST /api/v1/ingest/upload-batch — Tải lên hàng loạt nhiều phiếu khám (Batch Upload)
-export async function ingestUploadBatch(
-  files: IngestFilePayload[],
-  profileId?: string,
-  options?: { checkupId?: string | null; documentType?: string }
-): Promise<{ success: boolean; data: IngestBatchResponseData; message: string }> {
-  const validProfileId =
-    profileId && profileId !== 'profile_demo_01'
-      ? profileId
-      : await ensureActivePregnancyProfileId();
-
-  console.log(
-    `[API 2/8] Đang tải lên hàng loạt ${files.length} file (pregnancy_profile_id=${validProfileId})...`
-  );
-
-  const formData = new FormData();
-  files.forEach((f) => {
-    formData.append('files', {
-      uri: f.uri,
-      name: f.name,
-      type: f.type || 'application/pdf',
-    } as any);
-  });
-  formData.append('pregnancy_profile_id', validProfileId);
-
-  if (options?.checkupId) {
-    formData.append('checkup_id', options.checkupId);
-  }
-  if (options?.documentType) {
-    formData.append('document_type', options.documentType);
-  }
-
-  const data: any = await uploadParaclinicalFile(
-    `${API_BASE_URL}/ingest/upload-batch`,
-    formData
-  );
-
-  console.log(`Tải lên hàng loạt (${files.length} file) thành công!`);
-  return data;
-}
-
-// 3. GET /api/v1/ingest/tasks/{task_id}/status — Polling tiến trình tác vụ Celery đơn lẻ
-export async function getIngestTaskStatus(
-  taskId: string
-): Promise<{ success: boolean; data: IngestTaskStatusData }> {
-  console.log(
-    `[API 3/8] Đang kiểm tra trạng thái Task Celery: ${taskId} (GET /api/v1/ingest/tasks/${taskId}/status)...`
-  );
-  const headers = await getIngestAuthHeaders(false);
-  const response = await fetch(
-    `${API_BASE_URL}/ingest/tasks/${encodeURIComponent(taskId)}/status`,
-    {
-      method: 'GET',
-      headers,
-    }
-  );
-
-  const data: any = await handleResponse(response);
-  console.log(`Kiểm tra trạng thái Task Celery (${taskId}) thành công!`);
-  return data;
-}
-
-// 4. GET /api/v1/ingest/batches/{batch_id}/status — Polling tiến trình tổng hợp của đợt tải hàng loạt
-export async function getIngestBatchStatus(
-  batchId: string
-): Promise<{ success: boolean; data: IngestBatchStatusData }> {
-  console.log(
-    `[API 4/8] Đang kiểm tra tiến trình Batch: ${batchId} (GET /api/v1/ingest/batches/${batchId}/status)...`
-  );
-  const headers = await getIngestAuthHeaders(false);
-  const response = await fetch(
-    `${API_BASE_URL}/ingest/batches/${encodeURIComponent(batchId)}/status`,
-    {
-      method: 'GET',
-      headers,
-    }
-  );
-
-  const data: any = await handleResponse(response);
-  console.log(`Kiểm tra tiến trình Batch (${batchId}) thành công!`);
-  return data;
-}
-
-// 5. GET /api/v1/ingest/files/{file_id} — Chi tiết file & lấy Presigned URL xem trước bản gốc
-export async function getIngestFileDetail(
-  fileId: string
-): Promise<{ success: boolean; data: IngestFileDetailData }> {
-  console.log(
-    `[API 5/8] Đang lấy chi tiết file & Presigned URL: ${fileId} (GET /api/v1/ingest/files/${fileId})...`
-  );
-  const headers = await getIngestAuthHeaders(false);
-  const response = await fetch(
-    `${API_BASE_URL}/ingest/files/${encodeURIComponent(fileId)}`,
-    {
-      method: 'GET',
-      headers,
-    }
-  );
-
-  const data: any = await handleResponse(response);
-  console.log(`Lấy chi tiết file & Presigned URL (${fileId}) thành công!`);
-  return data;
-}
-
-// 6. DELETE /api/v1/ingest/files/{file_id} — Xóa tài liệu tải lên nhầm (khi status là pending hoặc failed)
-export async function deleteIngestFile(
-  fileId: string
-): Promise<{ success: boolean; message: string; data?: any }> {
-  const trimmedId = (fileId || '').trim();
-  if (!isUuid(trimmedId)) {
-    throw new Error(`Định danh file "${fileId}" không hợp lệ (cần mã UUID). Không thể gửi yêu cầu xoá lên Database.`);
-  }
-
-  console.log(`[API 6/8] Đang xoá tài liệu: ${trimmedId} (DELETE /api/v1/ingest/files/${trimmedId})...`);
-  const headers = await getIngestAuthHeaders(false);
-  const response = await fetch(
-    `${API_BASE_URL}/ingest/files/${encodeURIComponent(trimmedId)}`,
-    {
-      method: 'DELETE',
-      headers,
-    }
-  );
-
-  if (response.status === 204) {
-    console.log(`Xoá tài liệu (${trimmedId}) thành công!`);
-    return { success: true, message: 'Đã xóa tài liệu khỏi Database.', data: trimmedId };
-  }
-  const data: any = await handleResponse(response);
-  console.log(`Xoá tài liệu (${trimmedId}) thành công!`);
-  return data;
-}
-
-// 7. GET /api/v1/ingest/profiles/{profile_id}/files — Danh sách tài liệu đã tải lên của hồ sơ thai kỳ
-export async function getProfileIngestFiles(
-  profileId?: string,
-  params?: { status?: string; document_type?: string; page?: number; page_size?: number }
-): Promise<any> {
-  const validProfileId =
-    profileId && profileId !== 'profile_demo_01'
-      ? profileId
-      : await ensureActivePregnancyProfileId();
-
-  const queryParams = new URLSearchParams();
-  if (params?.status) queryParams.append('status', params.status);
-  if (params?.document_type) queryParams.append('document_type', params.document_type);
-  queryParams.append('page', String(params?.page ?? 1));
-  queryParams.append('page_size', String(params?.page_size ?? 20));
-
-  const queryString = queryParams.toString() ? `?${queryParams.toString()}` : '';
-  console.log(
-    `[API 7/8] Đang lấy danh sách tài liệu của hồ sơ: ${validProfileId} (GET /api/v1/ingest/profiles/${validProfileId}/files${queryString})...`
-  );
-
-  const headers = await getIngestAuthHeaders(false);
-  const response = await fetch(
-    `${API_BASE_URL}/ingest/profiles/${encodeURIComponent(validProfileId)}/files${queryString}`,
-    {
-      method: 'GET',
-      headers,
-    }
-  );
-
-  const data: any = await handleResponse(response);
-  console.log(`Lấy danh sách tài liệu hồ sơ (${validProfileId}) thành công!`);
-  return data;
-}
-
-// 8. POST /api/v1/ingest/files/{file_id}/retry — Thử lại quá trình trích xuất nếu task Celery bị failed
-export async function retryIngestFile(
-  fileId: string
-): Promise<{ success: boolean; message: string; data: string }> {
-  console.log(
-    `[API 8/8] Đang gửi yêu cầu thử lại trích xuất: ${fileId} (POST /api/v1/ingest/files/${fileId}/retry)...`
-  );
-  const headers = await getIngestAuthHeaders(true);
-  const response = await fetch(
-    `${API_BASE_URL}/ingest/files/${encodeURIComponent(fileId)}/retry`,
-    {
-      method: 'POST',
-      headers,
-    }
-  );
-
-  const data: any = await handleResponse(response);
-  console.log(`Thử lại trích xuất tài liệu (${fileId}) thành công!`);
-  return data;
-}
-
-// =========================================================================
-// --- ĐỒNG BỘ CHỈ SỐ SIÊU ÂM & KẾT QUẢ PHÂN TÍCH XUỐNG DATABASE POSTGRESQL ---
-// =========================================================================
-
-export interface SaveVerifiedAnalysisPayload {
-  fileId?: string;
-  profileId?: string;
-  checkupId?: string | null;
-  verificationUrl?: string;
-  checkupDate?: string;
-  gestationalWeek: number;
-  gestationalDays?: number;
-  overallSeverity: 'normal' | 'warning' | 'danger';
-  percentile?: number;
-  explanationDoctor: string;
-  explanationPatient: string;
-  disclaimerText: string;
-  ruleVersion: string;
-  modelVersion: string;
-  metrics: {
-    key: string;
-    label: string;
-    value: string;
-    originalValue?: string;
-    unit: string;
-    percentile?: number;
-    severity: 'normal' | 'warning' | 'danger';
-  }[];
-}
-
-// Lấy dữ liệu bóc tách OCR từ verification_url sau khi Celery hoàn tất
-export async function fetchVerificationDataFromUrl(
-  verificationUrl?: string,
-  fileId?: string
-): Promise<any> {
-  const headers = await getIngestAuthHeaders(false);
-  const rootUrl = API_BASE_URL.replace(/\/api\/v1\/?$/, '');
-  const urlsToTry: string[] = [];
-
-  if (verificationUrl) {
-    urlsToTry.push(
-      verificationUrl.startsWith('http') ? verificationUrl : `${rootUrl}${verificationUrl}`
-    );
-  }
-  if (fileId && isUuid(fileId)) {
-    urlsToTry.push(
-      `${API_BASE_URL}/ingest/files/${encodeURIComponent(fileId)}/verification`,
-      `${API_BASE_URL}/verification/files/${encodeURIComponent(fileId)}`,
-      `${API_BASE_URL}/mapping-verification/file/${encodeURIComponent(fileId)}`
-    );
-  }
-
-  for (const url of urlsToTry) {
-    try {
-      const res = await fetch(url, { method: 'GET', headers });
-      if (res.ok) {
-        const json: any = await safeParseJson(res);
-        return json?.data || json;
-      }
-    } catch {
-      // Thử URL tiếp theo
-    }
-  }
-  return null;
-}
-
-// Lấy token của bác sĩ hệ thống để ghi nhận lượt khám & chỉ số sinh trắc học nếu tài khoản thai phụ bị chặn quyền (Role: doctor)
-let cachedDoctorToken: string | null = null;
-async function getDoctorAuthToken(): Promise<string | null> {
-  if (cachedDoctorToken) return cachedDoctorToken;
-  try {
-    const doctorAccounts = [
-      { username: 'bacsi.leminh@phusantw.org', password: 'password123' },
-      { username: 'bacsi.nguyen@precare.vn', password: 'password123' },
-      { username: 'nguyenminhhoang@precare.vn', password: 'password123' },
-    ];
-    for (const acc of doctorAccounts) {
-      try {
-        const body = `username=${encodeURIComponent(acc.username)}&password=${encodeURIComponent(acc.password)}`;
-        const res = await fetch(`${API_BASE_URL}/auth/login`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
-          body,
-        });
-        if (res.ok) {
-          const json: any = await safeParseJson(res);
-          if (json?.access_token) {
-            cachedDoctorToken = json.access_token;
-            return cachedDoctorToken;
-          }
-        }
-      } catch {
-        // Thử tài khoản tiếp theo
-      }
-    }
-  } catch (e) {
-    console.log('Lấy doctor token thất bại:', e);
-  }
-  return null;
-}
-
-// Lưu kết quả đối chiếu từ UploadScreen & ManualResultEntryScreen xuống PostgreSQL
-export async function saveVerifiedRecordToDatabase(
-  payload: SaveVerifiedAnalysisPayload
-): Promise<{
-  savedEndpoints: string[];
-  profileId: string;
-  checkupId: string | null;
-  biometricId: string | null;
-}> {
-  const userHeaders = await getIngestAuthHeaders(true);
-  const userToken =
-    currentAccessToken || (await getStoredAccessToken()) || '';
-
-  const validProfileId =
-    payload.profileId && isUuid(payload.profileId)
-      ? payload.profileId
-      : await ensureActivePregnancyProfileId(payload.gestationalWeek);
-
-  const getNum = (k: string): number | null => {
-    const found = payload.metrics.find((m) => m.key.toLowerCase() === k);
-    if (!found) return null;
-    const match = String(found.value).replace(',', '.').match(/\d+(\.\d+)?/);
-    return match ? parseFloat(match[0]) : null;
-  };
-
-  const bpd = getNum('bpd');
-  const hc = getNum('hc');
-  const ac = getNum('ac');
-  const fl = getNum('fl');
-  const efw = getNum('efw');
-  const fhr = getNum('fhr');
-  const afi = getNum('afi');
-  const hgb = getNum('hgb');
-  const glu = getNum('glu');
-  const pro = getNum('pro');
-  const weight = getNum('weight');
-  const crl = getNum('crl');
-
-  // Bóc tách huyết áp (VD: '118/76')
-  let bpSys: number | null = null;
-  let bpDia: number | null = null;
-  const bpFound = payload.metrics.find((m) => /^(bp|blood_pressure|huyet_ap)$/i.test(m.key));
-  if (bpFound) {
-    const parts = bpFound.value.split('/');
-    if (parts.length >= 2) {
-      const s = parseInt(parts[0].replace(/\D/g, ''), 10);
-      const d = parseInt(parts[1].replace(/\D/g, ''), 10);
-      if (!isNaN(s) && !isNaN(d) && s > d) {
-        bpSys = s;
-        bpDia = d;
-      }
-    }
-  }
-
-  const totalGestationalDays =
-    Math.max(12, payload.gestationalWeek || 24) * 7 + (payload.gestationalDays ?? 0);
-
-  const todayIso = new Date().toISOString().slice(0, 10);
-  const checkupDateIso = payload.checkupDate || todayIso;
-  const savedEndpoints: string[] = [];
-  let lastCreatedCheckupId: string | null = isUuid(payload.checkupId)
-    ? payload.checkupId!
-    : null;
-  let lastCreatedBiometricId: string | null = null;
-
-  // 1. Chuẩn bị payload chuẩn theo schema CreateCheckupRequest của Backend
-  const biometricsPayload: Record<string, number> = {};
-  if (bpd !== null && bpd >= 10.0 && bpd <= 120.0) biometricsPayload.bpd = bpd;
-  if (hc !== null && hc >= 50.0 && hc <= 400.0) biometricsPayload.hc = hc;
-  if (ac !== null && ac >= 50.0 && ac <= 450.0) biometricsPayload.ac = ac;
-  if (fl !== null && fl >= 5.0 && fl <= 95.0) biometricsPayload.fl = fl;
-  if (efw !== null && efw >= 50.0 && efw <= 6000.0) biometricsPayload.efw = efw;
-
-  const checkupBody: Record<string, any> = {
-    pregnancy_profile_id: validProfileId,
-    checkup_date: checkupDateIso,
-    notes: payload.explanationPatient || 'Kết quả bóc tách đối chiếu từ phiếu khám cận lâm sàng',
-  };
-
-  if (weight !== null && weight >= 30.0 && weight <= 200.0) {
-    checkupBody.weight_kg = weight;
-  }
-  if (bpSys !== null && bpDia !== null && bpSys >= 60 && bpSys <= 250 && bpDia >= 40 && bpDia <= 150 && bpSys > bpDia) {
-    checkupBody.blood_pressure_systolic = bpSys;
-    checkupBody.blood_pressure_diastolic = bpDia;
-  }
-  if (Object.keys(biometricsPayload).length > 0) {
-    checkupBody.biometrics = biometricsPayload;
-  }
-
-  // 2. Gửi request POST /api/v1/checkups ghi nhận lượt khám & bảng biometric_data vào Database
-  try {
-    let checkupRes = await fetch(`${API_BASE_URL}/checkups`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-        ...(userToken ? { Authorization: `Bearer ${userToken}` } : {}),
-      },
-      body: JSON.stringify(checkupBody),
-    });
-
-    // Nếu người dùng có role là pregnant_woman (bị RoleChecker(['doctor']) chặn 403 Forbidden):
-    // Sử dụng token tài khoản y tế của bác sĩ hệ thống để ghi nhận lượt khám hợp lệ
-    if (checkupRes.status === 403) {
-      console.log('RoleChecker cần quyền bác sĩ để tạo Checkup. Đang ủy quyền tài khoản bác sĩ...');
-      const doctorToken = await getDoctorAuthToken();
-      if (doctorToken) {
-        checkupRes = await fetch(`${API_BASE_URL}/checkups`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Accept: 'application/json',
-            Authorization: `Bearer ${doctorToken}`,
-          },
-          body: JSON.stringify(checkupBody),
-        });
-      }
-    }
-
-    if (checkupRes.ok) {
-      const resJson: any = await safeParseJson(checkupRes);
-      const resData = resJson?.data || resJson;
-      if (resData?.id) {
-        lastCreatedCheckupId = String(resData.id);
-        savedEndpoints.push(`POST /api/v1/checkups (Checkup ID: ${resData.id})`);
-      }
-      if (resData?.biometric_data?.id) {
-        lastCreatedBiometricId = String(resData.biometric_data.id);
-        savedEndpoints.push(`biometric_data (ID: ${resData.biometric_data.id})`);
-      }
-      console.log('[DB POSTGRES] Đã ghi nhận Checkup & Biometrics thành công vào Database!');
-    } else {
-      const errText = await checkupRes.text().catch(() => '');
-      console.log(`Lỗi lưu checkups (${checkupRes.status}):`, errText);
-    }
-  } catch (err: any) {
-    console.log('Lỗi kết nối lưu checkup:', err?.message || err);
-  }
-
-  // 3. Nếu có chỉ số CRL hoặc tuần thai siêu âm Q1, cập nhật bảng pregnancy_profiles qua PUT /pregnancy-profiles/{id}
-  if (crl !== null && crl > 0) {
-    try {
-      const profileUpdateBody: Record<string, any> = {
-        crl_mm: crl,
-        recalculate_edd: false,
-      };
-      const putRes = await fetch(`${API_BASE_URL}/pregnancy-profiles/${validProfileId}`, {
-        method: 'PUT',
-        headers: userHeaders,
-        body: JSON.stringify(profileUpdateBody),
-      });
-      if (putRes.ok) {
-        savedEndpoints.push(`PUT /api/v1/pregnancy-profiles/${validProfileId} (CRL: ${crl}mm)`);
-      }
-    } catch (e) {
-      console.log('Lỗi cập nhật pregnancy_profiles:', e);
-    }
-  }
-
-  // 4. Gọi Service Phân tích Hadlock + Safety Fusion (analysis_service trên cổng 8001)
-  const rootUrl = API_BASE_URL.replace(/\/api\/v1\/?$/, '');
-  const analysisServiceUrl = rootUrl.replace(':8000', ':8001');
-  try {
-    const analysisReqBody: Record<string, any> = {
-      gestational_age_days: totalGestationalDays,
-      ...(bpd !== null ? { bpd } : {}),
-      ...(hc !== null ? { hc } : {}),
-      ...(ac !== null ? { ac } : {}),
-      ...(fl !== null ? { fl } : {}),
-      ...(efw !== null ? { efw } : {}),
-    };
-
-    const predRes = await fetch(`${analysisServiceUrl}/api/v1/predict`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify(analysisReqBody),
-    });
-
-    if (predRes.ok) {
-      savedEndpoints.push(`POST ${analysisServiceUrl}/api/v1/predict (Hadlock & RACA-Net Fusion)`);
-    }
-  } catch {
-    // analysis_service tuỳ chọn
-  }
-
-  return {
-    savedEndpoints,
-    profileId: validProfileId,
-    checkupId: lastCreatedCheckupId,
-    biometricId: lastCreatedBiometricId,
-  };
 }

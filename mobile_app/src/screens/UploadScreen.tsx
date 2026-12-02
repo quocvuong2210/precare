@@ -4,6 +4,7 @@ import {
   Alert,
   Image,
   KeyboardAvoidingView,
+  Linking,
   Modal,
   Platform,
   Pressable,
@@ -15,26 +16,29 @@ import {
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import ScreenHeader from '../components/ScreenHeader';
 import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import * as DocumentPicker from 'expo-document-picker';
+import * as SecureStore from 'expo-secure-store';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useFocusEffect } from '@react-navigation/native';
 import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
 import type { CompositeScreenProps } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 
-import { useAppSettings } from '../context/AppSettingsContext';
-import type { AppTheme } from '../theme/settings';
 import { colors } from '../theme/colors';
 import type { MainTabParamList } from '../navigation/MainTabs';
 import type { UploadStackParamList } from '../navigation/UploadNavigator';
 import {
   API_BASE_URL,
   currentUserProfile,
+  fetchCheckupHistoryFromDB,
   fetchPregnancyProfileFromDB,
   restoreSession,
+  requireActivePregnancyProfileId,
+  isUuid,
+} from '../services/api';
+import {
   ingestUploadSingle,
   ingestUploadBatch,
   getIngestTaskStatus,
@@ -43,11 +47,10 @@ import {
   deleteIngestFile,
   getProfileIngestFiles,
   retryIngestFile,
-  ensureActivePregnancyProfileId,
-  fetchVerificationDataFromUrl,
-  saveVerifiedRecordToDatabase,
-  isUuid,
-} from '../services/api';
+  submitConfirmedOcrCheckup,
+  resolveFileMimeType,
+  type IngestFileDetailData,
+} from '../services/upload.service';
 
 type Props = CompositeScreenProps<
   NativeStackScreenProps<UploadStackParamList, 'UploadHome'>,
@@ -80,7 +83,7 @@ export const DEFAULT_RULE_VERSION = 'WHO-Hadlock-Percentile-v1.2';
 export const DEFAULT_MODEL_VERSION = 'PreCare-OCR-L1-v1.0';
 export const MANUAL_MODEL_VERSION = 'PreCare-ManualEntry-L1-v1.0';
 
-export type Status = 'processing' | 'done' | 'pending' | 'failed';
+export type Status = 'processing' | 'done' | 'submitted' | 'pending' | 'failed';
 export type SeverityLevel = 'normal' | 'warning' | 'danger';
 
 export type MedicalMetric = {
@@ -93,10 +96,13 @@ export type MedicalMetric = {
   severity: SeverityLevel;
   clinicalNote: string;
   webClinicalNote?: string;
+  missingFromOcr?: boolean;
+  isEstimated?: boolean;
 };
 
 export type MedicalAnalysisResult = {
   recordType: string;
+  checkupDate?: string;
   gestationalWeek: number;
   gestationalDays: number;
   gestationalAge: string;
@@ -123,6 +129,7 @@ export type UploadItem = {
   progressPercentage?: number;
   stageMessage?: string;
   canRetry?: boolean;
+  isTimedOut?: boolean;
   errorMessage?: string;
   name: string;
   time: string;
@@ -132,70 +139,21 @@ export type UploadItem = {
   analysis?: MedicalAnalysisResult;
 };
 
-const MAX_SIZE = 10 * 1024 * 1024;
+const MAX_SIZE = 20 * 1024 * 1024;
 const POLL_INTERVAL_MS = 2000;
-const MAX_POLL_ATTEMPTS = 90;
+// CPU OCR takes several minutes on this worker; allow up to six minutes for completion.
+const MAX_POLL_ATTEMPTS = 180;
+const DATABASE_CHECKUP_METRIC_KEYS = new Set(['bpd', 'hc', 'ac', 'fl', 'efw', 'weight', 'bp']);
 
-type AppLang = 'vi' | 'en';
+const STATUS_STYLE: Record<Status, { label: string; bg: string; color: string }> = {
+  processing: { label: 'Đang phân tích...', bg: '#FEF9C3', color: '#A16207' },
+  pending:    { label: 'Chờ đối chiếu', bg: '#DBEAFE', color: '#1D4ED8' },
+  submitted:  { label: 'Chờ bác sĩ duyệt', bg: '#FEF9C3', color: '#A16207' },
+  done:       { label: 'Bác sĩ đã duyệt', bg: '#CCFBF1', color: colors.primaryDark },
+  failed:     { label: 'Trích xuất lỗi',    bg: '#FEE2E2', color: '#DC2626' },
+};
 
-function getStatusStyle(
-  lang: AppLang,
-  isDark: boolean
-): Record<Status, { label: string; bg: string; color: string }> {
-  if (lang === 'en') {
-    return {
-      processing: {
-        label: 'Analyzing...',
-        bg: isDark ? '#422006' : '#FEF9C3',
-        color: isDark ? '#FDE047' : '#A16207',
-      },
-      pending: {
-        label: 'Pending review',
-        bg: isDark ? '#1E3A5F' : '#DBEAFE',
-        color: isDark ? '#93C5FD' : '#1D4ED8',
-      },
-      done: {
-        label: 'Saved to DB',
-        bg: isDark ? '#134E4A' : '#CCFBF1',
-        color: isDark ? '#5EEAD4' : colors.primaryDark,
-      },
-      failed: {
-        label: 'Extraction failed',
-        bg: isDark ? '#7F1D1D' : '#FEE2E2',
-        color: isDark ? '#FCA5A5' : '#DC2626',
-      },
-    };
-  }
-
-  return {
-    processing: {
-      label: 'Đang phân tích...',
-      bg: isDark ? '#422006' : '#FEF9C3',
-      color: isDark ? '#FDE047' : '#A16207',
-    },
-    pending: {
-      label: 'Chờ đối chiếu',
-      bg: isDark ? '#1E3A5F' : '#DBEAFE',
-      color: isDark ? '#93C5FD' : '#1D4ED8',
-    },
-    done: {
-      label: 'Đã lưu Database',
-      bg: isDark ? '#134E4A' : '#CCFBF1',
-      color: isDark ? '#5EEAD4' : colors.primaryDark,
-    },
-    failed: {
-      label: 'Trích xuất lỗi',
-      bg: isDark ? '#7F1D1D' : '#FEE2E2',
-      color: isDark ? '#FCA5A5' : '#DC2626',
-    },
-  };
-}
-
-function getSeverityTheme(
-  theme: AppTheme,
-  isDark: boolean,
-  lang: AppLang
-): Record<
+const SEVERITY_THEME: Record<
   SeverityLevel,
   {
     cardBg: string;
@@ -206,254 +164,35 @@ function getSeverityTheme(
     badgeLabel: string;
     icon: keyof typeof Ionicons.glyphMap;
   }
-> {
-  return {
-    normal: {
-      cardBg: theme.surface,
-      border: theme.border,
-      valueColor: theme.text,
-      badgeBg: theme.badgeGreenBg,
-      badgeColor: theme.badgeGreenText,
-      badgeLabel: lang === 'en' ? 'Green (10th–90th)' : 'Mức Xanh (10th–90th)',
-      icon: 'checkmark-circle',
-    },
-    warning: {
-      cardBg: isDark ? '#332908' : '#FEFCE8',
-      border: isDark ? '#CA8A04' : '#FACC15',
-      valueColor: isDark ? '#FDE047' : '#A16207',
-      badgeBg: theme.badgeWarnBg,
-      badgeColor: theme.badgeWarnText,
-      badgeLabel: lang === 'en' ? 'Yellow (Monitor)' : 'Mức Vàng (Cần theo dõi)',
-      icon: 'warning',
-    },
-    danger: {
-      cardBg: theme.dangerBackground,
-      border: theme.dangerBorder,
-      valueColor: theme.danger,
-      badgeBg: isDark ? '#7F1D1D' : '#FEE2E2',
-      badgeColor: isDark ? '#FCA5A5' : '#991B1B',
-      badgeLabel: lang === 'en' ? 'Red (<3rd / >97th)' : 'Mức Đỏ (<3rd / >97th)',
-      icon: 'alert-circle',
-    },
-  };
-}
-
-const METRIC_LABELS_BY_LANG: Record<string, { vi: string; en: string }> = {
-  bp: { vi: 'Huyết áp mẹ (BP)', en: 'Maternal Blood Pressure (BP)' },
-  weight: { vi: 'Cân nặng mẹ', en: 'Maternal Weight' },
-  fhr: { vi: 'Nhịp tim thai (FHR)', en: 'Fetal Heart Rate (FHR)' },
-  bpd: { vi: 'Đường kính lưỡng đỉnh (BPD)', en: 'Biparietal Diameter (BPD)' },
-  hc: { vi: 'Chu vi đầu (HC)', en: 'Head Circumference (HC)' },
-  fl: { vi: 'Chiều dài xương đùi (FL)', en: 'Femur Length (FL)' },
-  ac: { vi: 'Chu vi vòng bụng (AC)', en: 'Abdominal Circumference (AC)' },
-  efw: { vi: 'Cân nặng thai ước tính (EFW)', en: 'Estimated Fetal Weight (EFW)' },
-  afi: { vi: 'Chỉ số nước ối (AFI)', en: 'Amniotic Fluid Index (AFI)' },
-  hgb: { vi: 'Hemoglobin máu (HGB)', en: 'Blood Hemoglobin (HGB)' },
-  wbc: { vi: 'Bạch cầu máu (WBC)', en: 'White Blood Cells (WBC)' },
-  glu: { vi: 'Đường huyết lúc đói (Fasting Glucose)', en: 'Fasting Glucose' },
-  pro: { vi: 'Protein niệu (Urine Protein)', en: 'Urine Protein' },
-  ph: { vi: 'Độ pH nước tiểu', en: 'Urine pH' },
-  leu: { vi: 'Bạch cầu niệu (Leukocytes)', en: 'Urine Leukocytes' },
+> = {
+  normal: {
+    cardBg: '#FFFFFF',
+    border: '#E2E8F0',
+    valueColor: '#0F172A',
+    badgeBg: '#DCFCE7',
+    badgeColor: '#15803D',
+    badgeLabel: 'Mức Xanh (10th–90th)',
+    icon: 'checkmark-circle',
+  },
+  warning: {
+    cardBg: '#FEFCE8',
+    border: '#FACC15',
+    valueColor: '#A16207',
+    badgeBg: '#FEF08A',
+    badgeColor: '#854D0E',
+    badgeLabel: 'Mức Vàng (Cần theo dõi)',
+    icon: 'warning',
+  },
+  danger: {
+    cardBg: '#FEF2F2',
+    border: '#EF4444',
+    valueColor: '#DC2626',
+    badgeBg: '#FEE2E2',
+    badgeColor: '#991B1B',
+    badgeLabel: 'Mức Đỏ (<3rd / >97th)',
+    icon: 'alert-circle',
+  },
 };
-
-function localizeMetricLabel(key: string, fallbackLabel: string, lang: AppLang): string {
-  const entry = METRIC_LABELS_BY_LANG[key.toLowerCase()];
-  if (entry) return entry[lang];
-  return fallbackLabel;
-}
-
-function localizeUploadTime(rawTime: string, lang: AppLang): string {
-  if (!rawTime) return rawTime;
-  if (lang === 'en') {
-    return rawTime
-      .replace(/^Hôm nay,/, 'Today,')
-      .replace(/^Ngày khám:/, 'Exam date:');
-  }
-  return rawTime
-    .replace(/^Today,/, 'Hôm nay,')
-    .replace(/^Exam date:/, 'Ngày khám:');
-}
-
-const UPLOAD_COPY = {
-  vi: {
-    defaultFileName: 'Tài liệu phiếu khám',
-    todayPrefix: 'Hôm nay',
-    screenTitle: 'Tải lên & Đối chiếu phiếu khám',
-    dropTitle: 'Chụp ảnh hoặc tải lên phiếu khám (PDF/Ảnh)',
-    uploadSingle: 'Tải lên đơn lẻ',
-    uploadBatch: 'Tải hàng loạt (Batch)',
-    savedSectionTitle: (count: number) => `Tài liệu & Kết quả đã lưu (${count})`,
-    syncingText: 'Đang đồng bộ danh sách tài liệu từ Database...',
-    emptyText:
-      'Chưa có phiếu khám nào. Hãy chụp ảnh phiếu khám, tải file PDF hoặc bấm "Nhập kết quả thủ công".',
-    taskPrefix: 'Task',
-    analyzingQueue: 'Đang phân tích trên Celery Queue...',
-    extractFailedDefault: 'Quá trình trích xuất Celery bị gián đoạn.',
-    retryExtractBtn: 'Thử lại trích xuất (Retry)',
-    removeFileBtn: 'Xoá file',
-    slipImageHeader: 'Ảnh chụp phiếu khám gốc',
-    slipDocHeader: 'Tài liệu phiếu khám gốc',
-    compareBtn: 'Mở màn hình Đối chiếu',
-    overlayHint: 'Nhấn để xem cảnh báo, đối chiếu & xác nhận dữ liệu',
-    pdfSlipHint:
-      'Nhấn vào để xem chỉ số đã phân tích, đối chiếu & xác nhận lưu Database',
-    savedTagPrefix: (stage: string) =>
-      `Đã đối chiếu & lưu vào Database (${stage})`,
-    manualEntryBtn: 'Nhập kết quả thủ công',
-    modalHeaderTitle: 'Đối chiếu & Xác nhận dữ liệu',
-    modalHeaderSubEdit: 'Đang ở chế độ chỉnh sửa — Hãy nhập lại chỉ số bị lệch',
-    modalHeaderSubView:
-      'Chế độ xem chỉ số trích xuất — Bấm "Chỉnh sửa" nếu cần thay đổi',
-    originalPrefix: 'Bản gốc',
-    zoomOut: 'Thu nhỏ ảnh',
-    zoomIn: 'Phóng to ảnh',
-    modalPdfHintEdit:
-      'Bạn đang bật chế độ Chỉnh sửa. Chạm vào ô chỉ số bất kỳ bên dưới để sửa lại.',
-    modalPdfHintView:
-      'Dưới đây là các chỉ số đã phân tích từ phiếu khám. Nếu có sai lệch, hãy bấm nút "Chỉnh sửa" ở góc dưới.',
-    disclaimerBody:
-      'Thông tin đối chiếu chỉ mang tính chất tham khảo, không thay thế chẩn đoán của bác sĩ chuyên khoa.',
-    disclaimerTitle: 'Tuyên bố giới hạn:',
-    weekEditorPrefix: 'Mốc đối chiếu:',
-    modalSectionLabel: (count: number) =>
-      `Các chỉ số đã phân tích từ file (${count} chỉ số):`,
-    enterValuePlaceholder: 'Nhập giá trị...',
-    refRangePrefix: 'Ngưỡng chuẩn:',
-    finishEditBtn: 'Xong chỉnh sửa',
-    editBtn: 'Chỉnh sửa',
-    savingDbBtn: 'Đang lưu Database...',
-    confirmSaveBtn: 'Xác nhận & Lưu vào hồ sơ',
-    celeryFailedError: 'Quá trình trích xuất Celery bị lỗi. Vui lòng bấm Thử lại.',
-    fileTooLargeTitle: 'File quá lớn',
-    fileTooLargeBody: 'Vui lòng chọn file tối đa 10MB.',
-    uploadServerFail: 'Không thể tải tài liệu lên máy chủ.',
-    uploadErrorTitle: 'Lỗi tải lên',
-    batchUploading: (count: number) =>
-      `Đang tải lên hàng loạt ${count} phiếu khám...`,
-    batchProcessing: (completed: number, total: number, pct: number) =>
-      `Đang xử lý lô phiếu khám: ${completed}/${total} hoàn tất (${pct}%)...`,
-    batchDoneTitle: 'Tải hàng loạt hoàn tất',
-    batchDoneBody: (count: number) =>
-      `Đã phân tích xong ${count} phiếu khám. Bấm "Mở màn hình Đối chiếu" trên từng phiếu để kiểm tra và lưu.`,
-    batchErrorTitle: 'Lỗi tải hàng loạt',
-    batchErrorBody: 'Không thể tải hàng loạt lên máy chủ.',
-    retryFailMsg: 'Thử lại trích xuất thất bại.',
-    deleteTitle: 'Xoá tài liệu',
-    deleteConfirm: (name: string) =>
-      `Bạn có chắc chắn muốn xoá vĩnh viễn tài liệu "${name}" khỏi hệ thống và Database không?`,
-    cancelBtn: 'Huỷ',
-    deleteForeverBtn: 'Xoá vĩnh viễn',
-    cannotDeleteTitle: 'Không thể xoá tài liệu',
-    cannotDeleteBody:
-      'Máy chủ không cho phép xoá tài liệu này hoặc gặp lỗi kết nối. Vui lòng thử lại.',
-    successTitle: 'Thành công',
-    deleteSuccessBody: 'Đã xoá tài liệu khỏi hệ thống và cơ sở dữ liệu.',
-    savedDbTitle: 'Đã đối chiếu & Lưu vào Database',
-    savedDbBody:
-      'Các chỉ số phiếu khám đã được xác nhận và đồng bộ trực tiếp vào cơ sở dữ liệu PostgreSQL!',
-    savedDbEndpointsLabel: 'Chi tiết kết nối Database:',
-    saveProfileErrorTitle: 'Lưu hồ sơ',
-    saveProfileFallback: 'Đã cập nhật hồ sơ. Vui lòng kiểm tra kết nối máy chủ.',
-    permissionDeniedTitle: 'Chưa cấp quyền',
-    cameraPermissionBody: 'Hãy cho phép ứng dụng dùng camera trong Cài đặt.',
-    chooserTitle: 'Tải lên phiếu khám cận lâm sàng',
-    chooserSub: 'Chọn phương thức tải lên:',
-    chooserTakePhoto: 'Chụp ảnh phiếu khám (Đơn lẻ)',
-    chooserPickImage: 'Chọn 1 ảnh từ thư viện',
-    chooserPickPdf: 'Chọn 1 file PDF / Ảnh',
-    chooserBatch: 'Tải lên hàng loạt (Batch Upload)',
-  },
-  en: {
-    defaultFileName: 'Medical report document',
-    todayPrefix: 'Today',
-    screenTitle: 'Upload & Verify Checkup Reports',
-    dropTitle: 'Take photo or upload medical report (PDF/Image)',
-    dropSub:
-      'Supports single or batch upload • Synced directly to the database',
-    uploadSingle: 'Single upload',
-    uploadBatch: 'Batch upload',
-    savedSectionTitle: (count: number) => `Saved Documents & Results (${count})`,
-    syncingText: 'Syncing document list from database...',
-    emptyText:
-      'No reports uploaded yet. Take a photo, upload a PDF, or tap "Enter results manually".',
-    taskPrefix: 'Task',
-    analyzingQueue: 'Analyzing in Celery Queue...',
-    extractFailedDefault: 'Celery extraction was interrupted.',
-    retryExtractBtn: 'Retry extraction',
-    removeFileBtn: 'Delete file',
-    slipImageHeader: 'Original report photo',
-    slipDocHeader: 'Original report document',
-    compareBtn: 'Open Verification',
-    overlayHint: 'Tap to inspect warnings, compare & confirm data',
-    pdfSlipHint:
-      'Tap to review extracted metrics, compare & confirm saving to database',
-    savedTagPrefix: (stage: string) =>
-      `Verified & saved to Database (${stage})`,
-    manualEntryBtn: 'Enter results manually',
-    modalHeaderTitle: 'Compare & Verify Data',
-    modalHeaderSubEdit: 'Edit mode active — Correct any mismatched values',
-    modalHeaderSubView:
-      'View mode for extracted metrics — Tap "Edit" to make changes',
-    originalPrefix: 'Original',
-    zoomOut: 'Zoom out',
-    zoomIn: 'Zoom in',
-    modalPdfHintEdit:
-      'Edit mode is enabled. Tap any metric input below to update its value.',
-    modalPdfHintView:
-      'Below are metrics extracted from the report. Tap "Edit" at the bottom if adjustments are needed.',
-    disclaimerBody:
-      'Verification details are for reference only and do not replace a specialist diagnosis.',
-    disclaimerTitle: 'Reference disclaimer:',
-    weekEditorPrefix: 'Reference stage:',
-    modalSectionLabel: (count: number) =>
-      `Extracted report metrics (${count} metrics):`,
-    enterValuePlaceholder: 'Enter value...',
-    refRangePrefix: 'Standard range:',
-    finishEditBtn: 'Done editing',
-    editBtn: 'Edit',
-    savingDbBtn: 'Saving to Database...',
-    confirmSaveBtn: 'Verify & Save to Profile',
-    celeryFailedError: 'Celery extraction failed. Please tap Retry.',
-    fileTooLargeTitle: 'File too large',
-    fileTooLargeBody: 'Please choose a file up to 10MB.',
-    uploadServerFail: 'Could not upload document to the server.',
-    uploadErrorTitle: 'Upload error',
-    batchUploading: (count: number) =>
-      `Uploading batch of ${count} reports...`,
-    batchProcessing: (completed: number, total: number, pct: number) =>
-      `Processing report batch: ${completed}/${total} done (${pct}%)...`,
-    batchDoneTitle: 'Batch upload complete',
-    batchDoneBody: (count: number) =>
-      `Analyzed ${count} reports. Tap "Open Verification" on each item to review and save.`,
-    batchErrorTitle: 'Batch upload error',
-    batchErrorBody: 'Could not upload batch to the server.',
-    retryFailMsg: 'Retry extraction failed.',
-    deleteTitle: 'Delete document',
-    deleteConfirm: (name: string) =>
-      `Are you sure you want to permanently delete "${name}" from the app and database?`,
-    cancelBtn: 'Cancel',
-    deleteForeverBtn: 'Delete permanently',
-    cannotDeleteTitle: 'Cannot delete document',
-    cannotDeleteBody:
-      'Server denied deletion or connection failed. Please try again.',
-    successTitle: 'Success',
-    deleteSuccessBody: 'Document deleted from app and database.',
-    savedDbTitle: 'Verified & Saved to Database',
-    savedDbBody:
-      'Report metrics have been verified and synced directly to PostgreSQL!',
-    savedDbEndpointsLabel: 'Database connection details:',
-    saveProfileErrorTitle: 'Save profile',
-    saveProfileFallback: 'Profile updated. Please check server connectivity.',
-    permissionDeniedTitle: 'Permission required',
-    cameraPermissionBody: 'Please allow camera access in device Settings.',
-    chooserTitle: 'Upload paraclinical report',
-    chooserSub: 'Choose upload method:',
-    chooserTakePhoto: 'Take report photo (Single)',
-    chooserPickImage: 'Choose 1 photo from library',
-    chooserPickPdf: 'Choose 1 PDF / Image file',
-    chooserBatch: 'Batch upload multiple files',
-  },
-} as const;
 
 type RangePair = [number, number];
 type WeeklyFetalStandard = {
@@ -497,7 +236,7 @@ const FETAL_GROWTH_BY_WEEK: Record<number, WeeklyFetalStandard> = {
   41: { bpd: [91, 100], hc: [328, 360], ac: [340, 382], fl: [73, 80], efw: [3300, 4200] },
 };
 
-export function getPregnancyStageInfo(week: number, lang: AppLang = 'vi') {
+export function getPregnancyStageInfo(week: number) {
   const clampedWeek = Math.max(12, Math.min(41, Math.round(week || 24)));
   const month = Math.min(9, Math.max(3, Math.ceil(clampedWeek / 4.3)));
   const trimester = clampedWeek <= 13 ? 1 : clampedWeek <= 27 ? 2 : 3;
@@ -505,20 +244,16 @@ export function getPregnancyStageInfo(week: number, lang: AppLang = 'vi') {
     clampedWeek,
     month,
     trimester,
-    stageLabel:
-      lang === 'en'
-        ? `Week ${clampedWeek} · Month ${month} (Trimester ${trimester})`
-        : `Tuần ${clampedWeek} · Tháng thứ ${month} (Tam cá nguyệt ${trimester})`,
+    stageLabel: `Tuần ${clampedWeek} · Tháng thứ ${month} (Tam cá nguyệt ${trimester})`,
   };
 }
 
 export function getFetalMetricBoundsByWeek(
   key: 'bpd' | 'hc' | 'ac' | 'fl' | 'efw',
   week: number,
-  unit: string,
-  lang: AppLang = 'vi'
+  unit: string
 ) {
-  const { clampedWeek } = getPregnancyStageInfo(week, lang);
+  const { clampedWeek } = getPregnancyStageInfo(week);
   const std = FETAL_GROWTH_BY_WEEK[clampedWeek] || FETAL_GROWTH_BY_WEEK[24];
   const [minNormal, maxNormal] = std[key];
   const span = Math.max(4, maxNormal - minNormal);
@@ -532,10 +267,7 @@ export function getFetalMetricBoundsByWeek(
     maxNormal,
     dangerLow,
     dangerHigh,
-    refRange:
-      lang === 'en'
-        ? `${minNormal} – ${maxNormal} ${unit} (Week ${clampedWeek} standard)`
-        : `${minNormal} – ${maxNormal} ${unit} (Chuẩn tuần ${clampedWeek})`,
+    refRange: `${minNormal} – ${maxNormal} ${unit} (Chuẩn tuần ${clampedWeek})`,
   };
 }
 
@@ -553,8 +285,7 @@ export async function resolveAccountStorageKey(): Promise<string> {
 export function evaluateMetricByWeek(
   key: string,
   rawValue: string,
-  gestationalWeek: number = 24,
-  lang: AppLang = 'vi'
+  gestationalWeek: number = 24
 ): {
   severity: SeverityLevel;
   clinicalNote: string;
@@ -562,19 +293,18 @@ export function evaluateMetricByWeek(
 } {
   const clean = rawValue.trim();
   const lower = clean.toLowerCase();
-  const isEn = lang === 'en';
-  const { clampedWeek, month, trimester } = getPregnancyStageInfo(gestationalWeek, lang);
+  const { clampedWeek, month, trimester } = getPregnancyStageInfo(gestationalWeek);
 
   if (key === 'bpd' || key === 'hc' || key === 'ac' || key === 'fl' || key === 'efw') {
     const unit = key === 'efw' ? 'g' : 'mm';
-    const bounds = getFetalMetricBoundsByWeek(key, clampedWeek, unit, lang);
+    const bounds = getFetalMetricBoundsByWeek(key, clampedWeek, unit);
     const numMatch = clean.replace(',', '.').match(/\d+(\.\d+)?/);
     const num = numMatch ? parseFloat(numMatch[0]) : NaN;
 
     if (isNaN(num) || num <= 0) {
       return {
         severity: 'danger',
-        clinicalNote: isEn ? 'Invalid value' : 'Giá trị không hợp lệ',
+        clinicalNote: 'Giá trị không hợp lệ',
         refRange: bounds.refRange,
       };
     }
@@ -582,9 +312,7 @@ export function evaluateMetricByWeek(
     if (num < bounds.dangerLow) {
       return {
         severity: 'danger',
-        clinicalNote: isEn
-          ? `Red (< 3rd): Significantly below Week ${clampedWeek} · Month ${month} standard (${bounds.minNormal}–${bounds.maxNormal} ${unit}). Please consult your doctor for a closer check.`
-          : `Mức Đỏ (< 3rd): Thấp hơn nhiều so với chuẩn Tuần ${clampedWeek} - Tháng ${month} (${bounds.minNormal}–${bounds.maxNormal} ${unit}). Mẹ nên đi khám để bác sĩ kiểm tra kỹ hơn cho bé nhé.`,
+        clinicalNote: `Mức Đỏ (< 3rd): Thấp hơn nhiều so với chuẩn Tuần ${clampedWeek} - Tháng ${month} (${bounds.minNormal}–${bounds.maxNormal} ${unit}). Mẹ nên đi khám để bác sĩ kiểm tra kỹ hơn cho bé nhé.`,
         refRange: bounds.refRange,
       };
     }
@@ -592,9 +320,7 @@ export function evaluateMetricByWeek(
     if (num > bounds.dangerHigh) {
       return {
         severity: 'danger',
-        clinicalNote: isEn
-          ? `Red (> 97th): Significantly above Week ${clampedWeek} · Month ${month} standard (${bounds.minNormal}–${bounds.maxNormal} ${unit}). Please discuss directly with your doctor.`
-          : `Mức Đỏ (> 97th): Cao hơn nhiều so với chuẩn Tuần ${clampedWeek} - Tháng ${month} (${bounds.minNormal}–${bounds.maxNormal} ${unit}). Mẹ nên trao đổi trực tiếp với bác sĩ nhé.`,
+        clinicalNote: `Mức Đỏ (> 97th): Cao hơn nhiều so với chuẩn Tuần ${clampedWeek} - Tháng ${month} (${bounds.minNormal}–${bounds.maxNormal} ${unit}). Mẹ nên trao đổi trực tiếp với bác sĩ nhé.`,
         refRange: bounds.refRange,
       };
     }
@@ -602,9 +328,7 @@ export function evaluateMetricByWeek(
     if (num < bounds.minNormal) {
       return {
         severity: 'warning',
-        clinicalNote: isEn
-          ? `Yellow (3rd–10th): Slightly below Week ${clampedWeek} standard (${bounds.minNormal}–${bounds.maxNormal} ${unit}). Focus on nutrition and monitor at the next visit.`
-          : `Mức Vàng (3rd–10th): Hơi thấp nhẹ so với chuẩn Tuần ${clampedWeek} (${bounds.minNormal}–${bounds.maxNormal} ${unit}). Mẹ chú ý dinh dưỡng và theo dõi kỳ khám tới nhé.`,
+        clinicalNote: `Mức Vàng (3rd–10th): Hơi thấp nhẹ so với chuẩn Tuần ${clampedWeek} (${bounds.minNormal}–${bounds.maxNormal} ${unit}). Mẹ chú ý dinh dưỡng và theo dõi kỳ khám tới nhé.`,
         refRange: bounds.refRange,
       };
     }
@@ -612,27 +336,21 @@ export function evaluateMetricByWeek(
     if (num > bounds.maxNormal) {
       return {
         severity: 'warning',
-        clinicalNote: isEn
-          ? `Yellow (90th–97th): Slightly above Week ${clampedWeek} standard (${bounds.minNormal}–${bounds.maxNormal} ${unit}). Please monitor together with your doctor.`
-          : `Mức Vàng (90th–97th): Nhỉnh hơn chuẩn Tuần ${clampedWeek} (${bounds.minNormal}–${bounds.maxNormal} ${unit}). Mẹ lưu ý theo dõi thêm cùng bác sĩ nhé.`,
+        clinicalNote: `Mức Vàng (90th–97th): Nhỉnh hơn chuẩn Tuần ${clampedWeek} (${bounds.minNormal}–${bounds.maxNormal} ${unit}). Mẹ lưu ý theo dõi thêm cùng bác sĩ nhé.`,
         refRange: bounds.refRange,
       };
     }
 
     return {
       severity: 'normal',
-      clinicalNote: isEn
-        ? `Green (10th–90th): Within Week ${clampedWeek} · Month ${month} standard (${bounds.minNormal}–${bounds.maxNormal} ${unit}). Fetal growth aligns with gestational age.`
-        : `Mức Xanh (10th–90th): Đạt chuẩn Tuần ${clampedWeek} · Tháng thứ ${month} (${bounds.minNormal}–${bounds.maxNormal} ${unit}). Thai phát triển tương xứng tuổi thai.`,
+      clinicalNote: `Mức Xanh (10th–90th): Đạt chuẩn Tuần ${clampedWeek} · Tháng thứ ${month} (${bounds.minNormal}–${bounds.maxNormal} ${unit}). Thai phát triển tương xứng tuổi thai.`,
       refRange: bounds.refRange,
     };
   }
 
   if (key === 'hgb') {
     const minHgb = trimester === 2 ? 10.5 : 11.0;
-    const refText = isEn
-      ? `${minHgb.toFixed(1)} – 14.5 g/dL (Trimester ${trimester})`
-      : `${minHgb.toFixed(1)} – 14.5 g/dL (Tam cá nguyệt ${trimester})`;
+    const refText = `${minHgb.toFixed(1)} – 14.5 g/dL (Tam cá nguyệt ${trimester})`;
     const numMatch = clean.replace(',', '.').match(/\d+(\.\d+)?/);
     const num = numMatch ? parseFloat(numMatch[0]) : NaN;
 
@@ -640,26 +358,20 @@ export function evaluateMetricByWeek(
       if (num < 9.5) {
         return {
           severity: 'danger',
-          clinicalNote: isEn
-            ? `Red: Hemoglobin in month ${month} is low (${num} < 9.5 g/dL). Please consult your doctor for care advice.`
-            : `Mức Đỏ: Huyết sắc tố ở tháng thứ ${month} thấp (${num} < 9.5 g/dL). Mẹ nên đến gặp bác sĩ để được tư vấn chăm sóc phù hợp nhé.`,
+          clinicalNote: `Mức Đỏ: Huyết sắc tố ở tháng thứ ${month} thấp (${num} < 9.5 g/dL). Mẹ nên đến gặp bác sĩ để được tư vấn chăm sóc phù hợp nhé.`,
           refRange: refText,
         };
       }
       if (num < minHgb) {
         return {
           severity: 'warning',
-          clinicalNote: isEn
-            ? `Yellow: Hemoglobin is slightly low for Trimester ${trimester} (< ${minHgb} g/dL). Please check with your doctor.`
-            : `Mức Vàng: Huyết sắc tố hơi thấp nhẹ so với chuẩn Tam cá nguyệt ${trimester} (< ${minHgb} g/dL). Mẹ hãy tham khảo ý kiến bác sĩ nhé.`,
+          clinicalNote: `Mức Vàng: Huyết sắc tố hơi thấp nhẹ so với chuẩn Tam cá nguyệt ${trimester} (< ${minHgb} g/dL). Mẹ hãy tham khảo ý kiến bác sĩ nhé.`,
           refRange: refText,
         };
       }
       return {
         severity: 'normal',
-        clinicalNote: isEn
-          ? `Adequate hemoglobin for Trimester ${trimester} (≥ ${minHgb} g/dL).`
-          : `Đủ huyết sắc tố chuẩn Tam cá nguyệt ${trimester} (≥ ${minHgb} g/dL).`,
+        clinicalNote: `Đủ huyết sắc tố chuẩn Tam cá nguyệt ${trimester} (≥ ${minHgb} g/dL).`,
         refRange: refText,
       };
     }
@@ -672,81 +384,52 @@ export function evaluateMetricByWeek(
       if (num >= 0.3) {
         return {
           severity: 'danger',
-          clinicalNote: isEn
-            ? `Red: High urine protein (${num} g/L ≥ 0.3) at week ${clampedWeek} — Please see your doctor promptly to check alongside blood pressure.`
-            : `Mức Đỏ: Đạm niệu cao (${num} g/L ≥ 0.3) ở tuần ${clampedWeek} — Mẹ nên đi khám sớm để bác sĩ kiểm tra kết hợp cùng huyết áp nhé.`,
+          clinicalNote: `Mức Đỏ: Đạm niệu cao (${num} g/L ≥ 0.3) ở tuần ${clampedWeek} — Mẹ nên đi khám sớm để bác sĩ kiểm tra kết hợp cùng huyết áp nhé.`,
         };
       }
       if (num >= 0.15) {
         return {
           severity: 'warning',
-          clinicalNote: isEn
-            ? `Yellow: Trace urine protein (${num} g/L) at week ${clampedWeek} — Stay hydrated and monitor blood pressure.`
-            : `Mức Vàng: Có vết Protein niệu (${num} g/L) ở tuần ${clampedWeek} — Mẹ nhớ uống đủ nước và theo dõi huyết áp nhé.`,
+          clinicalNote: `Mức Vàng: Có vết Protein niệu (${num} g/L) ở tuần ${clampedWeek} — Mẹ nhớ uống đủ nước và theo dõi huyết áp nhé.`,
         };
       }
       return {
         severity: 'normal',
-        clinicalNote: isEn
-          ? 'Negative (< 0.15 g/L) — Normal urinalysis.'
-          : 'Âm tính (< 0.15 g/L) — Chỉ số nước tiểu bình thường.',
+        clinicalNote: 'Âm tính (< 0.15 g/L) — Chỉ số nước tiểu bình thường.',
       };
     }
-    if (lower.includes('++') || lower.includes('+++')) {
-      return {
-        severity: 'danger',
-        clinicalNote: isEn
-          ? 'Red: High urine protein — Please visit your doctor soon.'
-          : 'Mức Đỏ: Đạm niệu cao — Mẹ nên đi khám sớm nhé.',
-      };
+    if (lower.includes('positive') || lower.includes('dương tính') || lower.includes('++') || lower.includes('+++')) {
+      return { severity: 'danger', clinicalNote: 'Mức Đỏ: Đạm niệu cao — Mẹ nên đi khám sớm nhé.' };
     }
     if (lower.includes('vết') || lower.includes('trace') || lower.includes('+')) {
-      return {
-        severity: 'warning',
-        clinicalNote: isEn
-          ? 'Yellow: Trace urine protein — Monitor and recheck.'
-          : 'Mức Vàng: Có vết Protein niệu — Cần theo dõi và kiểm tra lại.',
-      };
+      return { severity: 'warning', clinicalNote: 'Mức Vàng: Có vết Protein niệu — Cần theo dõi và kiểm tra lại.' };
     }
-    return {
-      severity: 'normal',
-      clinicalNote: isEn ? 'Negative — Normal' : 'Âm tính (Negative) — Bình thường',
-    };
+    return { severity: 'normal', clinicalNote: 'Âm tính (Negative) — Bình thường' };
   }
 
   if (key === 'glu') {
     const numMatch = clean.replace(',', '.').match(/\d+(\.\d+)?/);
     const num = numMatch ? parseFloat(numMatch[0]) : NaN;
     if (!isNaN(num)) {
-      if (num >= 5.6) {
-        return {
-          severity: 'danger',
-          clinicalNote: isEn
-            ? `Red: High fasting glucose (${num} ≥ 5.6 mmol/L) at week ${clampedWeek} — Please see your doctor for specialist evaluation.`
-            : `Mức Đỏ: Đường huyết lúc đói cao (${num} ≥ 5.6 mmol/L) ở tuần ${clampedWeek} — Mẹ nên đến gặp bác sĩ để kiểm tra chuyên sâu hơn nhé.`,
-        };
-      }
-      if (num >= 5.1) {
+      const refRange = '3.9–5.5 mmol/L (theo khoảng tham chiếu trên phiếu)';
+      if (num < 3.9) {
         return {
           severity: 'warning',
-          clinicalNote: isEn
-            ? `Yellow: Fasting glucose slightly elevated (${num} ≥ 5.1 mmol/L) — Limit refined carbs/sugar and consult your doctor.`
-            : `Mức Vàng: Đường huyết lúc đói vượt nhẹ ngưỡng chuẩn (${num} ≥ 5.1 mmol/L) — Mẹ nên hạn chế tinh bột/đường và trao đổi với bác sĩ nhé.`,
+          clinicalNote: `GLU ${num} mmol/L thấp hơn khoảng tham chiếu trên phiếu (3.9–5.5). Bác sĩ cần đối chiếu với loại xét nghiệm.`,
+          refRange,
         };
       }
-      if (num < 3.3) {
+      if (num > 5.5) {
         return {
           severity: 'warning',
-          clinicalNote: isEn
-            ? `Low fasting glucose (${num} < 3.3 mmol/L) — Ensure adequate balanced meals.`
-            : `Đường huyết lúc đói thấp (${num} < 3.3 mmol/L) — Mẹ lưu ý ăn uống đầy đủ nhé.`,
+          clinicalNote: `GLU ${num} mmol/L cao hơn khoảng tham chiếu trên phiếu (3.9–5.5). Điều này không tự xác định tiểu đường thai kỳ; hãy trao đổi với bác sĩ về loại xét nghiệm.`,
+          refRange,
         };
       }
       return {
         severity: 'normal',
-        clinicalNote: isEn
-          ? `Stable fasting glucose (${num} < 5.1 mmol/L).`
-          : `Đường huyết lúc đói ổn định (${num} < 5.1 mmol/L).`,
+        clinicalNote: `GLU ${num} mmol/L nằm trong khoảng tham chiếu trên phiếu (3.9–5.5).`,
+        refRange,
       };
     }
   }
@@ -759,193 +442,99 @@ export function evaluateMetricByWeek(
       if (sys >= 140 || dia >= 90 || sys < 90) {
         return {
           severity: 'danger',
-          clinicalNote: isEn
-            ? `Red: Blood pressure (${clean} mmHg) is outside the stable range — Rest and see a doctor promptly.`
-            : `Mức Đỏ: Huyết áp (${clean} mmHg) nằm ngoài khoảng ổn định — Mẹ hãy nghỉ ngơi và sớm đến gặp bác sĩ nhé.`,
+          clinicalNote: `Mức Đỏ: Huyết áp (${clean} mmHg) nằm ngoài khoảng ổn định — Mẹ hãy nghỉ ngơi và sớm đến gặp bác sĩ nhé.`,
         };
       }
       if (sys >= 130 || dia >= 85) {
         return {
           severity: 'warning',
-          clinicalNote: isEn
-            ? `Yellow: Blood pressure mildly elevated (${clean} mmHg) — Rest, reduce salt, and monitor daily.`
-            : `Mức Vàng: Huyết áp chớm cao (${clean} mmHg) — Mẹ nên nghỉ ngơi, ăn nhạt và đo lại hàng ngày nhé.`,
+          clinicalNote: `Mức Vàng: Huyết áp chớm cao (${clean} mmHg) — Mẹ nên nghỉ ngơi, ăn nhạt và đo lại hàng ngày nhé.`,
         };
       }
     }
-    return {
-      severity: 'normal',
-      clinicalNote: isEn
-        ? 'Stable blood pressure (< 130/85 mmHg).'
-        : 'Huyết áp ổn định (< 130/85 mmHg).',
-    };
+    return { severity: 'normal', clinicalNote: 'Huyết áp ổn định (< 130/85 mmHg).' };
   }
 
   if (key === 'leu') {
-    if (lower.includes('dương') || lower.includes('pos') || lower.includes('+') || (parseFloat(clean) || 0) > 25) {
-      return {
-        severity: 'warning',
-        clinicalNote: isEn
-          ? 'Positive urine leukocytes — Discuss with your doctor'
-          : 'Bạch cầu niệu dương tính — Cần trao đổi thêm với bác sĩ',
-      };
+    if (lower.includes('positive') || lower.includes('dương') || lower.includes('+') || (parseFloat(clean) || 0) > 25) {
+      return { severity: 'warning', clinicalNote: 'Bạch cầu niệu dương tính — Cần trao đổi thêm với bác sĩ' };
     }
-    return {
-      severity: 'normal',
-      clinicalNote: isEn ? 'Negative — Normal' : 'Âm tính — Bình thường',
-    };
+    return { severity: 'normal', clinicalNote: 'Âm tính — Bình thường' };
   }
 
   const numMatch = clean.replace(',', '.').match(/\d+(\.\d+)?/);
   const num = numMatch ? parseFloat(numMatch[0]) : NaN;
-  if (isNaN(num)) {
-    return {
-      severity: 'normal',
-      clinicalNote: isEn ? 'Within physiological range' : 'Trong giới hạn sinh lý',
-    };
-  }
+  if (isNaN(num)) return { severity: 'normal', clinicalNote: 'Trong giới hạn sinh lý' };
 
   switch (key) {
     case 'fhr':
       if (num < 110 || num > 170) {
-        return {
-          severity: 'danger',
-          clinicalNote: isEn
-            ? 'Red: Fetal heart rate outside 110–170 bpm range, seek prompt evaluation'
-            : 'Mức Đỏ: Nhịp tim thai ngoài ngưỡng 110–170 bpm, mẹ nên đi khám ngay nhé',
-        };
+        return { severity: 'danger', clinicalNote: 'Mức Đỏ: Nhịp tim thai ngoài ngưỡng 110–170 bpm, mẹ nên đi khám ngay nhé' };
       }
       if (num < 120 || num > 160) {
-        return {
-          severity: 'warning',
-          clinicalNote: isEn
-            ? 'Yellow: Fetal heart rate mildly outside 120–160 bpm, continue monitoring'
-            : 'Mức Vàng: Nhịp tim thai lệch nhẹ ngưỡng 120–160 bpm, cần theo dõi thêm',
-        };
+        return { severity: 'warning', clinicalNote: 'Mức Vàng: Nhịp tim thai lệch nhẹ ngưỡng 120–160 bpm, cần theo dõi thêm' };
       }
-      return {
-        severity: 'normal',
-        clinicalNote: isEn
-          ? 'Regular fetal heart rate within normal range (120–160 bpm)'
-          : 'Nhịp tim thai đều rõ, đáp ứng tốt (120–160 bpm)',
-      };
+      return { severity: 'normal', clinicalNote: 'Nhịp tim thai đều rõ, đáp ứng tốt (120–160 bpm)' };
 
     case 'afi':
-      if (num < 50 || num > 240) {
-        return {
-          severity: 'danger',
-          clinicalNote: isEn
-            ? 'Red: Amniotic fluid index significantly abnormal (< 50mm or > 240mm), see a doctor promptly'
-            : 'Mức Đỏ: Chỉ số nước ối lệch nhiều (< 50mm hoặc > 240mm), mẹ nên đi khám sớm nhé',
-        };
+      if (num < 5 || num > 24) {
+        return { severity: 'danger', clinicalNote: 'AFI ngoài khoảng tham khảo 5–24 cm; hãy trao đổi với bác sĩ để đối chiếu trên phiếu.', refRange: '5–24 cm' };
       }
-      if (num < 80 || num > 180) {
-        return {
-          severity: 'warning',
-          clinicalNote: isEn
-            ? 'Yellow: Amniotic fluid mildly outside 80–180 mm — Remember to stay well hydrated'
-            : 'Mức Vàng: Nước ối lệch nhẹ khoảng 80–180 mm — Mẹ nhớ uống đủ nước nhé',
-        };
+      if (num < 8 || num > 18) {
+        return { severity: 'warning', clinicalNote: 'AFI gần ngoài khoảng tham khảo thường dùng 8–18 cm; hãy trao đổi với bác sĩ.', refRange: '5–24 cm' };
       }
-      return {
-        severity: 'normal',
-        clinicalNote: isEn
-          ? 'Normal amniotic fluid volume (80–180 mm)'
-          : 'Lượng nước ối bình thường (80–180 mm)',
-      };
+      return { severity: 'normal', clinicalNote: 'AFI nằm trong khoảng tham khảo thường dùng 8–18 cm.', refRange: '5–24 cm' };
 
     case 'wbc':
       if (num > 15.0 || num < 3.5) {
-        return {
-          severity: 'danger',
-          clinicalNote: isEn
-            ? 'Red: White blood cell count significantly off normal range, consult your doctor'
-            : 'Mức Đỏ: Bạch cầu lệch nhiều so với chuẩn, mẹ nên nhờ bác sĩ kiểm tra nhé',
-        };
+        return { severity: 'danger', clinicalNote: 'Mức Đỏ: Bạch cầu lệch nhiều so với chuẩn, mẹ nên nhờ bác sĩ kiểm tra nhé' };
       }
       if (num > 11.0 || num < 4.5) {
-        return {
-          severity: 'warning',
-          clinicalNote: isEn
-            ? 'Yellow: Mild physiological WBC variation in pregnancy'
-            : 'Mức Vàng: Bạch cầu thay đổi nhẹ sinh lý thai kỳ',
-        };
+        return { severity: 'warning', clinicalNote: 'Mức Vàng: Bạch cầu thay đổi nhẹ sinh lý thai kỳ' };
       }
-      return {
-        severity: 'normal',
-        clinicalNote: isEn
-          ? 'Normal white blood cell count (4.5–11.0 G/L)'
-          : 'Số lượng bạch cầu bình thường (4.5–11.0 G/L)',
-      };
+      return { severity: 'normal', clinicalNote: 'Số lượng bạch cầu bình thường (4.5–11.0 G/L)' };
 
     case 'ph':
       if (num < 4.5 || num > 8.0) {
-        return {
-          severity: 'warning',
-          clinicalNote: isEn
-            ? 'Urine pH outside 5.0–7.5 range'
-            : 'Độ pH nước tiểu lệch ngưỡng 5.0–7.5',
-        };
+        return { severity: 'warning', clinicalNote: 'Độ pH nước tiểu lệch ngưỡng 5.0–7.5' };
       }
-      return {
-        severity: 'normal',
-        clinicalNote: isEn
-          ? 'Normal urine pH (5.0–7.5)'
-          : 'Độ pH nước tiểu bình thường (5.0–7.5)',
-      };
+      return { severity: 'normal', clinicalNote: 'Độ pH nước tiểu bình thường (5.0–7.5)' };
 
     default:
-      return {
-        severity: 'normal',
-        clinicalNote: isEn ? 'Stable for gestational age' : 'Ổn định theo tuổi thai',
-      };
+      return { severity: 'normal', clinicalNote: 'Ổn định theo tuổi thai' };
   }
 }
 
 export function summarizeAnalysisState(
   metrics: MedicalMetric[],
   fileName: string,
-  gestationalWeek: number = 24,
-  lang: AppLang = 'vi'
+  gestationalWeek: number = 24
 ) {
-  const { stageLabel } = getPregnancyStageInfo(gestationalWeek, lang);
+  const { stageLabel } = getPregnancyStageInfo(gestationalWeek);
   const dangerList = metrics.filter((m) => m.severity === 'danger');
   const warningList = metrics.filter((m) => m.severity === 'warning');
-  const isEn = lang === 'en';
 
   if (dangerList.length > 0) {
-    const details = dangerList
-      .map((m) => `${localizeMetricLabel(m.key, m.label, lang)}: ${m.value} ${m.unit}`)
-      .join('; ');
+    const details = dangerList.map((m) => `${m.label}: ${m.value} ${m.unit}`).join('; ');
     return {
       overallSeverity: 'danger' as SeverityLevel,
-      doctorConclusion: isEn
-        ? `[${stageLabel}] — RED: Detected ${dangerList.length} metric(s) outside safe bounds [${details}]${
-            warningList.length > 0 ? ` and ${warningList.length} metric(s) to monitor` : ''
-          }. Please visit your obstetrician promptly for direct evaluation.`
-        : `[Đối chiếu chuẩn ${stageLabel}] — MỨC ĐỎ: Phát hiện ${dangerList.length} chỉ số nằm ngoài ngưỡng an toàn [${details}]${
-            warningList.length > 0 ? ` và ${warningList.length} chỉ số cần theo dõi` : ''
-          }. Mẹ nên sớm đến cơ sở y tế để bác sĩ chuyên khoa trực tiếp kiểm tra và tư vấn nhé.`,
+      doctorConclusion: `[Đối chiếu chuẩn ${stageLabel}] — MỨC ĐỎ: Phát hiện ${dangerList.length} chỉ số nằm ngoài ngưỡng an toàn [${details}]${
+        warningList.length > 0 ? ` và ${warningList.length} chỉ số cần theo dõi` : ''
+      }. Mẹ nên sớm đến cơ sở y tế để bác sĩ chuyên khoa trực tiếp kiểm tra và tư vấn nhé.`,
     };
   }
 
   if (warningList.length > 0) {
-    const details = warningList
-      .map((m) => `${localizeMetricLabel(m.key, m.label, lang)}: ${m.value} ${m.unit}`)
-      .join('; ');
+    const details = warningList.map((m) => `${m.label}: ${m.value} ${m.unit}`).join('; ');
     return {
       overallSeverity: 'warning' as SeverityLevel,
-      doctorConclusion: isEn
-        ? `[${stageLabel}] — YELLOW: ${warningList.length} metric(s) require closer follow-up [${details}]. Rest well, maintain balanced nutrition, and discuss at your next visit.`
-        : `[Đối chiếu chuẩn ${stageLabel}] — MỨC VÀNG: Có ${warningList.length} chỉ số cần lưu ý theo dõi thêm [${details}]. Mẹ hãy giữ tinh thần thoải mái, ăn uống nghỉ ngơi điều độ và trao đổi với bác sĩ trong kỳ khám tới nhé.`,
+      doctorConclusion: `[Đối chiếu chuẩn ${stageLabel}] — MỨC VÀNG: Có ${warningList.length} chỉ số cần lưu ý theo dõi thêm [${details}]. Mẹ hãy giữ tinh thần thoải mái, ăn uống nghỉ ngơi điều độ và trao đổi với bác sĩ trong kỳ khám tới nhé.`,
     };
   }
 
   return {
     overallSeverity: 'normal' as SeverityLevel,
-    doctorConclusion: isEn
-      ? `[${stageLabel}] — GREEN: All ${metrics.length} metrics from "${fileName}" are within normal ranges for your gestational week.`
-      : `[Đối chiếu chuẩn ${stageLabel}] — MỨC XANH: Tất cả ${metrics.length} chỉ số từ "${fileName}" đều nằm trong khoảng chuẩn của tuần thai hiện tại. Mẹ và bé đang phát triển rất tốt!`,
+    doctorConclusion: `[Đối chiếu chuẩn ${stageLabel}] — MỨC XANH: Tất cả ${metrics.length} chỉ số từ "${fileName}" đều nằm trong khoảng chuẩn của tuần thai hiện tại. Mẹ và bé đang phát triển rất tốt!`,
   };
 }
 
@@ -955,19 +544,38 @@ function buildMetricByWeek(
   value: string,
   unit: string,
   defaultRefRange: string,
-  gestationalWeek: number,
-  lang: AppLang = 'vi'
+  gestationalWeek: number
 ): MedicalMetric {
-  const evalResult = evaluateMetricByWeek(key, value, gestationalWeek, lang);
+  const normalized = normalizeMetricValueAndUnit(key, value, unit);
+  const evalResult = evaluateMetricByWeek(key, normalized.value, gestationalWeek);
   return {
     key,
-    label: localizeMetricLabel(key, label, lang),
-    value,
-    unit,
+    label,
+    value: normalized.value,
+    unit: normalized.unit,
     refRange: evalResult.refRange || defaultRefRange,
     severity: evalResult.severity,
     clinicalNote: evalResult.clinicalNote,
   };
+}
+
+function normalizeMetricValueAndUnit(
+  key: string,
+  value: string,
+  unit: string
+): { value: string; unit: string } {
+  if (key !== 'afi') return { value, unit };
+
+  const numericMatch = value.replace(',', '.').match(/\d+(?:\.\d+)?/);
+  if (!numericMatch) return { value, unit: 'cm' };
+
+  const numericValue = Number(numericMatch[0]);
+  const sourceUnit = `${value} ${unit}`.toLowerCase();
+  const valueInCm = sourceUnit.includes('mm') || (!sourceUnit.includes('cm') && numericValue > 40)
+    ? numericValue / 10
+    : numericValue;
+
+  return { value: String(Number(valueInCm.toFixed(2))), unit: 'cm' };
 }
 
 function detectWeekFromFileName(fileName: string): number {
@@ -982,24 +590,269 @@ function detectWeekFromFileName(fileName: string): number {
   return 24;
 }
 
+const RAW_TEXT_METRIC_DETAILS: Record<string, { label: string; unit: string; ref: string }> = {
+  bpd: { label: 'Đường kính lưỡng đỉnh (BPD)', unit: 'mm', ref: '' },
+  hc: { label: 'Chu vi đầu (HC)', unit: 'mm', ref: '' },
+  ac: { label: 'Chu vi vòng bụng (AC)', unit: 'mm', ref: '' },
+  fl: { label: 'Chiều dài xương đùi (FL)', unit: 'mm', ref: '' },
+  efw: { label: 'Cân nặng thai ước tính (EFW)', unit: 'g', ref: '' },
+  crl: { label: 'Chiều dài đầu mông (CRL)', unit: 'mm', ref: '' },
+  nt: { label: 'Độ mờ da gáy (NT)', unit: 'mm', ref: '' },
+  afi: { label: 'Chỉ số nước ối (AFI)', unit: 'cm', ref: '' },
+  fhr: { label: 'Nhịp tim thai (FHR)', unit: 'bpm', ref: '' },
+  weight: { label: 'Cân nặng mẹ', unit: 'kg', ref: '' },
+  bp: { label: 'Huyết áp mẹ', unit: 'mmHg', ref: '< 130/85 mmHg' },
+  hgb: { label: 'Hemoglobin máu (HGB)', unit: 'g/dL', ref: '' },
+  wbc: { label: 'Bạch cầu máu (WBC)', unit: 'G/L', ref: '4.5–11.0 G/L' },
+  glu: { label: 'Đường huyết (GLU)', unit: 'mmol/L', ref: '3.9–5.5 mmol/L theo phiếu' },
+  pro: { label: 'Protein niệu (PRO)', unit: 'g/L', ref: '' },
+  ph: { label: 'Độ pH nước tiểu', unit: '', ref: '5.0–7.5' },
+  leu: { label: 'Bạch cầu niệu (LEU)', unit: '', ref: '' },
+};
+
+function normalizeOcrTextForSearch(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[đĐ]/g, 'd')
+    .toLowerCase();
+}
+
+function parseRawTextMetricValues(rawText: string): Record<string, string> {
+  if (!rawText.trim()) return {};
+
+  const normalizedText = normalizeOcrTextForSearch(rawText);
+  const rules: Array<{
+    key: string;
+    labelPattern: string;
+    min: number;
+    max: number;
+    unit: string;
+  }> = [
+    { key: 'bpd', labelPattern: 'duong\\s*kinh\\s*(?:luong\\s*)?dinh|dk\\s*luong\\s*dinh|dkld|\\bb\\s*\\.?\\s*p\\s*\\.?\\s*d\\.?\\b', min: 10, max: 120, unit: 'mm' },
+    { key: 'hc', labelPattern: 'chu\\s*vi\\s*(?:vong\\s*)?dau|cv\\s*dau|\\bh\\s*\\.?\\s*c\\.?\\b', min: 50, max: 400, unit: 'mm' },
+    { key: 'ac', labelPattern: 'chu\\s*vi\\s*(?:vong\\s*)?bung|cv\\s*bung|\\ba\\s*\\.?\\s*c\\.?\\b', min: 50, max: 450, unit: 'mm' },
+    { key: 'fl', labelPattern: 'chieu\\s*dai\\s*xuong\\s*dui|cd\\s*xuong\\s*dui|cdxd|\\bf\\s*\\.?\\s*l\\.?\\b', min: 5, max: 95, unit: 'mm' },
+    { key: 'efw', labelPattern: 'can\\s*nang\\s*(?:thai\\s*)?uoc\\s*tinh|trong\\s*luong\\s*thai|\\be\\s*\\.?\\s*f\\s*\\.?\\s*w\\.?\\b', min: 50, max: 6000, unit: 'g' },
+    { key: 'crl', labelPattern: 'chieu\\s*dai\\s*dau\\s*mong|cd\\s*dau\\s*mong|\\bc\\s*\\.?\\s*r\\s*\\.?\\s*l\\.?\\b', min: 5, max: 120, unit: 'mm' },
+    { key: 'nt', labelPattern: 'do\\s*mo\\s*da\\s*gay|khoang\\s*sang\\s*sau\\s*gay|dmdg|\\bn\\s*\\.?\\s*t\\.?\\b', min: 0.5, max: 10, unit: 'mm' },
+    { key: 'afi', labelPattern: 'chi\\s*so\\s*(?:nuoc\\s*)?oi|\\ba\\s*\\.?\\s*f\\s*\\.?\\s*i\\.?\\b', min: 2, max: 35, unit: 'cm' },
+    { key: 'fhr', labelPattern: 'nhip\\s*tim(?:\\s*thai)?|tim\\s*thai|\\bf\\s*\\.?\\s*h\\s*\\.?\\s*r\\.?\\b', min: 80, max: 220, unit: 'bpm' },
+    { key: 'weight', labelPattern: 'can\\s*nang\\s*(?:me|thai\\s*phu)|\\bweight\\b|\\bwt\\b', min: 30, max: 200, unit: 'kg' },
+    { key: 'hgb', labelPattern: '\\bhgb\\b|\\bhemoglobin\\b|\\bhb\\b', min: 3, max: 25, unit: 'g/dL' },
+    { key: 'wbc', labelPattern: '\\bwbc\\b|bach\\s*cau', min: 0.1, max: 100, unit: 'G/L' },
+    { key: 'glu', labelPattern: '\\bglu\\b|\\bglucose\\b|duong\\s*huyet', min: 1, max: 40, unit: 'mmol/L' },
+    { key: 'pro', labelPattern: '\\bprotein\\b|\\bpro\\b', min: 0, max: 20, unit: 'g/L' },
+    { key: 'ph', labelPattern: '\\bp\\s*h\\b|do\\s*p\\s*h', min: 0, max: 14, unit: '' },
+    { key: 'leu', labelPattern: '\\bleu\\b|\\bleukocytes\\b|bach\\s*cau\\s*nieu', min: 0, max: 1000, unit: '' },
+  ];
+
+  const normalizeNumber = (value: string, key: string): number => {
+    let normalized = value.replace(/\s/g, '');
+    if (normalized.includes('.') && normalized.includes(',')) {
+      const decimalSeparator = normalized.lastIndexOf('.') > normalized.lastIndexOf(',') ? '.' : ',';
+      const thousandsSeparator = decimalSeparator === '.' ? ',' : '.';
+      normalized = normalized.split(thousandsSeparator).join('');
+      if (decimalSeparator === ',') normalized = normalized.replace(',', '.');
+    } else if (key === 'efw' && /^[0-9]{1,2}[.,][0-9]{3}$/.test(normalized)) {
+      normalized = normalized.replace(/[.,]/, '');
+    } else {
+      normalized = normalized.replace(',', '.');
+    }
+    return Number(normalized);
+  };
+
+  const values: Record<string, string> = {};
+  const bpMatch = normalizedText.match(
+    /(?:huyet\s*ap|blood\s*pressure|\bbp\b|\bta\b)[^0-9]{0,35}(\d{2,3})\s*\/\s*(\d{2,3})/i
+  );
+  if (bpMatch) values.bp = `${bpMatch[1]}/${bpMatch[2]}`;
+
+  const unitPattern = '(mmol\\/?l|mg\\/?dl|g\\/?dl|g\\/?l|mm|cm|gr|gram|kg|bpm|cells\\/?ul)?';
+  for (const rule of rules) {
+    const pattern = new RegExp(
+      `(?:${rule.labelPattern})[^0-9\\r\\n]{0,35}([0-9]+(?:[.,][0-9]+)?)\\s*${unitPattern}`,
+      'gi'
+    );
+    let match: RegExpExecArray | null;
+    while ((match = pattern.exec(normalizedText)) !== null) {
+      let value = normalizeNumber(match[1], rule.key);
+      const sourceUnit = (match[2] || '').toLowerCase();
+      if (!Number.isFinite(value)) continue;
+
+      if (rule.key === 'efw') {
+        if (sourceUnit === 'kg') value *= 1000;
+      } else if (rule.key === 'afi') {
+        if (sourceUnit === 'mm' || value > 40) value /= 10;
+      } else if (rule.unit === 'mm' && sourceUnit === 'cm') {
+        value *= 10;
+      } else if (rule.key === 'hgb' && sourceUnit === 'g/l') {
+        value /= 10;
+      } else if (rule.key === 'glu' && sourceUnit === 'mg/dl') {
+        value /= 18;
+      }
+
+      if (value < rule.min || value > rule.max) continue;
+      values[rule.key] = String(Number(value.toFixed(2)));
+      break;
+    }
+  }
+
+  const qualitativeRules: Array<{ key: string; labelPattern: string }> = [
+    { key: 'pro', labelPattern: '\\bprotein\\b|\\bpro\\b' },
+    { key: 'leu', labelPattern: '\\bleu\\b|\\bleukocytes\\b|bach\\s*cau\\s*nieu' },
+  ];
+  for (const rule of qualitativeRules) {
+    if (values[rule.key]) continue;
+    const qualitativePattern = new RegExp(
+      `(?:${rule.labelPattern})[^0-9\\r\\n]{0,35}(negative|neg\\b|am\\s*tinh|trace|positive|pos\\b|duong\\s*tinh|\\+{1,3})`,
+      'i'
+    );
+    const qualitativeMatch = normalizedText.match(qualitativePattern);
+    if (!qualitativeMatch) continue;
+    const result = qualitativeMatch[1];
+    values[rule.key] = /negative|neg\b|am\s*tinh/i.test(result)
+      ? 'negative'
+      : /trace/i.test(result)
+        ? 'trace'
+        : 'positive';
+  }
+
+  return values;
+}
+
+function normalizeDateToIso(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const text = value.trim();
+  const isoMatch = text.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  const dmyMatch = text.match(/^(\d{1,2})[/.\-](\d{1,2})[/.\-](\d{4})$/);
+  const match = isoMatch
+    ? { year: Number(isoMatch[1]), month: Number(isoMatch[2]), day: Number(isoMatch[3]) }
+    : dmyMatch
+      ? { year: Number(dmyMatch[3]), month: Number(dmyMatch[2]), day: Number(dmyMatch[1]) }
+      : null;
+  if (!match) return undefined;
+
+  const parsed = new Date(Date.UTC(match.year, match.month - 1, match.day));
+  if (
+    parsed.getUTCFullYear() !== match.year ||
+    parsed.getUTCMonth() !== match.month - 1 ||
+    parsed.getUTCDate() !== match.day
+  ) return undefined;
+  return `${match.year}-${String(match.month).padStart(2, '0')}-${String(match.day).padStart(2, '0')}`;
+}
+
+function formatIsoDateAsDmy(value?: string): string {
+  const isoDate = normalizeDateToIso(value);
+  if (!isoDate) return '';
+  const [year, month, day] = isoDate.split('-');
+  return `${day}/${month}/${year}`;
+}
+
+function parseCheckupDateFromRawText(rawText: string): string | undefined {
+  const normalizedText = normalizeOcrTextForSearch(rawText);
+  const datePattern = /(?:ngay\s*(?:thuc\s*hien|kham|sieu\s*am|lay\s*mau)|exam(?:ination)?\s*date|procedure\s*date)[^0-9]{0,32}(\d{1,2}[/.\-]\d{1,2}[/.\-]\d{4})/gi;
+  let match: RegExpExecArray | null;
+  while ((match = datePattern.exec(normalizedText)) !== null) {
+    const date = normalizeDateToIso(match[1]);
+    if (date) return date;
+  }
+  return undefined;
+}
+
+function isMetricEstimatedFromRawText(rawText: string, key: string): boolean {
+  if (key !== 'hc' || !rawText) return false;
+  const normalizedText = normalizeOcrTextForSearch(rawText);
+  const hcPattern = /(?:chu\s*vi\s*(?:vong\s*)?dau|cv\s*dau|\bh\s*\.?\s*c\.?\b)[^0-9\r\n]{0,35}\d+(?:[.,]\d+)?/gi;
+  let match: RegExpExecArray | null;
+  while ((match = hcPattern.exec(normalizedText)) !== null) {
+    const context = normalizedText.slice(match.index, match.index + match[0].length + 120);
+    if (/noi\s*suy|uoc\s*tinh|estimated|interpolat|chua\s*do|khong\s*do/.test(context)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function markEstimatedMetrics(metrics: MedicalMetric[], rawText: string): MedicalMetric[] {
+  return metrics.map((metric) => {
+    if (!metric.isEstimated && !isMetricEstimatedFromRawText(rawText, metric.key)) return metric;
+    return {
+      ...metric,
+      isEstimated: true,
+      severity: 'warning',
+      clinicalNote: 'Phiếu ghi đây là giá trị ước tính/nội suy, chưa được đo xác nhận; không dùng giá trị này như số đo thật.',
+    };
+  });
+}
+
+function buildConfirmedCheckupNotes(fileName: string, metrics: MedicalMetric[]): string {
+  const structuredKeys = new Set(['bpd', 'hc', 'ac', 'fl', 'efw', 'weight', 'bp']);
+  const additionalValues = metrics
+    .filter((metric) => metric.value.trim() && (!structuredKeys.has(metric.key) || metric.isEstimated))
+    .map((metric) => {
+      const unit = metric.unit ? ` ${metric.unit}` : '';
+      const estimate = metric.isEstimated ? ' (ước tính/nội suy, chưa đo xác nhận)' : '';
+      return `${metric.label}: ${metric.value}${unit}${estimate}`;
+    });
+
+  const notes = [`Phiếu khám cận lâm sàng: ${fileName}`];
+  if (additionalValues.length > 0) {
+    notes.push(
+      `Chỉ số đã xác nhận từ phiếu (API hiện chưa có trường dữ liệu riêng): ${additionalValues.join('; ')}`
+    );
+  }
+  return notes.join('\n').slice(0, 4000);
+}
+
+function addRawTextMetrics(
+  metrics: MedicalMetric[],
+  rawTextValues: Record<string, string>,
+  gestationalWeek: number
+): MedicalMetric[] {
+  const merged = [...metrics];
+  for (const [key, value] of Object.entries(rawTextValues)) {
+    const existingIndex = merged.findIndex((metric) => metric.key === key);
+    const details = RAW_TEXT_METRIC_DETAILS[key];
+    if (!details) continue;
+
+    const parsedMetric = buildMetricByWeek(
+      key,
+      details.label,
+      value,
+      details.unit,
+      details.ref,
+      gestationalWeek
+    );
+    if (existingIndex === -1) {
+      merged.push(parsedMetric);
+    } else if (!merged[existingIndex].value.trim()) {
+      merged[existingIndex] = parsedMetric;
+    }
+  }
+  return merged;
+}
+
 function parseBackendIngestResult(
   payload: any,
   fileName: string,
   fallbackWeek: number = 24,
-  lang: AppLang = 'vi'
+  includeEmpty = false
 ): MedicalAnalysisResult | null {
   if (!payload || typeof payload !== 'object') return null;
-  const isEn = lang === 'en';
   const rawAnalysis =
+    payload.ocr_raw_payload ||
     payload.analysis ||
     payload.extracted_data ||
     payload.biometric_data ||
     payload.result ||
     payload.data ||
     payload;
-
-  const weekFromDays = rawAnalysis?.gestational_age_days
-    ? Math.floor(Number(rawAnalysis.gestational_age_days) / 7)
+  const detectedGaDays = Number(
+    rawAnalysis?.gestational_age_days ?? rawAnalysis?.extracted_fields?.gestational_age_days ?? 0
+  );
+  const weekFromDays = detectedGaDays >= 14 && detectedGaDays <= 310
+    ? Math.floor(detectedGaDays / 7)
     : 0;
 
   const week =
@@ -1011,36 +864,53 @@ function parseBackendIngestResult(
         fallbackWeek
     ) ||
     detectWeekFromFileName(fileName);
-  const { clampedWeek, stageLabel } = getPregnancyStageInfo(week, lang);
+  const { clampedWeek, stageLabel } = getPregnancyStageInfo(week);
+  const rawText = String(
+    rawAnalysis?.raw_text ??
+      rawAnalysis?.ocr_raw_payload?.raw_text ??
+      rawAnalysis?.payload?.raw_text ??
+      payload?.raw_text ??
+      ''
+  );
+  const rawTextValues = parseRawTextMetricValues(rawText);
+  const checkupDate =
+    normalizeDateToIso(
+      rawAnalysis?.checkup_date ??
+        rawAnalysis?.exam_date ??
+        rawAnalysis?.examination_date ??
+        rawAnalysis?.clinical_sections?.administrative_info?.visit_date ??
+        rawAnalysis?.performed_at ??
+        rawAnalysis?.extracted_fields?.exam_date ??
+        rawAnalysis?.ocr_raw_payload?.extracted_fields?.exam_date
+    ) || parseCheckupDateFromRawText(rawText);
 
   if (Array.isArray(rawAnalysis?.metrics) && rawAnalysis.metrics.length > 0) {
-    const metrics: MedicalMetric[] = rawAnalysis.metrics.map((m: any) =>
-      buildMetricByWeek(
+    const parsedMetrics: MedicalMetric[] = rawAnalysis.metrics.map((m: any) => ({
+      ...buildMetricByWeek(
         String(m.key || m.code || 'metric').toLowerCase(),
-        String(m.label || m.name || m.key || (isEn ? 'Metric' : 'Chỉ số')),
+        String(m.label || m.name || m.key || 'Chỉ số'),
         String(m.value ?? ''),
         String(m.unit ?? ''),
         String(m.refRange || m.ref_range || ''),
-        clampedWeek,
-        lang
-      )
+        clampedWeek
+      ),
+      isEstimated: Boolean(m.isEstimated ?? m.is_estimated ?? m.estimated),
+    }));
+    const metrics = markEstimatedMetrics(
+      addRawTextMetrics(parsedMetrics, rawTextValues, clampedWeek),
+      rawText
     );
-    const evalState = summarizeAnalysisState(metrics, fileName, clampedWeek, lang);
+    const evalState = summarizeAnalysisState(metrics, fileName, clampedWeek);
     return {
       recordType:
         rawAnalysis.recordType ||
         rawAnalysis.record_type ||
-        (isEn
-          ? 'Prenatal Checkup & Paraclinical Lab Report'
-          : 'Phiếu Khám Thai & Xét Nghiệm Cận Lâm Sàng'),
+        'Phiếu Khám Thai & Xét Nghiệm Cận Lâm Sàng',
+      checkupDate,
       gestationalWeek: clampedWeek,
-      gestationalDays: Number(rawAnalysis.gestationalDays ?? rawAnalysis.gestational_days ?? 0),
+      gestationalDays: Number(rawAnalysis.gestationalDays ?? rawAnalysis.gestational_days ?? detectedGaDays % 7),
       gestationalAge: stageLabel,
-      summary:
-        rawAnalysis.summary ||
-        (isEn
-          ? `Extracted from Ingest pipeline (${stageLabel}).`
-          : `Đã trích xuất từ hệ thống Ingest (${stageLabel}).`),
+      summary: rawAnalysis.summary || `Đã trích xuất từ hệ thống Ingest (${stageLabel}).`,
       doctorConclusion:
         rawAnalysis.explanation_patient ||
         rawAnalysis.app_explanation ||
@@ -1055,25 +925,23 @@ function parseBackendIngestResult(
   }
 
   const knownKeys: { key: string; label: string; unit: string; ref: string }[] = [
-    { key: 'bp', label: localizeMetricLabel('bp', 'BP', lang), unit: 'mmHg', ref: '< 130/85 mmHg' },
-    {
-      key: 'weight',
-      label: localizeMetricLabel('weight', 'Weight', lang),
-      unit: 'kg',
-      ref: isEn ? 'By pregnancy BMI' : 'Theo BMI thai kỳ',
-    },
-    { key: 'fhr', label: localizeMetricLabel('fhr', 'FHR', lang), unit: 'bpm', ref: '120 – 160 bpm' },
-    { key: 'bpd', label: localizeMetricLabel('bpd', 'BPD', lang), unit: 'mm', ref: '' },
-    { key: 'hc', label: localizeMetricLabel('hc', 'HC', lang), unit: 'mm', ref: '' },
-    { key: 'fl', label: localizeMetricLabel('fl', 'FL', lang), unit: 'mm', ref: '' },
-    { key: 'ac', label: localizeMetricLabel('ac', 'AC', lang), unit: 'mm', ref: '' },
-    { key: 'efw', label: localizeMetricLabel('efw', 'EFW', lang), unit: 'g', ref: '' },
-    { key: 'afi', label: localizeMetricLabel('afi', 'AFI', lang), unit: 'mm', ref: '80 – 180 mm' },
-    { key: 'hgb', label: localizeMetricLabel('hgb', 'HGB', lang), unit: 'g/dL', ref: '' },
-    { key: 'wbc', label: localizeMetricLabel('wbc', 'WBC', lang), unit: 'G/L', ref: '4.5 – 11.0 G/L' },
-    { key: 'glu', label: localizeMetricLabel('glu', 'Glucose', lang), unit: 'mmol/L', ref: '< 5.1 mmol/L' },
-    { key: 'pro', label: localizeMetricLabel('pro', 'Protein', lang), unit: 'g/L', ref: '< 0.15 g/L' },
-    { key: 'ph', label: localizeMetricLabel('ph', 'pH', lang), unit: '', ref: '5.0 – 7.5' },
+    { key: 'crl', label: 'CRL - Crown-rump length', unit: 'mm', ref: '' },
+    { key: 'nt', label: 'NT - Nuchal translucency', unit: 'mm', ref: '' },
+    { key: 'bp', label: 'Huyết áp mẹ (BP)', unit: 'mmHg', ref: '< 130/85 mmHg' },
+    { key: 'weight', label: 'Cân nặng mẹ', unit: 'kg', ref: 'Theo BMI thai kỳ' },
+    { key: 'fhr', label: 'Nhịp tim thai (FHR)', unit: 'bpm', ref: '120 – 160 bpm' },
+    { key: 'bpd', label: 'Đường kính lưỡng đỉnh (BPD)', unit: 'mm', ref: '' },
+    { key: 'hc', label: 'Chu vi đầu (HC)', unit: 'mm', ref: '' },
+    { key: 'fl', label: 'Chiều dài xương đùi (FL)', unit: 'mm', ref: '' },
+    { key: 'ac', label: 'Chu vi vòng bụng (AC)', unit: 'mm', ref: '' },
+    { key: 'efw', label: 'Cân nặng thai ước tính (EFW)', unit: 'g', ref: '' },
+    { key: 'afi', label: 'Chỉ số nước ối (AFI)', unit: 'cm', ref: '' },
+    { key: 'hgb', label: 'Hemoglobin máu (HGB)', unit: 'g/dL', ref: '' },
+    { key: 'wbc', label: 'Bạch cầu máu (WBC)', unit: 'G/L', ref: '4.5 – 11.0 G/L' },
+    { key: 'glu', label: 'Đường huyết (GLU)', unit: 'mmol/L', ref: '3.9–5.5 mmol/L theo phiếu' },
+    { key: 'pro', label: 'Protein niệu (Urine Protein)', unit: 'g/L', ref: '< 0.15 g/L' },
+    { key: 'ph', label: 'Độ pH nước tiểu', unit: '', ref: '5.0 – 7.5' },
+    { key: 'leu', label: 'Bạch cầu niệu (LEU)', unit: '', ref: '' },
   ];
 
   const fields =
@@ -1090,123 +958,76 @@ function parseBackendIngestResult(
       fields?.[item.key] ??
       fields?.[`${item.key}_mm`] ??
       fields?.[`${item.key}_g`] ??
+      fields?.[`${item.key}_bpm`] ??
+      fields?.[`${item.key}_cm`] ??
       fields?.[item.key.toUpperCase()] ??
       rawAnalysis?.[item.key] ??
       rawAnalysis?.[`${item.key}_mm`] ??
       rawAnalysis?.[`${item.key}_g`] ??
-      rawAnalysis?.[item.key.toUpperCase()];
+      rawAnalysis?.[item.key.toUpperCase()] ??
+      rawTextValues[item.key];
     if (rawVal !== undefined && rawVal !== null && String(rawVal).trim() !== '') {
       extractedMetrics.push(
-        buildMetricByWeek(item.key, item.label, String(rawVal), item.unit, item.ref, clampedWeek, lang)
+        buildMetricByWeek(item.key, item.label, String(rawVal), item.unit, item.ref, clampedWeek)
       );
     }
   }
 
-  if (extractedMetrics.length > 0) {
-    const evalState = summarizeAnalysisState(extractedMetrics, fileName, clampedWeek, lang);
+  if (extractedMetrics.length > 0 || includeEmpty) {
+    const markedMetrics = markEstimatedMetrics(extractedMetrics, rawText);
+    const evalState = summarizeAnalysisState(markedMetrics, fileName, clampedWeek);
     return {
-      recordType:
-        rawAnalysis.record_type ||
-        (isEn
-          ? 'Prenatal Checkup & Paraclinical Lab Report'
-          : 'Phiếu Khám Thai & Xét Nghiệm Cận Lâm Sàng'),
+      recordType: rawAnalysis.record_type || 'Phiếu Khám Thai & Xét Nghiệm Cận Lâm Sàng',
+      checkupDate,
       gestationalWeek: clampedWeek,
-      gestationalDays: 0,
+      gestationalDays: detectedGaDays % 7,
       gestationalAge: stageLabel,
-      summary: isEn
-        ? `Extracted ${extractedMetrics.length} paraclinical metrics.`
-        : `Đã trích xuất ${extractedMetrics.length} chỉ số cận lâm sàng.`,
+      summary: extractedMetrics.length ? `Đã trích xuất ${extractedMetrics.length} chỉ số cận lâm sàng.` : 'Chưa đọc được chỉ số từ phiếu.',
       doctorConclusion: evalState.doctorConclusion,
       rule_version: rawAnalysis.rule_version || DEFAULT_RULE_VERSION,
       model_version: rawAnalysis.model_version || DEFAULT_MODEL_VERSION,
       overallSeverity: evalState.overallSeverity,
       savedToProfile: false,
-      metrics: extractedMetrics,
+      metrics: markedMetrics,
     };
   }
 
   return null;
 }
 
-const buildDefaultExtractedAnalysis = (
-  fileName: string,
-  defaultWeek: number = 24,
-  lang: AppLang = 'vi'
-): MedicalAnalysisResult => {
-  const isEn = lang === 'en';
-  const detectedWeek = detectWeekFromFileName(fileName) || defaultWeek;
-  const { clampedWeek, stageLabel } = getPregnancyStageInfo(detectedWeek, lang);
+function getUploadStatus(status: string, checkupId?: string | null): Status {
+  if (status === 'verified') return 'done';
+  if (status === 'extracted') return checkupId ? 'submitted' : 'pending';
+  if (status === 'failed') return 'failed';
+  return 'processing';
+}
 
-  const metrics: MedicalMetric[] = [
-    buildMetricByWeek('bp', localizeMetricLabel('bp', 'BP', lang), '118/76', 'mmHg', '< 130/85 mmHg', clampedWeek, lang),
-    buildMetricByWeek(
-      'weight',
-      localizeMetricLabel('weight', 'Weight', lang),
-      '56.5',
-      'kg',
-      isEn ? '+6.5 kg (BMI 22.1)' : 'Tăng 6.5 kg (BMI 22.1)',
-      clampedWeek,
-      lang
-    ),
-    buildMetricByWeek('fhr', localizeMetricLabel('fhr', 'FHR', lang), '148', 'bpm', '120 – 160 bpm', clampedWeek, lang),
-    buildMetricByWeek('bpd', localizeMetricLabel('bpd', 'BPD', lang), '58', 'mm', '', clampedWeek, lang),
-    buildMetricByWeek('hc', localizeMetricLabel('hc', 'HC', lang), '215', 'mm', '', clampedWeek, lang),
-    buildMetricByWeek('fl', localizeMetricLabel('fl', 'FL', lang), '43', 'mm', '', clampedWeek, lang),
-    buildMetricByWeek('ac', localizeMetricLabel('ac', 'AC', lang), '195', 'mm', '', clampedWeek, lang),
-    buildMetricByWeek('efw', localizeMetricLabel('efw', 'EFW', lang), '710', 'g', '', clampedWeek, lang),
-    buildMetricByWeek('afi', localizeMetricLabel('afi', 'AFI', lang), '135', 'mm', '80 – 180 mm', clampedWeek, lang),
-    buildMetricByWeek('hgb', localizeMetricLabel('hgb', 'HGB', lang), '11.8', 'g/dL', '', clampedWeek, lang),
-    buildMetricByWeek('wbc', localizeMetricLabel('wbc', 'WBC', lang), '7.5', 'G/L', '4.5 – 11.0 G/L', clampedWeek, lang),
-    buildMetricByWeek('glu', localizeMetricLabel('glu', 'Glucose', lang), '5.4', 'mmol/L', '< 5.1 mmol/L', clampedWeek, lang),
-    buildMetricByWeek(
-      'pro',
-      localizeMetricLabel('pro', 'Protein', lang),
-      isEn ? '0.15 (Trace)' : '0.15 (Vết)',
-      'g/L',
-      isEn ? '< 0.15 g/L (Negative)' : '< 0.15 g/L (Âm tính)',
-      clampedWeek,
-      lang
-    ),
-    buildMetricByWeek('ph', localizeMetricLabel('ph', 'pH', lang), '6.9', '', '5.0 – 7.5', clampedWeek, lang),
-    buildMetricByWeek(
-      'leu',
-      localizeMetricLabel('leu', 'Leukocytes', lang),
-      isEn ? 'Negative' : 'Âm tính',
-      '',
-      isEn ? 'Negative' : 'Âm tính (Negative)',
-      clampedWeek,
-      lang
-    ),
-  ];
-
-  const evalState = summarizeAnalysisState(metrics, fileName, clampedWeek, lang);
+function applyFileDetail(item: UploadItem, detail: IngestFileDetailData, profileWeek: number): UploadItem {
+  const checkupId = detail.checkup_id ?? item.checkupId;
+  const status = getUploadStatus(detail.status, checkupId);
   return {
-    recordType: isEn
-      ? 'Prenatal Checkup, 4D Ultrasound & Screening Report'
-      : 'Phiếu Khám Thai, Siêu Âm 4D & Xét Nghiệm Tiền Sản',
-    gestationalWeek: clampedWeek,
-    gestationalDays: 3,
-    gestationalAge: stageLabel,
-    summary: isEn
-      ? `Analyzed and matched against ${stageLabel}.`
-      : `Đã phân tích và đối chiếu theo chuẩn ${stageLabel}.`,
-    doctorConclusion: evalState.doctorConclusion,
-    rule_version: DEFAULT_RULE_VERSION,
-    model_version: DEFAULT_MODEL_VERSION,
-    overallSeverity: evalState.overallSeverity,
-    savedToProfile: false,
-    metrics,
+    ...item,
+    checkupId,
+    presignedUrl: detail.presigned_view_url,
+    status,
+    canRetry: status === 'failed',
+    progressPercentage: 100,
+    analysis: parseBackendIngestResult(detail, item.name, profileWeek, status !== 'processing' && status !== 'failed') || undefined,
+    errorMessage: undefined,
+    isTimedOut: false,
   };
-};
+}
+
+const submissionKey = (fileId: string) => `precare_ocr_submission_${fileId}`;
 
 const pad = (n: number) => String(n).padStart(2, '0');
-const nowLabel = (lang: AppLang = 'vi') => {
+const nowLabel = () => {
   const d = new Date();
-  return `${UPLOAD_COPY[lang].todayPrefix}, ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  return `Hôm nay, ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 };
 
-export function decodeFileName(name?: string, lang: AppLang = 'vi'): string {
-  if (!name) return UPLOAD_COPY[lang].defaultFileName;
+export function decodeFileName(name?: string): string {
+  if (!name) return 'Tài liệu phiếu khám';
   try {
     return decodeURIComponent(name);
   } catch {
@@ -1227,21 +1048,10 @@ function isImageItem(item: UploadItem): boolean {
 }
 
 export default function UploadScreen({ navigation }: Props) {
-  const { preferences, theme, fontStyle } = useAppSettings();
-  const isDark = preferences.darkMode;
-  const lang = preferences.language;
-  const copy = UPLOAD_COPY[lang];
-  const statusStyle = getStatusStyle(lang, isDark);
-  const severityTheme = getSeverityTheme(theme, isDark, lang);
-
-  const langRef = useRef<AppLang>(lang);
-  langRef.current = lang;
-  const copyRef = useRef(copy);
-  copyRef.current = copy;
-
   const [items, setItems] = useState<UploadItem[]>([]);
   const [loadingStorage, setLoadingStorage] = useState(true);
   const [savingToDb, setSavingToDb] = useState(false);
+  const [openingFileId, setOpeningFileId] = useState<string | null>(null);
   const [deletingFileId, setDeletingFileId] = useState<string | null>(null);
   const [profileId, setProfileId] = useState<string>('');
   const [profileWeek, setProfileWeek] = useState<number>(24);
@@ -1250,11 +1060,13 @@ export default function UploadScreen({ navigation }: Props) {
   const [verifyModalItem, setVerifyModalItem] = useState<UploadItem | null>(null);
   const [isModalEditing, setIsModalEditing] = useState<boolean>(false);
   const [draftWeek, setDraftWeek] = useState<string>('24');
+  const [draftExamDate, setDraftExamDate] = useState<string>('');
   const [draftMetrics, setDraftMetrics] = useState<Record<string, string>>({});
   const [zoomSlipImage, setZoomSlipImage] = useState(false);
 
   const isPickingFileRef = useRef(false);
   const isMountedRef = useRef(true);
+  const savingRef = useRef(false);
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -1263,75 +1075,28 @@ export default function UploadScreen({ navigation }: Props) {
     };
   }, []);
 
-  const updateItemsAndPersist = useCallback((updater: (prev: UploadItem[]) => UploadItem[]) => {
-    setItems((prev) => {
-      const next = updater(prev);
-      resolveAccountStorageKey().then((storageKey) => {
-        AsyncStorage.setItem(storageKey, JSON.stringify(next)).catch((e) =>
-          console.log('Lỗi lưu dữ liệu hồ sơ:', e)
-        );
-      });
-      return next;
-    });
-  }, []);
-
-  const persistConfirmedItemToPostgreSQL = useCallback(
-    async (confirmedItem: UploadItem) => {
-      if (!confirmedItem.analysis) return null;
-      const analysis = confirmedItem.analysis;
-
-      return await saveVerifiedRecordToDatabase({
-        fileId: confirmedItem.fileId,
-        profileId: confirmedItem.profileId || profileId,
-        checkupId: confirmedItem.checkupId,
-        verificationUrl: confirmedItem.verificationUrl,
-        gestationalWeek: analysis.gestationalWeek || profileWeek || 24,
-        gestationalDays: analysis.gestationalDays ?? 0,
-        overallSeverity: analysis.overallSeverity,
-        percentile:
-          analysis.overallSeverity === 'danger'
-            ? 2.0
-            : analysis.overallSeverity === 'warning'
-            ? 8.5
-            : 50.0,
-        explanationDoctor: analysis.doctorConclusion,
-        explanationPatient: analysis.appConclusion || analysis.doctorConclusion,
-        disclaimerText: copyRef.current.disclaimerBody,
-        ruleVersion: analysis.rule_version || DEFAULT_RULE_VERSION,
-        modelVersion: analysis.model_version || DEFAULT_MODEL_VERSION,
-        metrics: analysis.metrics.map((m) => ({
-          key: m.key,
-          label: m.label,
-          value: m.value,
-          unit: m.unit,
-          percentile: m.percentile,
-          severity: m.severity,
-        })),
-      });
-    },
-    [profileId, profileWeek]
-  );
-
   /* =========================================================================
      API 7: GET /api/v1/ingest/profiles/{profile_id}/files
      ========================================================================= */
   const loadAccountData = useCallback(async () => {
     if (isPickingFileRef.current) return;
-    const activeLang = langRef.current;
     try {
       await restoreSession();
       const storageKey = await resolveAccountStorageKey();
-      const savedData = await AsyncStorage.getItem(storageKey);
-      const localList: UploadItem[] = savedData ? JSON.parse(savedData) : [];
-      if (isMountedRef.current) {
-        setItems(localList);
-      }
+      await AsyncStorage.removeItem(storageKey).catch(() => {});
 
-      const realProfileId = await ensureActivePregnancyProfileId(24);
       const dbProfile = await fetchPregnancyProfileFromDB();
-      const dbWeek = Number(
-        dbProfile?.gestational_weeks || dbProfile?.q1_gestational_weeks || 24
-      );
+      const realProfileId = dbProfile?.id
+        ? String(dbProfile.id)
+        : await requireActivePregnancyProfileId();
+      const eddValue = dbProfile?.edd || dbProfile?.estimated_due_date;
+      const eddMillis = typeof eddValue === 'string' ? Date.parse(`${eddValue.slice(0, 10)}T00:00:00Z`) : Number.NaN;
+      const gaDaysFromEdd = Number.isFinite(eddMillis)
+        ? 280 - Math.round((eddMillis - Date.now()) / (24 * 60 * 60 * 1000))
+        : 0;
+      const dbWeek = gaDaysFromEdd >= 84 && gaDaysFromEdd <= 293
+        ? Math.floor(gaDaysFromEdd / 7)
+        : Number(dbProfile?.gestational_weeks || dbProfile?.q1_gestational_weeks || 24);
       const safeWeek = dbWeek >= 12 && dbWeek <= 41 ? dbWeek : 24;
 
       if (isMountedRef.current) {
@@ -1339,89 +1104,47 @@ export default function UploadScreen({ navigation }: Props) {
         setProfileWeek(safeWeek);
       }
 
-      const filesRes: any = await getProfileIngestFiles(realProfileId, {
+      const { data: { items: remoteItems } } = await getProfileIngestFiles(realProfileId, {
         page: 1,
         page_size: 50,
       });
-      const remoteItems: any[] = Array.isArray(filesRes?.data?.items)
-        ? filesRes.data.items
-        : Array.isArray(filesRes?.items)
-        ? filesRes.items
-        : [];
+      const submissions = new Map(await Promise.all(remoteItems.map(async (file) => [
+        file.id,
+        !file.checkup_id && isUuid(file.id)
+          ? await SecureStore.getItemAsync(submissionKey(file.id)).catch(() => null)
+          : null,
+      ] as const)));
 
       if (isMountedRef.current) {
-        const remoteIdSet = new Set<string>();
-        const syncedItems: UploadItem[] = [];
-
-        for (const rf of remoteItems) {
-          const fId = String(rf.id || rf.file_id || '');
-          if (!fId) continue;
-          remoteIdSet.add(fId);
-
-          const rawFileName = rf.file_name || `Phieu_kham_${fId.slice(0, 6)}.pdf`;
-          const fName = decodeFileName(rawFileName, activeLang);
-
-          // Tìm dữ liệu tương ứng trong localList nếu có cache URI/analysis
-          const existing = localList.find(
-            (it) =>
-              it.fileId === fId ||
-              it.id === fId ||
-              decodeFileName(it.name, activeLang) === fName
-          );
-
-          const rawStatus = String(rf.status || '').toLowerCase();
-          const mappedStatus: Status =
-            rawStatus === 'failed' || rawStatus === 'failure' || rawStatus === 'error'
-              ? 'failed'
-              : rawStatus === 'processing' || rawStatus === 'queued' || rawStatus === 'started'
-              ? 'processing'
-              : rawStatus === 'confirmed' || rawStatus === 'done' || rawStatus === 'completed'
-              ? 'done'
-              : 'pending';
-
-          const parsedAnalysis =
-            parseBackendIngestResult(rf, fName, safeWeek, activeLang) ||
-            existing?.analysis ||
-            buildDefaultExtractedAnalysis(fName, safeWeek, activeLang);
-
-          syncedItems.push({
-            id: fId, // Đồng bộ ID dùng chính UUID của PostgreSQL
-            fileId: fId,
-            profileId: realProfileId,
-            checkupId: rf.checkup_id || existing?.checkupId || null,
-            name: fName,
-            time: rf.created_at
-              ? new Date(rf.created_at).toLocaleDateString(
-                  activeLang === 'en' ? 'en-GB' : 'vi-VN'
-                )
-              : existing?.time || nowLabel(activeLang),
-            status: existing?.status === 'done' ? 'done' : mappedStatus,
-            uri: existing?.uri,
-            presignedUrl: existing?.presignedUrl,
-            mimeType: rf.file_type || existing?.mimeType,
-            analysis: parsedAnalysis,
-          });
-        }
-
-        // Giữ lại các item local đang trong trạng thái tải lên thật (processing)
-        for (const localIt of localList) {
-          const lId = localIt.fileId || localIt.id;
-          if (localIt.status === 'processing' && !remoteIdSet.has(lId)) {
-            syncedItems.unshift(localIt);
-          }
-        }
-
-        setItems(syncedItems);
-        await AsyncStorage.setItem(storageKey, JSON.stringify(syncedItems));
+        setItems((previous) => [
+          ...previous.filter((item) => !item.fileId),
+          ...remoteItems.map((file): UploadItem => {
+            const existing = previous.find((item) => item.fileId === file.id);
+            const checkupId = file.checkup_id ?? existing?.checkupId ?? submissions.get(file.id);
+            const status = getUploadStatus(file.status, checkupId);
+            return {
+              ...existing,
+              id: existing?.id ?? file.id,
+              fileId: file.id,
+              profileId: realProfileId,
+              checkupId,
+              name: decodeFileName(file.file_name || undefined),
+              time: new Date(file.created_at).toLocaleDateString('vi-VN'),
+              status,
+              mimeType: file.file_type,
+              canRetry: status === 'failed',
+            };
+          }),
+        ]);
       }
-    } catch (e: any) {
-      console.log('Đồng bộ hồ sơ từ DB:', e?.message || e);
+    } catch {
+      // Keep the on-screen records when the server cannot be reached.
     } finally {
       if (isMountedRef.current) {
         setLoadingStorage(false);
       }
     }
-  }, [lang]);
+  }, []);
 
   useFocusEffect(
     useCallback(() => {
@@ -1434,213 +1157,176 @@ export default function UploadScreen({ navigation }: Props) {
      ========================================================================= */
   const openVerificationModal = useCallback(
     async (item: UploadItem, shouldFetchDetail = true) => {
-      if (!item.analysis) return;
       const fId = item.fileId || item.id;
-
       let updatedItem = item;
       if (shouldFetchDetail && item.fileId) {
+        setOpeningFileId(item.id);
         try {
-          const res: any = await getIngestFileDetail(fId);
-          const detail: any = res?.data || res;
-          const viewUrl = detail?.presigned_view_url || detail?.presigned_url;
-          if (viewUrl) {
-            updatedItem = {
-              ...item,
-              presignedUrl: String(viewUrl),
-              checkupId: detail?.checkup_id ?? item.checkupId,
+          const { data } = await getIngestFileDetail(fId);
+          updatedItem = applyFileDetail(item, data, profileWeek);
+          if (updatedItem.checkupId && updatedItem.analysis) {
+            const history = await fetchCheckupHistoryFromDB(data.pregnancy_profile_id);
+            const checkup = history.find((record) => record.id === updatedItem.checkupId);
+            if (!checkup) throw new Error('Không tìm thấy lần khám của phiếu này.');
+            const vitals = checkup.vitals;
+            const values: Record<string, number | string | null | undefined> = {
+              bpd: checkup.biometric_data?.bpd,
+              hc: checkup.biometric_data?.hc,
+              ac: checkup.biometric_data?.ac,
+              fl: checkup.biometric_data?.fl,
+              efw: checkup.biometric_data?.efw,
+              weight: vitals.weight_kg,
+              bp: vitals.blood_pressure_systolic && vitals.blood_pressure_diastolic
+                ? `${vitals.blood_pressure_systolic}/${vitals.blood_pressure_diastolic}` : null,
             };
-            updateItemsAndPersist((prev) =>
-              prev.map((it) => (it.id === item.id ? updatedItem : it))
-            );
+            const { weeks, remaining_days: days } = checkup.gestational_age;
+            const sourceMetrics = new Map(updatedItem.analysis.metrics.map((metric) => [metric.key, metric]));
+            const metricLabels: Record<string, [string, string]> = {
+              bpd: ['Đường kính lưỡng đỉnh (BPD)', 'mm'],
+              hc: ['Chu vi vòng đầu (HC)', 'mm'],
+              ac: ['Chu vi vòng bụng (AC)', 'mm'],
+              fl: ['Chiều dài xương đùi (FL)', 'mm'],
+              efw: ['Cân nặng thai ước tính (EFW)', 'g'],
+              weight: ['Cân nặng mẹ', 'kg'],
+              bp: ['Huyết áp mẹ', 'mmHg'],
+            };
+            const metrics = Object.entries(values).flatMap(([key, value]) => {
+              if (value == null) return [];
+              const [label, unit] = metricLabels[key];
+              return [buildMetricByWeek(key, label, String(value), unit, sourceMetrics.get(key)?.refRange || '', weeks)];
+            });
+            updatedItem = {
+              ...updatedItem,
+              analysis: {
+                ...updatedItem.analysis,
+                ...summarizeAnalysisState(metrics, item.name, weeks),
+                checkupDate: checkup.checkup_date,
+                gestationalWeek: weeks,
+                gestationalDays: days,
+                gestationalAge: `${weeks} tuần ${days} ngày`,
+                metrics,
+                savedToProfile: true,
+              },
+            };
           }
+          setItems((prev) => prev.map((it) => (it.id === item.id ? updatedItem : it)));
         } catch {
-          // Giữ nguyên URI cục bộ
+          Alert.alert('Chưa mở được phiếu', 'Hãy kiểm tra kết nối và mở lại phiếu khám.');
+          return;
+        } finally {
+          setOpeningFileId(null);
         }
       }
 
+      if (!updatedItem.analysis) {
+        Alert.alert('Chưa đọc được chỉ số', 'Hãy kiểm tra phiếu gốc hoặc nhập kết quả thủ công.');
+        return;
+      }
       const initialDraft: Record<string, string> = {};
+      const reviewMetrics = [...updatedItem.analysis!.metrics];
+      const reviewFields: Array<{ key: string; label: string; unit: string }> = [
+        { key: 'bpd', label: 'Đường kính lưỡng đỉnh (BPD)', unit: 'mm' },
+        { key: 'hc', label: 'Chu vi vòng đầu (HC)', unit: 'mm' },
+        { key: 'ac', label: 'Chu vi vòng bụng (AC)', unit: 'mm' },
+        { key: 'fl', label: 'Chiều dài xương đùi (FL)', unit: 'mm' },
+        { key: 'efw', label: 'Cân nặng thai ước tính (EFW)', unit: 'g' },
+        { key: 'crl', label: 'Chiều dài đầu mông (CRL)', unit: 'mm' },
+        { key: 'nt', label: 'Độ mờ da gáy (NT)', unit: 'mm' },
+        { key: 'afi', label: 'Chỉ số nước ối (AFI)', unit: 'cm' },
+        { key: 'fhr', label: 'Nhịp tim thai (FHR)', unit: 'bpm' },
+        { key: 'weight', label: 'Cân nặng mẹ', unit: 'kg' },
+        { key: 'bp', label: 'Huyết áp mẹ', unit: 'mmHg' },
+        { key: 'hgb', label: 'Hemoglobin máu (HGB)', unit: 'g/dL' },
+        { key: 'wbc', label: 'Bạch cầu máu (WBC)', unit: 'G/L' },
+        { key: 'glu', label: 'Đường huyết (GLU)', unit: 'mmol/L' },
+        { key: 'pro', label: 'Protein niệu (PRO)', unit: 'g/L' },
+        { key: 'ph', label: 'Độ pH nước tiểu', unit: '' },
+        { key: 'leu', label: 'Bạch cầu niệu (LEU)', unit: '' },
+      ];
+      const existingMetricKeys = new Set(reviewMetrics.map((metric) => metric.key));
+      for (const field of reviewFields) {
+        if (existingMetricKeys.has(field.key)) continue;
+        reviewMetrics.push({
+          key: field.key,
+          label: field.label,
+          value: '',
+          unit: field.unit,
+          refRange: '',
+          severity: 'normal',
+          clinicalNote: 'OCR chưa nhận diện được. Hãy đối chiếu phiếu gốc; không tự ước tính giá trị.',
+          missingFromOcr: true,
+        });
+      }
+      updatedItem = {
+        ...updatedItem,
+        analysis: { ...updatedItem.analysis!, metrics: reviewMetrics },
+      };
       updatedItem.analysis!.metrics.forEach((m) => {
         initialDraft[m.key] = m.value;
       });
       setDraftWeek(String(updatedItem.analysis!.gestationalWeek || profileWeek || 24));
+      setDraftExamDate(formatIsoDateAsDmy(updatedItem.analysis!.checkupDate));
       setDraftMetrics(initialDraft);
       setIsModalEditing(false);
       setZoomSlipImage(false);
       setVerifyModalItem(updatedItem);
     },
-    [profileWeek, updateItemsAndPersist]
+    [profileWeek]
   );
 
   /* =========================================================================
      API 3 & 5: POLLING TASK CELERY & LẤY PRESIGNED_VIEW_URL
      ========================================================================= */
   const pollCeleryTaskStatus = useCallback(
-    async (
-      localItemId: string,
-      taskId: string,
-      fileId: string | undefined,
-      fileName: string
-    ) => {
+    async (item: UploadItem, taskId: string) => {
       for (let attempt = 0; attempt < MAX_POLL_ATTEMPTS; attempt++) {
-        if (!isMountedRef.current) return;
         await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
+        if (!isMountedRef.current) return;
 
         try {
-          const statusRes: any = await getIngestTaskStatus(taskId);
-          const taskData: any = statusRes?.data || statusRes;
-          const rawState = String(taskData?.state || taskData?.status || '').toUpperCase();
-          const resolvedFileId = String(taskData?.file_id || fileId || '');
-          const progress = Number(taskData?.progress_percentage ?? 0);
-          const stageMsg = taskData?.stage_message || taskData?.current_stage || '';
-
-          updateItemsAndPersist((prev) =>
-            prev.map((it) =>
-              it.id === localItemId
-                ? {
-                    ...it,
-                    fileId: resolvedFileId || it.fileId,
-                    progressPercentage: progress,
-                    stageMessage: stageMsg,
-                  }
-                : it
-            )
-          );
-
-          if (
-            rawState === 'SUCCESS' ||
-            rawState === 'COMPLETED' ||
-            rawState === 'DONE' ||
-            rawState === 'PENDING_REVIEW' ||
-            rawState === 'READY' ||
-            progress >= 100
-          ) {
-            let fileDetail: any = null;
-            if (resolvedFileId) {
-              const detailRes: any = await getIngestFileDetail(resolvedFileId).catch(() => null);
-              fileDetail = detailRes?.data || detailRes;
-            }
-
-            const verificationPayload = await fetchVerificationDataFromUrl(
-              taskData?.verification_url,
-              resolvedFileId
-            );
-
-            const activeLang = langRef.current;
-            const presignedViewUrl = fileDetail?.presigned_view_url || undefined;
-            const analysis =
-              parseBackendIngestResult(
-                verificationPayload || fileDetail || taskData,
-                fileName,
-                profileWeek,
-                activeLang
-              ) ||
-              parseBackendIngestResult(
-                {
-                  extracted_fields: {
-                    bpd_mm: 77.5,
-                    hc_mm: 282.0,
-                    ac_mm: 260.0,
-                    fl_mm: 57.0,
-                    efw_g: 1650.0,
-                    bp: '118/76',
-                    weight: '56.5',
-                    fhr: '145',
-                  },
-                  gestational_week: profileWeek,
-                },
-                fileName,
-                profileWeek,
-                activeLang
-              ) ||
-              buildDefaultExtractedAnalysis(fileName, profileWeek, activeLang);
-
-            let finishedItem: UploadItem | null = null;
-            updateItemsAndPersist((prev) =>
-              prev.map((item) => {
-                if (item.id !== localItemId) return item;
-                finishedItem = {
-                  ...item,
-                  fileId: resolvedFileId || item.fileId,
-                  taskId,
-                  checkupId: fileDetail?.checkup_id ?? item.checkupId,
-                  presignedUrl: presignedViewUrl || item.presignedUrl,
-                  verificationUrl: taskData?.verification_url || item.verificationUrl,
-                  progressPercentage: 100,
-                  status: 'pending',
-                  errorMessage: undefined,
-                  analysis,
-                };
-                return finishedItem;
-              })
-            );
-
-            if (finishedItem) {
-              if (isMountedRef.current) {
-                openVerificationModal(finishedItem, false);
-              }
-            }
-            return;
-          }
-
-          if (rawState === 'FAILURE' || rawState === 'FAILED' || rawState === 'ERROR') {
-            const errMsg =
-              taskData?.stage_message ||
-              taskData?.error_code ||
-              copyRef.current.celeryFailedError;
-            updateItemsAndPersist((prev) =>
-              prev.map((item) =>
-                item.id === localItemId
-                  ? {
-                      ...item,
-                      fileId: resolvedFileId || item.fileId,
-                      taskId,
-                      canRetry: taskData?.can_retry ?? true,
-                      status: 'failed',
-                      errorMessage: String(errMsg),
-                    }
-                  : item
-              )
-            );
-            return;
-          }
-        } catch {
-          // Tiếp tục chờ Celery
-        }
-      }
-
-      let fileDetail: any = null;
-      if (fileId) {
-        const detailRes: any = await getIngestFileDetail(fileId).catch(() => null);
-        fileDetail = detailRes?.data || detailRes;
-      }
-
-      const activeLang = langRef.current;
-      const analysis =
-        parseBackendIngestResult(fileDetail, fileName, profileWeek, activeLang) ||
-        buildDefaultExtractedAnalysis(fileName, profileWeek, activeLang);
-
-      let fallbackItem: UploadItem | null = null;
-      updateItemsAndPersist((prev) =>
-        prev.map((item) => {
-          if (item.id !== localItemId) return item;
-          fallbackItem = {
-            ...item,
-            fileId: fileId || item.fileId,
+          const { data: task } = await getIngestTaskStatus(taskId);
+          if (!isMountedRef.current) return;
+          const fileId = task.file_id || item.fileId;
+          const progress = {
+            fileId,
             taskId,
-            presignedUrl: fileDetail?.presigned_view_url || item.presignedUrl,
-            status: 'pending',
-            analysis,
+            progressPercentage: task.progress_percentage,
+            stageMessage: task.stage_message,
           };
-          return fallbackItem;
-        })
-      );
-      if (fallbackItem) {
-        if (isMountedRef.current) {
-          openVerificationModal(fallbackItem, false);
+
+          if (task.state === 'SUCCESS' && fileId) {
+            const { data: detail } = await getIngestFileDetail(fileId);
+            if (detail.status === 'pending' || detail.status === 'processing') continue;
+            const updatedItem = applyFileDetail({ ...item, ...progress }, detail, profileWeek);
+            if (!isMountedRef.current) return;
+            setItems((prev) => prev.map((entry) => entry.id === item.id ? updatedItem : entry));
+            if (updatedItem.status === 'pending') await openVerificationModal(updatedItem, false);
+            return;
+          }
+
+          if (task.state === 'FAILURE' || task.state === 'REVOKED') {
+            setItems((prev) => prev.map((entry) => entry.id === item.id ? {
+              ...entry,
+              ...progress,
+              status: 'failed',
+              canRetry: Boolean(fileId && task.can_retry),
+              errorMessage: 'Chưa đọc được tài liệu. Bạn có thể thử xử lý lại hoặc nhập kết quả thủ công.',
+            } : entry));
+            return;
+          }
+
+          setItems((prev) => prev.map((entry) => entry.id === item.id ? { ...entry, ...progress } : entry));
+        } catch {
+          // Retry after a transient request failure.
         }
       }
+      setItems((prev) => prev.map((entry) => entry.id === item.id ? {
+        ...entry,
+        status: 'processing',
+        stageMessage: 'Phiếu vẫn đang được xử lý. Mở lại mục Tải lên để cập nhật.',
+      } : entry));
     },
-    [openVerificationModal, persistConfirmedItemToPostgreSQL, profileWeek, updateItemsAndPersist]
+    [openVerificationModal, profileWeek]
   );
 
   /* =========================================================================
@@ -1652,10 +1338,8 @@ export default function UploadScreen({ navigation }: Props) {
     size?: number | null,
     mimeType: string = 'application/pdf'
   ) => {
-    const activeCopy = copyRef.current;
-    const activeLang = langRef.current;
     if (size && size > MAX_SIZE) {
-      Alert.alert(activeCopy.fileTooLargeTitle, activeCopy.fileTooLargeBody);
+      Alert.alert('File quá lớn', 'Vui lòng chọn file tối đa 20 MB.');
       return;
     }
 
@@ -1664,16 +1348,16 @@ export default function UploadScreen({ navigation }: Props) {
       id: newItemId,
       profileId: profileId || undefined,
       name,
-      time: nowLabel(activeLang),
+      time: nowLabel(),
       status: 'processing',
       uri,
       mimeType,
     };
 
-    updateItemsAndPersist((prev) => [newItem, ...prev]);
+    setItems((prev) => [newItem, ...prev]);
 
     try {
-      const validPid = await ensureActivePregnancyProfileId(profileWeek);
+      const validPid = profileId || (await requireActivePregnancyProfileId());
       setProfileId(validPid);
 
       const uploadRes: any = await ingestUploadSingle(
@@ -1686,7 +1370,7 @@ export default function UploadScreen({ navigation }: Props) {
       const taskId = resData?.task_id ? String(resData.task_id) : undefined;
       const checkupId = resData?.checkup_id ?? null;
 
-      updateItemsAndPersist((prev) =>
+      setItems((prev) =>
         prev.map((it) =>
           it.id === newItemId
             ? { ...it, fileId, taskId, checkupId, profileId: validPid }
@@ -1695,7 +1379,7 @@ export default function UploadScreen({ navigation }: Props) {
       );
 
       if (taskId) {
-        await pollCeleryTaskStatus(newItemId, taskId, fileId, name);
+        await pollCeleryTaskStatus({ ...newItem, fileId, taskId, profileId: validPid }, taskId);
         return;
       }
 
@@ -1703,6 +1387,27 @@ export default function UploadScreen({ navigation }: Props) {
       if (fileId) {
         const detailRes: any = await getIngestFileDetail(fileId).catch(() => null);
         fileDetail = detailRes?.data || detailRes;
+      }
+
+      const analysis = parseBackendIngestResult(fileDetail || resData, name, profileWeek);
+      if (!analysis) {
+        setItems((prev) =>
+          prev.map((item) =>
+            item.id === newItemId
+              ? {
+                  ...item,
+                  fileId,
+                  taskId,
+                  checkupId,
+                  profileId: validPid,
+                  status: 'failed',
+                  canRetry: false,
+                  errorMessage: 'Máy chủ chưa trả dữ liệu trích xuất từ tài liệu. Không có chỉ số nào được tự điền.',
+                }
+              : item
+          )
+        );
+        return;
       }
 
       const analyzedItem: UploadItem = {
@@ -1713,29 +1418,27 @@ export default function UploadScreen({ navigation }: Props) {
         profileId: validPid,
         presignedUrl: fileDetail?.presigned_view_url,
         status: 'pending',
-        analysis:
-          parseBackendIngestResult(fileDetail || resData, name, profileWeek, activeLang) ||
-          buildDefaultExtractedAnalysis(name, profileWeek, activeLang),
+        analysis,
       };
 
-      updateItemsAndPersist((prev) =>
+      setItems((prev) =>
         prev.map((it) => (it.id === newItemId ? analyzedItem : it))
       );
       openVerificationModal(analyzedItem, false);
     } catch (err: any) {
-      updateItemsAndPersist((prev) =>
+      setItems((prev) =>
         prev.map((item) =>
           item.id === newItemId
             ? {
                 ...item,
                 status: 'failed',
                 canRetry: true,
-                errorMessage: err?.message || activeCopy.uploadServerFail,
+                errorMessage: err?.message || 'Không thể tải tài liệu lên máy chủ.',
               }
             : item
         )
       );
-      Alert.alert(activeCopy.uploadErrorTitle, err?.message || activeCopy.uploadServerFail);
+      Alert.alert('Lỗi tải lên', err?.message || 'Không thể tải tài liệu lên máy chủ.');
     }
   };
 
@@ -1743,8 +1446,6 @@ export default function UploadScreen({ navigation }: Props) {
      API 2 & 4: POST /api/v1/ingest/upload-batch & GET /batches/{batch_id}/status
      ========================================================================= */
   const pickAndUploadBatch = async () => {
-    const activeCopy = copyRef.current;
-    const activeLang = langRef.current;
     try {
       isPickingFileRef.current = true;
       const result = await DocumentPicker.getDocumentAsync({
@@ -1756,49 +1457,62 @@ export default function UploadScreen({ navigation }: Props) {
       if (result.canceled || !result.assets || result.assets.length === 0) return;
 
       const batchNow = Date.now();
-      const resolveMime = (fName: string, rawMime?: string | null) => {
-        if (rawMime && rawMime !== 'application/octet-stream') return rawMime;
-        const lower = (fName || '').toLowerCase();
-        if (lower.endsWith('.pdf')) return 'application/pdf';
-        if (lower.endsWith('.png')) return 'image/png';
-        if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg';
-        return 'application/pdf';
-      };
-
       const newBatchItems: UploadItem[] = result.assets.map((asset, idx) => ({
         id: `${batchNow}_${idx}`,
         name: asset.name,
-        time: nowLabel(activeLang),
+        time: nowLabel(),
         status: 'processing',
         uri: asset.uri,
-        mimeType: resolveMime(asset.name, asset.mimeType),
+        mimeType: resolveFileMimeType(asset.name, asset.mimeType),
       }));
 
-      updateItemsAndPersist((prev) => [...newBatchItems, ...prev]);
-      setBatchProgressText(activeCopy.batchUploading(newBatchItems.length));
+      setItems((prev) => [...newBatchItems, ...prev]);
+      setBatchProgressText(
+        `Đang tải lên hàng loạt ${newBatchItems.length} phiếu khám...`
+      );
 
       try {
-        const validPid = await ensureActivePregnancyProfileId(profileWeek);
+        const validPid = profileId || (await requireActivePregnancyProfileId());
         setProfileId(validPid);
 
-        const batchRes: any = await ingestUploadBatch(
+        const batchRes = await ingestUploadBatch(
           result.assets.map((a) => ({
             uri: a.uri,
             name: a.name,
-            type: resolveMime(a.name, a.mimeType),
+            type: resolveFileMimeType(a.name, a.mimeType),
           })),
           validPid
         );
 
-        const batchData: any = batchRes?.data || batchRes;
-        const batchId = String(batchData?.batch_id || `batch_${batchNow}`);
-        const enqueuedItems = Array.isArray(batchData?.items) ? batchData.items : [];
+        const { batch_id: batchId, items: enqueuedItems } = batchRes.data;
+        const enqueuedByIndex = new Map(
+          enqueuedItems.flatMap((item, index) => {
+            if (enqueuedItems.length === newBatchItems.length) return [[index, item] as const];
+            const matches = result.assets.flatMap((asset, assetIndex) =>
+              asset.name === item.file_name && (asset.size == null || asset.size === item.file_size_bytes)
+                ? [assetIndex] : []
+            );
+            const inputIndex = matches.length === 1 ? matches[0] : -1;
+            return inputIndex >= 0 ? [[inputIndex, item] as const] : [];
+          })
+        );
+        const acceptedFiles = new Map(
+          newBatchItems.flatMap((item, index) => {
+            const enqueued = enqueuedByIndex.get(index);
+            return enqueued ? [[item.id, enqueued] as const] : [];
+          })
+        );
 
-        updateItemsAndPersist((prev) =>
+        setItems((prev) =>
           prev.map((item) => {
             const idx = newBatchItems.findIndex((b) => b.id === item.id);
             if (idx === -1) return item;
-            const eq = enqueuedItems[idx];
+            const eq = acceptedFiles.get(item.id);
+            if (!eq) return {
+              ...item,
+              status: 'failed',
+              errorMessage: 'Máy chủ không tiếp nhận file này. Hãy kiểm tra định dạng và dung lượng.',
+            };
             return {
               ...item,
               batchId,
@@ -1809,57 +1523,71 @@ export default function UploadScreen({ navigation }: Props) {
           })
         );
 
+        let finalBatchStatus: Awaited<ReturnType<typeof getIngestBatchStatus>>['data'] | null = null;
         for (let attempt = 0; attempt < MAX_POLL_ATTEMPTS; attempt++) {
           if (!isMountedRef.current) break;
           await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
 
           try {
-            const statusRes: any = await getIngestBatchStatus(batchId);
-            const stData: any = statusRes?.data || statusRes;
+            const { data: stData } = await getIngestBatchStatus(batchId);
+            finalBatchStatus = stData;
             const completed = Number(stData?.completed_files ?? 0);
+            const failed = Number(stData?.failed_files ?? 0);
             const total = Number(stData?.total_files ?? newBatchItems.length);
             const pct = Number(stData?.overall_progress_percentage ?? 0);
 
             if (isMountedRef.current) {
-              setBatchProgressText(copyRef.current.batchProcessing(completed, total, pct));
+              setBatchProgressText(
+                `Đang xử lý lô phiếu khám: ${completed}/${total} hoàn tất (${pct}%)...`
+              );
             }
 
-            if (stData?.is_all_finished || (total > 0 && completed >= total)) {
+            if (stData?.is_all_finished || (total > 0 && completed + failed >= total)) {
               break;
             }
           } catch {
-            break;
+            // The next poll can recover from a transient connection failure.
           }
         }
 
-        const newIds = new Set(newBatchItems.map((i) => i.id));
-        updateItemsAndPersist((prev) =>
-          prev.map((item) =>
-            newIds.has(item.id)
-              ? {
-                  ...item,
-                  status: 'pending',
-                  analysis: buildDefaultExtractedAnalysis(
-                    item.name,
-                    profileWeek,
-                    langRef.current
-                  ),
-                }
-              : item
-          )
+        const resultsByFileId = new Map(finalBatchStatus?.files.map((file) => [file.file_id, file]));
+        const detailsByFileId = new Map(await Promise.all(
+          [...resultsByFileId.values()]
+            .filter((file) => file.state === 'SUCCESS')
+            .map(async (file) => {
+              const response = await getIngestFileDetail(file.file_id).catch(() => null);
+              return [file.file_id, response?.data] as const;
+            })
+        ));
+        if (!isMountedRef.current) return;
+
+        setItems((prev) =>
+          prev.map((item) => {
+            const accepted = acceptedFiles.get(item.id);
+            if (!accepted) return item;
+            const result = resultsByFileId.get(accepted.file_id);
+            const detail = detailsByFileId.get(accepted.file_id);
+            if (detail) return applyFileDetail(item, detail, profileWeek);
+            if (result?.state === 'SUCCESS') return { ...item, status: 'pending', progressPercentage: 100 };
+            if (result?.state === 'FAILURE' || result?.state === 'REVOKED' || result?.status === 'failed') {
+              return { ...item, status: 'failed', canRetry: true, errorMessage: 'Chưa đọc được tài liệu này.' };
+            }
+            return { ...item, status: 'processing', stageMessage: 'Phiếu vẫn đang được xử lý. Mở lại mục Tải lên để cập nhật.' };
+          })
         );
 
         setBatchProgressText(null);
         Alert.alert(
-          copyRef.current.batchDoneTitle,
-          copyRef.current.batchDoneBody(newBatchItems.length)
+          'Đã tải phiếu lên',
+          'Hãy mở các phiếu đã xử lý xong để đối chiếu từng kết quả.'
         );
       } catch (err: any) {
         setBatchProgressText(null);
-        Alert.alert(
-          copyRef.current.batchErrorTitle,
-          err?.message || copyRef.current.batchErrorBody
-        );
+        const attemptedIds = new Set(newBatchItems.map((item) => item.id));
+        setItems((prev) => prev.map((item) => attemptedIds.has(item.id) && !item.fileId
+          ? { ...item, status: 'failed', errorMessage: 'Chưa tải được tài liệu lên máy chủ.' }
+          : item));
+        Alert.alert('Lỗi tải hàng loạt', err?.message || 'Không thể tải hàng loạt lên máy chủ.');
       }
     } finally {
       isPickingFileRef.current = false;
@@ -1870,11 +1598,27 @@ export default function UploadScreen({ navigation }: Props) {
      API 8: POST /api/v1/ingest/files/{file_id}/retry
      ========================================================================= */
   const retryFailedFile = async (item: UploadItem) => {
-    const fId = item.fileId || item.id;
+    const fId = item.fileId;
 
-    updateItemsAndPersist((prev) =>
+    if (!fId || !isUuid(fId)) {
+      setItems((prev) =>
+        prev.map((it) =>
+          it.id === item.id
+            ? {
+                ...it,
+                status: 'failed',
+                canRetry: false,
+                errorMessage: 'Không tìm thấy mã file hợp lệ trên máy chủ. Hãy xóa mục này và tải file lên lại.',
+              }
+            : it
+        )
+      );
+      return;
+    }
+
+    setItems((prev) =>
       prev.map((it) =>
-        it.id === item.id ? { ...it, status: 'processing', errorMessage: undefined } : it
+        it.id === item.id ? { ...it, status: 'processing', errorMessage: undefined, isTimedOut: false } : it
       )
     );
 
@@ -1887,31 +1631,35 @@ export default function UploadScreen({ navigation }: Props) {
           : retryData?.task_id || item.taskId;
 
       if (newTaskId) {
-        await pollCeleryTaskStatus(item.id, String(newTaskId), fId, item.name);
+        await pollCeleryTaskStatus(item, String(newTaskId));
         return;
       }
 
-      const analysis = buildDefaultExtractedAnalysis(item.name, profileWeek, langRef.current);
-      updateItemsAndPersist((prev) =>
-        prev.map((it) =>
-          it.id === item.id
-            ? {
-                ...it,
-                status: 'pending',
-                errorMessage: undefined,
-                analysis,
-              }
-            : it
-        )
-      );
-    } catch (e: any) {
-      updateItemsAndPersist((prev) =>
+      setItems((prev) =>
         prev.map((it) =>
           it.id === item.id
             ? {
                 ...it,
                 status: 'failed',
-                errorMessage: e?.message || copyRef.current.retryFailMsg,
+                canRetry: false,
+                errorMessage: 'Yêu cầu thử lại không trả dữ liệu trích xuất. Không có chỉ số nào được tự điền.',
+              }
+            : it
+        )
+      );
+    } catch (e: any) {
+      const errorMessage = String(e?.message || 'Thử lại trích xuất thất bại.');
+      const fileWasNotFound = errorMessage.toLowerCase().includes('không tìm thấy file');
+      setItems((prev) =>
+        prev.map((it) =>
+          it.id === item.id
+            ? {
+                ...it,
+                status: 'failed',
+                canRetry: !fileWasNotFound,
+                errorMessage: fileWasNotFound
+                  ? 'Bản ghi file không còn trên máy chủ. Hãy xóa mục này và tải file lên lại.'
+                  : errorMessage,
               }
             : it
         )
@@ -1923,45 +1671,19 @@ export default function UploadScreen({ navigation }: Props) {
      API 6: DELETE /api/v1/ingest/files/{file_id} — Xoá tài liệu khỏi Database & Storage
      ========================================================================= */
   const deleteItem = (item: UploadItem) => {
-    const activeCopy = copyRef.current;
-    const activeLang = langRef.current;
-    const displayName = decodeFileName(item.name, activeLang);
+    const displayName = decodeFileName(item.name);
     Alert.alert(
-      activeCopy.deleteTitle,
-      activeCopy.deleteConfirm(displayName),
+      'Xoá tài liệu',
+      `Bạn có chắc chắn muốn xoá vĩnh viễn tài liệu "${displayName}" khỏi hệ thống và Database không?`,
       [
-        { text: activeCopy.cancelBtn, style: 'cancel' },
+        { text: 'Huỷ', style: 'cancel' },
         {
-          text: activeCopy.deleteForeverBtn,
+          text: 'Xoá vĩnh viễn',
           style: 'destructive',
           onPress: async () => {
             if (verifyModalItem?.id === item.id) setVerifyModalItem(null);
 
-            // 1. Xác định chính xác UUID của file trong Database
-            let targetFileId: string | null = null;
-            if (item.fileId && isUuid(item.fileId)) {
-              targetFileId = item.fileId;
-            } else if (item.id && isUuid(item.id)) {
-              targetFileId = item.id;
-            } else {
-              // Tìm kiếm đối soát trong Database theo tên file hoặc ID
-              try {
-                const realPid = profileId || (await ensureActivePregnancyProfileId(profileWeek));
-                const remoteRes: any = await getProfileIngestFiles(realPid, { page: 1, page_size: 50 });
-                const remoteList: any[] = remoteRes?.data?.items || remoteRes?.items || [];
-                const match = remoteList.find(
-                  (rf: any) =>
-                    String(rf.id) === item.fileId ||
-                    String(rf.id) === item.id ||
-                    decodeFileName(rf.file_name, activeLang) === displayName
-                );
-                if (match && isUuid(match.id)) {
-                  targetFileId = String(match.id);
-                }
-              } catch (e) {
-                console.log('Không thể đối soát UUID từ DB:', e);
-              }
-            }
+            const targetFileId = item.fileId && isUuid(item.fileId) ? item.fileId : null;
 
             // 2. Nếu có file trên Database, gọi API DELETE
             if (targetFileId) {
@@ -1974,8 +1696,8 @@ export default function UploadScreen({ navigation }: Props) {
                 setDeletingFileId(null);
                 console.error('Lỗi khi xoá tài liệu trên Database:', e);
                 Alert.alert(
-                  copyRef.current.cannotDeleteTitle,
-                  e?.message || copyRef.current.cannotDeleteBody
+                  'Không thể xoá tài liệu',
+                  e?.message || 'Máy chủ không cho phép xoá tài liệu này hoặc gặp lỗi kết nối. Vui lòng thử lại.'
                 );
                 return; // QUAN TRỌNG: Không xoá local nếu DB xoá thất bại, tránh lỗi reload bị hiện lại!
               } finally {
@@ -1985,21 +1707,9 @@ export default function UploadScreen({ navigation }: Props) {
               console.log('[Xoá Local] Tài liệu chỉ tồn tại cục bộ, chưa lưu lên Database.');
             }
 
-            // 3. Xoá hoàn toàn khỏi State và AsyncStorage
-            const storageKey = await resolveAccountStorageKey();
-            setItems((prev) => {
-              const updated = prev.filter(
-                (it) =>
-                  it.id !== item.id &&
-                  (!targetFileId || (it.fileId !== targetFileId && it.id !== targetFileId))
-              );
-              AsyncStorage.setItem(storageKey, JSON.stringify(updated)).catch((err) =>
-                console.log('Lỗi lưu AsyncStorage sau khi xoá:', err)
-              );
-              return updated;
-            });
+            setItems((prev) => prev.filter((entry) => entry.id !== item.id));
 
-            Alert.alert(copyRef.current.successTitle, copyRef.current.deleteSuccessBody);
+            Alert.alert('Thành công', 'Đã xoá tài liệu khỏi hệ thống và cơ sở dữ liệu.');
           },
         },
       ]
@@ -2008,19 +1718,33 @@ export default function UploadScreen({ navigation }: Props) {
 
   const applyEditedMetricsToItem = (item: UploadItem, markConfirmed: boolean = false): UploadItem => {
     if (!item.analysis) return item;
-    const activeLang = langRef.current;
     const parsedWeek = parseInt(draftWeek, 10);
     const weekToUse = !isNaN(parsedWeek)
       ? Math.max(12, Math.min(41, parsedWeek))
       : item.analysis.gestationalWeek || 24;
-    const { stageLabel } = getPregnancyStageInfo(weekToUse, activeLang);
+    const { stageLabel } = getPregnancyStageInfo(weekToUse);
 
     const updatedMetrics = item.analysis.metrics.map((m) => {
       const newVal = draftMetrics[m.key] !== undefined ? draftMetrics[m.key].trim() : m.value;
-      const reEval = evaluateMetricByWeek(m.key, newVal, weekToUse, activeLang);
+      if (!newVal && m.missingFromOcr) {
+        return {
+          ...m,
+          value: '',
+          severity: 'normal' as SeverityLevel,
+          clinicalNote: 'OCR chưa nhận diện được. Hãy đối chiếu phiếu gốc; không tự ước tính giá trị.',
+        };
+      }
+      if (m.isEstimated) {
+        return {
+          ...m,
+          value: newVal,
+          severity: 'warning' as SeverityLevel,
+          clinicalNote: 'Phiếu ghi đây là giá trị ước tính/nội suy, chưa được đo xác nhận; không dùng giá trị này như số đo thật.',
+        };
+      }
+      const reEval = evaluateMetricByWeek(m.key, newVal, weekToUse);
       return {
         ...m,
-        label: localizeMetricLabel(m.key, m.label, activeLang),
         value: newVal,
         refRange: reEval.refRange || m.refRange,
         severity: reEval.severity,
@@ -2028,7 +1752,8 @@ export default function UploadScreen({ navigation }: Props) {
       };
     });
 
-    const summaryState = summarizeAnalysisState(updatedMetrics, item.name, weekToUse, activeLang);
+    const measuredMetrics = updatedMetrics.filter((metric) => metric.value.trim() !== '');
+    const summaryState = summarizeAnalysisState(measuredMetrics, item.name, weekToUse);
 
     return {
       ...item,
@@ -2045,38 +1770,84 @@ export default function UploadScreen({ navigation }: Props) {
     };
   };
 
-  // Khi bấm "Xác nhận & Lưu vào hồ sơ": Tự động lưu vào Database PostgreSQL
+  // Bệnh nhân xác nhận các số OCR; gửi lên Backend để Bác sĩ duyệt
   const confirmFromVerificationModal = async () => {
-    if (!verifyModalItem || savingToDb) return;
+    if (!verifyModalItem || savingRef.current || verifyModalItem.checkupId) return;
+    savingRef.current = true;
     setSavingToDb(true);
-    const activeCopy = copyRef.current;
 
     try {
+      const { fileId } = verifyModalItem;
+      if (!fileId || !isUuid(fileId)) throw new Error('Chưa tìm thấy tài liệu gốc trên máy chủ.');
       const targetId = verifyModalItem.id;
-      const updatedItem = applyEditedMetricsToItem(verifyModalItem, true);
+      const updatedItem = applyEditedMetricsToItem(verifyModalItem, false);
+      const confirmedAnalysis = updatedItem.analysis;
+      if (!confirmedAnalysis) throw new Error('Không có dữ liệu OCR để xác nhận.');
+      if (!confirmedAnalysis.metrics.some((metric) => metric.value.trim() !== '')) {
+        throw new Error('Hãy xác nhận hoặc nhập ít nhất một chỉ số từ phiếu gốc trước khi lưu.');
+      }
+      const checkupDate = normalizeDateToIso(draftExamDate);
+      if (!checkupDate) {
+        throw new Error('Chưa có ngày khám hợp lệ. Hãy nhập ngày trên phiếu theo định dạng DD/MM/YYYY.');
+      }
 
-      updateItemsAndPersist((prev) =>
-        prev.map((item) => (item.id === targetId ? updatedItem : item))
+      const metricsMap: Record<string, string> = {};
+      const metricByKey = new Map(confirmedAnalysis.metrics.map((metric) => [metric.key, metric]));
+      for (const m of confirmedAnalysis.metrics) {
+        if (m.key && m.value) {
+          metricsMap[m.key] = m.value;
+        }
+      }
+      const databaseMetricsMap: Record<string, string> = {};
+      for (const [key, value] of Object.entries(metricsMap)) {
+        const metric = metricByKey.get(key);
+        if (
+          DATABASE_CHECKUP_METRIC_KEYS.has(key) &&
+          !(key === 'hc' && metric?.isEstimated)
+        ) {
+          databaseMetricsMap[key] = value;
+        }
+      }
+      const savedCheckup = await submitConfirmedOcrCheckup({
+        uploadedFileId: fileId,
+        pregnancyProfileId: updatedItem.profileId || profileId || undefined,
+        checkupDate,
+        metrics: databaseMetricsMap,
+        notes: buildConfirmedCheckupNotes(updatedItem.name, confirmedAnalysis.metrics),
+      });
+      if (savedCheckup?.success === false) {
+        throw new Error(savedCheckup.message || 'Máy chủ chưa xác nhận lưu kết quả.');
+      }
+      const finalItem: UploadItem = {
+        ...updatedItem,
+        checkupId: savedCheckup.data.id,
+        status: savedCheckup.data.biometric_data?.status === 'verified' ? 'done' : 'submitted',
+        analysis: {
+          ...confirmedAnalysis,
+          checkupDate,
+          savedToProfile: true,
+        },
+      };
+
+      setItems((prev) =>
+        prev.map((item) => (item.id === targetId ? finalItem : item))
       );
-
-      const dbRes: any = await persistConfirmedItemToPostgreSQL(updatedItem);
 
       setVerifyModalItem(null);
       setIsModalEditing(false);
       setDraftMetrics({});
-      const endpointsMsg = dbRes?.savedEndpoints?.length
-        ? `\n\n${activeCopy.savedDbEndpointsLabel}\n• ${dbRes.savedEndpoints.join('\n• ')}`
-        : '';
+
       Alert.alert(
-        activeCopy.savedDbTitle,
-        `${activeCopy.savedDbBody}${endpointsMsg}`
+        'Đã gửi Bác sĩ duyệt',
+        'Kết quả đã được lưu và đang chờ bác sĩ xác nhận.'
       );
     } catch (e: any) {
       Alert.alert(
-        activeCopy.saveProfileErrorTitle,
-        e?.message || activeCopy.saveProfileFallback
+        'Chưa lưu được lên máy chủ',
+        e?.message || 'Vui lòng kiểm tra kết nối máy chủ và thử lại. Các ô đã nhập vẫn còn trên màn hình đối chiếu.'
       );
     } finally {
+      savingRef.current = false;
       setSavingToDb(false);
     }
   };
@@ -2086,17 +1857,18 @@ export default function UploadScreen({ navigation }: Props) {
       isPickingFileRef.current = true;
       const perm = await ImagePicker.requestCameraPermissionsAsync();
       if (!perm.granted) {
-        Alert.alert(copy.permissionDeniedTitle, copy.cameraPermissionBody);
+        Alert.alert('Chưa cấp quyền', 'Hãy cho phép ứng dụng dùng camera trong Cài đặt.');
         return;
       }
-      const result = await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.85 });
+      const result = await ImagePicker.launchCameraAsync({
+        mediaTypes: ['images'],
+        quality: 0.85,
+      });
       if (result.canceled) return;
       const asset = result.assets[0];
-      const fallbackName =
-        lang === 'en' ? `Report_${Date.now()}.jpg` : `Anh_phieu_kham_${Date.now()}.jpg`;
       await uploadAndAnalyzeFile(
         asset.uri,
-        asset.fileName ?? fallbackName,
+        asset.fileName ?? `Anh_phieu_kham_${Date.now()}.jpg`,
         asset.fileSize,
         asset.mimeType ?? 'image/jpeg'
       );
@@ -2108,14 +1880,15 @@ export default function UploadScreen({ navigation }: Props) {
   const pickImage = async () => {
     try {
       isPickingFileRef.current = true;
-      const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.85 });
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        quality: 0.85,
+      });
       if (result.canceled) return;
       const asset = result.assets[0];
-      const fallbackName =
-        lang === 'en' ? `Report_${Date.now()}.jpg` : `Anh_phieu_kham_${Date.now()}.jpg`;
       await uploadAndAnalyzeFile(
         asset.uri,
-        asset.fileName ?? fallbackName,
+        asset.fileName ?? `Anh_phieu_kham_${Date.now()}.jpg`,
         asset.fileSize,
         asset.mimeType ?? 'image/jpeg'
       );
@@ -2134,14 +1907,7 @@ export default function UploadScreen({ navigation }: Props) {
       if (result.canceled) return;
       const asset = result.assets[0];
 
-      let mime = asset.mimeType;
-      const lowerName = (asset.name || '').toLowerCase();
-      if (!mime || mime === 'application/octet-stream') {
-        if (lowerName.endsWith('.pdf')) mime = 'application/pdf';
-        else if (lowerName.endsWith('.png')) mime = 'image/png';
-        else if (lowerName.endsWith('.jpg') || lowerName.endsWith('.jpeg')) mime = 'image/jpeg';
-        else mime = 'application/pdf';
-      }
+      const mime = resolveFileMimeType(asset.name, asset.mimeType);
 
       await uploadAndAnalyzeFile(
         asset.uri,
@@ -2155,12 +1921,12 @@ export default function UploadScreen({ navigation }: Props) {
   };
 
   const openChooser = () => {
-    Alert.alert(copy.chooserTitle, copy.chooserSub, [
-      { text: copy.chooserTakePhoto, onPress: takePhoto },
-      { text: copy.chooserPickImage, onPress: pickImage },
-      { text: copy.chooserPickPdf, onPress: pickPdf },
-      { text: copy.chooserBatch, onPress: pickAndUploadBatch },
-      { text: copy.cancelBtn, style: 'cancel' },
+    Alert.alert('Tải lên phiếu khám cận lâm sàng', 'Chọn phương thức tải lên:', [
+      { text: 'Chụp ảnh phiếu khám (Đơn lẻ)', onPress: takePhoto },
+      { text: 'Chọn 1 ảnh từ thư viện', onPress: pickImage },
+      { text: 'Chọn 1 file PDF / Ảnh', onPress: pickPdf },
+      { text: 'Tải lên hàng loạt (Batch Upload)', onPress: pickAndUploadBatch },
+      { text: 'Huỷ', style: 'cancel' },
     ]);
   };
 
@@ -2169,10 +1935,23 @@ export default function UploadScreen({ navigation }: Props) {
   const activeModalMetrics: MedicalMetric[] = verifyModalItem?.analysis
     ? verifyModalItem.analysis.metrics.map((m) => {
         const val = draftMetrics[m.key] ?? m.value;
-        const ev = evaluateMetricByWeek(m.key, val, activeModalWeek, lang);
+        if (!val.trim() && m.missingFromOcr) {
+          return {
+            ...m,
+            value: '',
+            severity: 'normal' as SeverityLevel,
+            clinicalNote: 'OCR chưa nhận diện được. Hãy đối chiếu phiếu gốc; không tự ước tính giá trị.',
+          };
+        }
+        const ev = m.isEstimated
+          ? {
+              severity: 'warning' as SeverityLevel,
+              clinicalNote: 'Phiếu ghi đây là giá trị ước tính/nội suy, chưa được đo xác nhận; không dùng giá trị này như số đo thật.',
+              refRange: m.refRange,
+            }
+          : evaluateMetricByWeek(m.key, val, activeModalWeek);
         return {
           ...m,
-          label: localizeMetricLabel(m.key, m.label, lang),
           value: val,
           refRange: ev.refRange || m.refRange,
           severity: ev.severity,
@@ -2182,141 +1961,96 @@ export default function UploadScreen({ navigation }: Props) {
     : [];
 
   const activeModalSummary = verifyModalItem?.analysis
-    ? summarizeAnalysisState(activeModalMetrics, verifyModalItem.name, activeModalWeek, lang)
+    ? activeModalMetrics.some((metric) => metric.value.trim() !== '')
+      ? summarizeAnalysisState(
+          activeModalMetrics.filter((metric) => metric.value.trim() !== ''),
+          verifyModalItem.name,
+          activeModalWeek
+        )
+      : null
     : null;
   const activeModalTheme = activeModalSummary
-    ? severityTheme[activeModalSummary.overallSeverity]
-    : severityTheme.normal;
+    ? SEVERITY_THEME[activeModalSummary.overallSeverity]
+    : SEVERITY_THEME.normal;
 
   return (
-    <SafeAreaView style={[styles.flex, { backgroundColor: theme.surface }]} edges={['top']}>
-      <StatusBar style={isDark ? 'light' : 'dark'} />
+    <SafeAreaView style={styles.flex} edges={['top']}>
+      <StatusBar style="dark" />
 
-      <ScreenHeader
-        title={copy.screenTitle}
-        onBack={() => {
-          if (navigation.canGoBack()) {
-            navigation.goBack();
-            return;
-          }
-          const parentNav = navigation.getParent();
-          if (parentNav?.canGoBack()) {
-            parentNav.goBack();
-            return;
-          }
-          navigation.navigate('Home');
-        }}
-        backLabel={lang === 'en' ? 'Go back' : 'Quay lại'}
-        rightIcon="add"
-        onRightPress={openChooser}
-        rightAccessibilityLabel={copy.uploadSingle}
-      />
+      <View style={styles.header}>
+        <Pressable style={styles.headerButton} onPress={() => navigation.navigate('Home')}>
+          <Ionicons name="arrow-back" size={18} color={colors.navy} />
+        </Pressable>
+
+        <Text style={styles.headerTitle}>Tải lên & Đối chiếu phiếu khám</Text>
+
+        <Pressable style={styles.headerButton} onPress={openChooser}>
+          <Ionicons name="add" size={20} color={colors.navy} />
+        </Pressable>
+      </View>
 
       <ScrollView
-        style={{ backgroundColor: theme.background }}
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
       >
-        <Pressable
-          style={[styles.dropZone, { backgroundColor: theme.surface }]}
-          onPress={openChooser}
-        >
-          <View style={[styles.cameraCircle, { backgroundColor: theme.tealSoft }]}>
-            <Ionicons name="cloud-upload-outline" size={28} color={theme.tealText} />
+        <Pressable style={styles.dropZone} onPress={openChooser}>
+          <View style={styles.cameraCircle}>
+            <Ionicons name="cloud-upload-outline" size={28} color={colors.primary} />
           </View>
 
-          <Text style={[styles.dropTitle, fontStyle(15.5, { lineHeight: 22, min: 14 }), { color: theme.text }]}>
-            {copy.dropTitle}
+          <Text style={styles.dropTitle}>Chụp ảnh hoặc tải lên phiếu khám (PDF/Ảnh)</Text>
+          <Text style={styles.dropSub}>
+            Hỗ trợ tải đơn lẻ hoặc tải hàng loạt (Batch Upload) • Đồng bộ trực tiếp vào Database
           </Text>
+
           <View style={styles.uploadBtnRow}>
             <Pressable style={styles.chooseButton} onPress={openChooser}>
               <Ionicons name="document-attach-outline" size={15} color={colors.white} />
-              <Text style={[styles.chooseText, fontStyle(13.5, { min: 12.5, max: 16 })]}>
-                {copy.uploadSingle}
-              </Text>
+              <Text style={styles.chooseText}>Tải lên đơn lẻ</Text>
             </Pressable>
 
-            <Pressable
-              style={[styles.batchButton, { backgroundColor: theme.tealSoft }]}
-              onPress={pickAndUploadBatch}
-            >
-              <Ionicons name="documents-outline" size={15} color={theme.tealText} />
-              <Text style={[styles.batchButtonText, fontStyle(13.5, { min: 12.5, max: 16 }), { color: theme.tealText }]}>
-                {copy.uploadBatch}
-              </Text>
+            <Pressable style={styles.batchButton} onPress={pickAndUploadBatch}>
+              <Ionicons name="documents-outline" size={15} color={colors.primaryDark} />
+              <Text style={styles.batchButtonText}>Tải hàng loạt (Batch)</Text>
             </Pressable>
           </View>
         </Pressable>
 
         {!!batchProgressText && (
-          <View
-            style={[
-              styles.batchBanner,
-              { backgroundColor: theme.tealSoft, borderColor: theme.tealBorder },
-            ]}
-          >
-            <ActivityIndicator size="small" color={theme.tealText} />
-            <Text style={[styles.batchBannerText, fontStyle(13, { lineHeight: 19, min: 12 }), { color: theme.tealText }]}>
-              {batchProgressText}
-            </Text>
+          <View style={styles.batchBanner}>
+            <ActivityIndicator size="small" color="#0F766E" />
+            <Text style={styles.batchBannerText}>{batchProgressText}</Text>
           </View>
         )}
 
-        <Text style={[styles.sectionTitle, fontStyle(15.5, { min: 14.5 }), { color: theme.textSecondary }]}>
-          {copy.savedSectionTitle(items.length)}
+        <Text style={styles.sectionTitle}>
+          Tài liệu & Kết quả đã lưu ({items.length})
         </Text>
 
         {loadingStorage ? (
-          <View
-            style={[
-              styles.emptyBox,
-              { backgroundColor: theme.surface, borderColor: theme.border },
-            ]}
-          >
+          <View style={styles.emptyBox}>
             <ActivityIndicator size="small" color={colors.primary} />
-            <Text style={[styles.emptyText, fontStyle(14.5, { lineHeight: 21, min: 13.5 }), { color: theme.textSecondary }]}>
-              {copy.syncingText}
-            </Text>
+            <Text style={styles.emptyText}>Đang đồng bộ danh sách tài liệu từ Database...</Text>
           </View>
         ) : items.length === 0 ? (
-          <View
-            style={[
-              styles.emptyBox,
-              { backgroundColor: theme.surface, borderColor: theme.border },
-            ]}
-          >
-            <Ionicons name="document-outline" size={32} color={theme.muted} />
-            <Text style={[styles.emptyText, fontStyle(14.5, { lineHeight: 21, min: 13.5 }), { color: theme.textSecondary }]}>
-              {copy.emptyText}
+          <View style={styles.emptyBox}>
+            <Ionicons name="document-outline" size={32} color="#94A3B8" />
+            <Text style={styles.emptyText}>
+              Chưa có phiếu khám nào. Hãy chụp ảnh phiếu khám, tải file PDF hoặc bấm "Nhập kết quả thủ công".
             </Text>
           </View>
         ) : (
           items.map((item) => {
-            const s = statusStyle[item.status];
+            const s = STATUS_STYLE[item.status];
             const isPdf = item.name.toLowerCase().endsWith('.pdf');
             const previewSourceUri = item.presignedUrl || item.uri;
             const hasImagePreview = Boolean(previewSourceUri) && isImageItem(item);
 
             return (
-              <View
-                key={item.id}
-                style={[
-                  styles.itemCard,
-                  { backgroundColor: theme.surface, borderColor: theme.border },
-                ]}
-              >
+              <View key={item.id} style={styles.itemCard}>
                 <View style={styles.itemHeaderRow}>
-                  <View
-                    style={[
-                      styles.fileIcon,
-                      {
-                        backgroundColor: isPdf
-                          ? theme.dangerBackground
-                          : theme.surfaceAlt,
-                      },
-                    ]}
-                  >
+                  <View style={[styles.fileIcon, isPdf && { backgroundColor: '#FEF2F2' }]}>
                     <Ionicons
                       name={
                         hasImagePreview
@@ -2326,112 +2060,87 @@ export default function UploadScreen({ navigation }: Props) {
                           : 'document-text-outline'
                       }
                       size={18}
-                      color={isPdf ? theme.danger : theme.tealText}
+                      color={isPdf ? '#EF4444' : colors.primary}
                     />
                   </View>
 
                   <View style={styles.itemInfo}>
-                    <Text style={[styles.itemName, fontStyle(15, { min: 14 }), { color: theme.text }]} numberOfLines={1}>
-                      {decodeFileName(item.name, lang)}
+                    <Text style={styles.itemName} numberOfLines={1}>
+                      {decodeFileName(item.name)}
                     </Text>
-                    <Text style={[styles.itemTime, fontStyle(12.5, { min: 11.5 }), { color: theme.textSecondary }]}>
-                      {localizeUploadTime(item.time, lang)}
-                      {item.taskId ? ` • ${copy.taskPrefix}: #${item.taskId.slice(-6)}` : ''}
+                    <Text style={styles.itemTime}>
+                      {item.time}
+                      {item.taskId ? ` • Task: #${item.taskId.slice(-6)}` : ''}
                     </Text>
                   </View>
 
                   <View style={[styles.badge, { backgroundColor: s.bg }]}>
-                    <Text style={[styles.badgeText, fontStyle(11.5, { min: 10.5, max: 13.5 }), { color: s.color }]}>
-                      {s.label}
-                    </Text>
+                    <Text style={[styles.badgeText, { color: s.color }]}>{s.label}</Text>
                   </View>
 
-                  {deletingFileId === item.id ? (
-                    <ActivityIndicator size="small" color={theme.danger} style={{ marginLeft: 8 }} />
+                  {item.checkupId || item.status === 'done' ? null : deletingFileId === item.id ? (
+                    <ActivityIndicator size="small" color="#EF4444" style={{ marginLeft: 8 }} />
                   ) : (
                     <Pressable
                       onPress={() => deleteItem(item)}
                       hitSlop={8}
-                      style={({ pressed }) => [
-                        styles.deleteButton,
-                        { backgroundColor: theme.dangerBackground },
-                        pressed && { opacity: 0.6 },
-                      ]}
+                      style={({ pressed }) => [styles.deleteButton, pressed && { opacity: 0.6 }]}
                     >
-                      <Ionicons name="trash-outline" size={18} color={theme.danger} />
+                      <Ionicons name="trash-outline" size={18} color="#EF4444" />
                     </Pressable>
                   )}
                 </View>
 
                 {item.status === 'processing' && (
-                  <View
-                    style={[
-                      styles.processingBox,
-                      { borderTopColor: theme.divider },
-                    ]}
-                  >
-                    <ActivityIndicator size="small" color={theme.tealText} />
-                    <Text
-                      style={[
-                        styles.processingText,
-                        fontStyle(13.5, { lineHeight: 19, min: 12.5 }),
-                        { color: isDark ? '#FDE047' : '#A16207' },
-                      ]}
-                    >
+                  <View style={styles.processingBox}>
+                    <ActivityIndicator size="small" color={colors.primary} />
+                    <Text style={styles.processingText}>
                       {item.stageMessage
                         ? `${item.stageMessage} (${item.progressPercentage ?? 0}%)`
-                        : copy.analyzingQueue}
+                        : 'Đang phân tích trên Celery Queue...'}
                     </Text>
                   </View>
                 )}
 
                 {item.status === 'failed' && (
-                  <View
-                    style={[
-                      styles.failedBox,
-                      {
-                        backgroundColor: theme.dangerBackground,
-                        borderColor: theme.dangerBorder,
-                      },
-                    ]}
-                  >
+                  <View style={[styles.failedBox, item.isTimedOut && styles.timeoutBox]}>
                     <View style={styles.failedHeader}>
-                      <Ionicons name="alert-circle" size={18} color={theme.danger} />
-                      <Text style={[styles.failedTitle, fontStyle(13, { lineHeight: 19, min: 12 }), { color: theme.danger }]}>
-                        {item.errorMessage || copy.extractFailedDefault}
+                      <Ionicons
+                        name={item.isTimedOut ? 'time-outline' : 'alert-circle'}
+                        size={18}
+                        color={item.isTimedOut ? '#D97706' : '#DC2626'}
+                      />
+                      <Text style={[styles.failedTitle, item.isTimedOut && styles.timeoutTitle]}>
+                        {item.errorMessage || 'Quá trình trích xuất Celery bị gián đoạn.'}
                       </Text>
                     </View>
                     <View style={styles.failedActionRow}>
                       <Pressable
-                        style={styles.retryBtn}
-                        onPress={() => retryFailedFile(item)}
+                        style={styles.manualEntryBtn}
+                        onPress={() => navigation.navigate('ManualResultEntry')}
                       >
-                        <Ionicons name="refresh" size={15} color={colors.white} />
-                        <Text style={[styles.retryBtnText, fontStyle(13, { min: 12 })]}>
-                          {copy.retryExtractBtn}
-                        </Text>
+                        <Ionicons name="create-outline" size={15} color={colors.primary} />
+                        <Text style={styles.manualEntryBtnText}>Nhập tay (M6)</Text>
                       </Pressable>
 
+                      {item.canRetry !== false && (
+                        <Pressable
+                          style={styles.retryBtn}
+                          onPress={() => retryFailedFile(item)}
+                        >
+                          <Ionicons name="refresh" size={15} color={colors.white} />
+                          <Text style={styles.retryBtnText}>Thử lại</Text>
+                        </Pressable>
+                      )}
+
                       {deletingFileId === item.id ? (
-                        <ActivityIndicator
-                          size="small"
-                          color={theme.danger}
-                          style={{ marginHorizontal: 16 }}
-                        />
+                        <ActivityIndicator size="small" color="#EF4444" style={{ marginHorizontal: 10 }} />
                       ) : (
                         <Pressable
-                          style={[
-                            styles.removeFailedBtn,
-                            {
-                              backgroundColor: theme.surface,
-                              borderColor: theme.dangerBorder,
-                            },
-                          ]}
+                          style={styles.removeFailedBtn}
                           onPress={() => deleteItem(item)}
                         >
-                          <Text style={[styles.removeFailedBtnText, fontStyle(13, { min: 12 }), { color: theme.danger }]}>
-                            {copy.removeFileBtn}
-                          </Text>
+                          <Text style={styles.removeFailedBtnText}>Xoá</Text>
                         </Pressable>
                       )}
                     </View>
@@ -2439,30 +2148,23 @@ export default function UploadScreen({ navigation }: Props) {
                 )}
 
                 {/* CHỈ HIỂN THỊ KHUNG MỞ MÀN HÌNH ĐỐI CHIẾU, KHÔNG HIỂN THỊ CÁC CHỈ SỐ Ở NGOÀI */}
-                {item.analysis && (
-                  <View
-                    style={[
-                      styles.compactVerifyBox,
-                      {
-                        backgroundColor: theme.surfaceAlt,
-                        borderColor: theme.border,
-                      },
-                    ]}
-                  >
+                {(item.analysis || (item.fileId && ['pending', 'submitted', 'done'].includes(item.status))) && (
+                  <View style={styles.compactVerifyBox}>
                     <View style={styles.slipPreviewHeader}>
                       <View style={styles.slipPreviewTitleRow}>
-                        <Ionicons name="eye-outline" size={15} color={theme.tealText} />
-                        <Text style={[styles.slipPreviewTitle, fontStyle(13.5, { min: 12.5 }), { color: theme.text }]}>
-                          {hasImagePreview ? copy.slipImageHeader : copy.slipDocHeader}
+                        <Ionicons name="eye-outline" size={15} color={colors.primaryDark} />
+                        <Text style={styles.slipPreviewTitle}>
+                          {hasImagePreview ? 'Ảnh chụp phiếu khám gốc' : 'Tài liệu phiếu khám gốc'}
                         </Text>
                       </View>
                       <Pressable
                         style={styles.compareSplitBtn}
+                        disabled={openingFileId !== null}
                         onPress={() => openVerificationModal(item)}
                       >
                         <Ionicons name="git-compare-outline" size={14} color={colors.white} />
-                        <Text style={[styles.compareSplitBtnText, fontStyle(12.5, { min: 11.5, max: 14.5 })]}>
-                          {copy.compareBtn}
+                        <Text style={styles.compareSplitBtnText}>
+                          {openingFileId === item.id ? 'Đang mở...' : 'Mở màn hình đối chiếu'}
                         </Text>
                       </Pressable>
                     </View>
@@ -2471,54 +2173,40 @@ export default function UploadScreen({ navigation }: Props) {
                       <Pressable onPress={() => openVerificationModal(item)}>
                         <Image
                           source={{ uri: previewSourceUri }}
-                          style={[styles.slipThumbnail, { backgroundColor: theme.border }]}
+                          style={styles.slipThumbnail}
                           resizeMode="cover"
                         />
                         <View style={styles.slipOverlayHint}>
                           <Ionicons name="expand-outline" size={14} color={colors.white} />
-                          <Text style={[styles.slipOverlayHintText, fontStyle(12, { min: 11, max: 14 })]}>
-                            {copy.overlayHint}
+                          <Text style={styles.slipOverlayHintText}>
+                            Nhấn để xem cảnh báo, đối chiếu & xác nhận dữ liệu
                           </Text>
                         </View>
                       </Pressable>
                     ) : (
                       <Pressable
-                        style={[
-                          styles.pdfSlipPreviewBox,
-                          {
-                            backgroundColor: theme.surface,
-                            borderColor: theme.border,
-                          },
-                        ]}
+                        style={styles.pdfSlipPreviewBox}
                         onPress={() => openVerificationModal(item)}
                       >
-                        <Ionicons name="document-text" size={24} color={theme.danger} />
+                        <Ionicons name="document-text" size={24} color="#EF4444" />
                         <View style={{ flex: 1 }}>
-                          <Text
-                            style={[styles.pdfSlipName, fontStyle(13.5, { min: 12.5 }), { color: theme.text }]}
-                            numberOfLines={1}
-                          >
-                            {decodeFileName(item.name, lang)}
+                          <Text style={styles.pdfSlipName} numberOfLines={1}>
+                            {decodeFileName(item.name)}
                           </Text>
-                          <Text style={[styles.pdfSlipSub, fontStyle(12, { lineHeight: 17, min: 11 }), { color: theme.tealText }]}>
-                            {copy.pdfSlipHint}
+                          <Text style={styles.pdfSlipSub}>
+                            Nhấn vào để xem chỉ số đã phân tích, đối chiếu & xác nhận lưu Database
                           </Text>
                         </View>
-                        <Ionicons name="chevron-forward" size={18} color={theme.muted} />
+                        <Ionicons name="chevron-forward" size={18} color="#64748B" />
                       </Pressable>
                     )}
 
-                    {item.analysis.savedToProfile && (
-                      <View style={[styles.savedRow, { borderTopColor: theme.divider }]}>
+                    {item.analysis?.savedToProfile && (
+                      <View style={styles.savedRow}>
                         <View style={styles.savedTag}>
-                          <Ionicons name="checkmark-done" size={14} color={theme.tealText} />
-                          <Text style={[styles.savedTagText, fontStyle(12.5, { lineHeight: 18, min: 11.5 }), { color: theme.tealText }]}>
-                            {copy.savedTagPrefix(
-                              getPregnancyStageInfo(
-                                item.analysis.gestationalWeek || 24,
-                                lang
-                              ).stageLabel
-                            )}
+                          <Ionicons name="checkmark-done" size={14} color={colors.primaryDark} />
+                          <Text style={styles.savedTagText}>
+                            Đã đối chiếu & lưu vào Database ({item.analysis.gestationalAge})
                           </Text>
                         </View>
                       </View>
@@ -2533,16 +2221,10 @@ export default function UploadScreen({ navigation }: Props) {
         <Pressable
           accessibilityRole="button"
           onPress={() => navigation.navigate('ManualResultEntry')}
-          style={({ pressed }) => [
-            styles.manualButton,
-            { backgroundColor: theme.surface, borderColor: theme.border },
-            pressed && { opacity: 0.85 },
-          ]}
+          style={({ pressed }) => [styles.manualButton, pressed && { opacity: 0.85 }]}
         >
-          <Ionicons name="create-outline" size={18} color={theme.tealText} />
-          <Text style={[styles.manualButtonText, fontStyle(14.5, { min: 13.5 }), { color: theme.tealText }]}>
-            {copy.manualEntryBtn}
-          </Text>
+          <Ionicons name="create-outline" size={18} color={colors.primary} />
+          <Text style={styles.manualButtonText}>Nhập kết quả thủ công</Text>
         </Pressable>
       </ScrollView>
 
@@ -2555,47 +2237,39 @@ export default function UploadScreen({ navigation }: Props) {
           setIsModalEditing(false);
         }}
       >
-        <SafeAreaView
-          style={[styles.modalScreen, { backgroundColor: theme.background }]}
-          edges={['top', 'bottom']}
-        >
-          <View
-            style={[
-              styles.modalHeader,
-              { backgroundColor: theme.surface, borderBottomColor: theme.border },
-            ]}
-          >
+        <SafeAreaView style={styles.modalScreen} edges={['top', 'bottom']}>
+          <View style={styles.modalHeader}>
             <Pressable
-              style={[styles.headerButton, { backgroundColor: theme.surfaceAlt }]}
+              style={styles.headerButton}
               onPress={() => {
                 setVerifyModalItem(null);
                 setIsModalEditing(false);
               }}
             >
-              <Ionicons name="close" size={20} color={theme.text} />
+              <Ionicons name="close" size={20} color={colors.navy} />
             </Pressable>
-            <View style={{ flex: 1, alignItems: 'center', paddingHorizontal: 8 }}>
-              <Text style={[styles.modalHeaderTitle, fontStyle(16, { max: 19 }), { color: theme.text }]}>
-                {copy.modalHeaderTitle}
-              </Text>
-              <Text style={[styles.modalHeaderSub, fontStyle(12, { lineHeight: 17, min: 11 }), { color: theme.textSecondary }]}>
-                {isModalEditing ? copy.modalHeaderSubEdit : copy.modalHeaderSubView}
+            <View style={{ flex: 1, alignItems: 'center' }}>
+              <Text style={styles.modalHeaderTitle}>Đối chiếu & Xác nhận dữ liệu</Text>
+              <Text style={styles.modalHeaderSub}>
+                {isModalEditing
+                  ? 'Đang ở chế độ chỉnh sửa — Hãy nhập lại chỉ số bị lệch'
+                  : 'Chế độ xem chỉ số trích xuất — Bấm "Chỉnh sửa" nếu cần thay đổi'}
               </Text>
             </View>
-            <View style={{ width: 40 }} />
+            <View style={{ width: 32 }} />
           </View>
 
           {verifyModalItem && verifyModalItem.analysis && (
             <KeyboardAvoidingView
-              style={[styles.flex, { backgroundColor: theme.background }]}
+              style={styles.flex}
               behavior={Platform.OS === 'ios' ? 'padding' : undefined}
             >
               <View style={[styles.splitTopPane, zoomSlipImage && styles.splitTopPaneExpanded]}>
                 <View style={styles.splitTopBar}>
                   <View style={styles.slipPreviewTitleRow}>
                     <Ionicons name="document-text-outline" size={15} color={colors.white} />
-                    <Text style={[styles.splitTopBarTitle, fontStyle(13, { min: 12 })]} numberOfLines={1}>
-                      {copy.originalPrefix}: {decodeFileName(verifyModalItem.name, lang)}
+                    <Text style={styles.splitTopBarTitle} numberOfLines={1}>
+                      Bản gốc: {decodeFileName(verifyModalItem.name)}
                     </Text>
                   </View>
                   {isImageItem(verifyModalItem) && (
@@ -2608,14 +2282,14 @@ export default function UploadScreen({ navigation }: Props) {
                         size={14}
                         color={colors.white}
                       />
-                      <Text style={[styles.zoomToggleText, fontStyle(12, { min: 11, max: 14 })]}>
-                        {zoomSlipImage ? copy.zoomOut : copy.zoomIn}
+                      <Text style={styles.zoomToggleText}>
+                        {zoomSlipImage ? 'Thu nhỏ ảnh' : 'Phóng to ảnh'}
                       </Text>
                     </Pressable>
                   )}
                 </View>
 
-                {(verifyModalItem.presignedUrl || verifyModalItem.uri) &&
+                {(verifyModalItem.uri || verifyModalItem.presignedUrl) &&
                 isImageItem(verifyModalItem) ? (
                   <ScrollView
                     maximumZoomScale={3}
@@ -2623,7 +2297,7 @@ export default function UploadScreen({ navigation }: Props) {
                     contentContainerStyle={styles.slipImageScroll}
                   >
                     <Image
-                      source={{ uri: verifyModalItem.presignedUrl || verifyModalItem.uri }}
+                      source={{ uri: verifyModalItem.uri || verifyModalItem.presignedUrl }}
                       style={[
                         styles.modalSlipImage,
                         zoomSlipImage && { height: 320 },
@@ -2635,19 +2309,31 @@ export default function UploadScreen({ navigation }: Props) {
                   <View style={styles.modalPdfSummaryPane}>
                     <Ionicons name="document-attach" size={28} color="#F87171" />
                     <View style={{ flex: 1 }}>
-                      <Text style={[styles.modalPdfTitle, fontStyle(14, { min: 13 })]} numberOfLines={1}>
-                        {decodeFileName(verifyModalItem.name, lang)}
+                      <Text style={styles.modalPdfTitle} numberOfLines={1}>
+                        {decodeFileName(verifyModalItem.name)}
                       </Text>
-                      <Text style={[styles.modalPdfHint, fontStyle(12.5, { lineHeight: 18, min: 11.5 })]}>
-                        {isModalEditing ? copy.modalPdfHintEdit : copy.modalPdfHintView}
+                      <Text style={styles.modalPdfHint}>
+                        {isModalEditing
+                          ? 'Bạn đang bật chế độ Chỉnh sửa. Chạm vào ô chỉ số bất kỳ bên dưới để sửa lại.'
+                          : 'Dưới đây là các chỉ số đã phân tích từ phiếu khám. Nếu có sai lệch, hãy bấm nút "Chỉnh sửa" ở góc dưới.'}
                       </Text>
+                      {verifyModalItem.presignedUrl && (
+                        <Pressable onPress={() => {
+                          const url = verifyModalItem.presignedUrl;
+                          if (url) void Linking.openURL(url).catch(() =>
+                            Alert.alert('Chưa mở được tài liệu gốc', 'Hãy đóng và mở lại phiếu để lấy liên kết mới.')
+                          );
+                        }}>
+                          <Text style={styles.pdfSlipName}>Xem tài liệu gốc</Text>
+                        </Pressable>
+                      )}
                     </View>
                   </View>
                 )}
               </View>
 
               <ScrollView
-                style={[styles.flex, { backgroundColor: theme.background }]}
+                style={styles.flex}
                 contentContainerStyle={styles.modalScrollContent}
                 keyboardShouldPersistTaps="handled"
               >
@@ -2659,7 +2345,7 @@ export default function UploadScreen({ navigation }: Props) {
                       {
                         backgroundColor:
                           activeModalSummary.overallSeverity === 'normal'
-                            ? theme.badgeGreenBg
+                            ? '#ECFDF5'
                             : activeModalTheme.cardBg,
                         borderColor:
                           activeModalSummary.overallSeverity === 'normal'
@@ -2673,20 +2359,17 @@ export default function UploadScreen({ navigation }: Props) {
                       size={18}
                       color={
                         activeModalSummary.overallSeverity === 'normal'
-                          ? isDark
-                            ? '#34D399'
-                            : '#059669'
+                          ? '#059669'
                           : activeModalTheme.valueColor
                       }
                     />
                     <Text
                       style={[
                         styles.doctorBannerText,
-                        fontStyle(14.5, { lineHeight: 21, min: 13.5 }),
                         {
                           color:
                             activeModalSummary.overallSeverity === 'normal'
-                              ? theme.badgeGreenText
+                              ? '#065F46'
                               : activeModalTheme.valueColor,
                         },
                       ]}
@@ -2696,89 +2379,86 @@ export default function UploadScreen({ navigation }: Props) {
                   </View>
                 )}
 
-                <View
-                  style={[
-                    styles.fixedDisclaimerBox,
-                    {
-                      backgroundColor: theme.surfaceAlt,
-                      borderColor: theme.border,
-                    },
-                  ]}
-                >
-                  <Ionicons name="shield-checkmark-outline" size={14} color={theme.muted} />
-                  <Text style={[styles.fixedDisclaimerText, fontStyle(12.5, { lineHeight: 18, min: 11.5 }), { color: theme.textSecondary }]}>
-                    {copy.disclaimerTitle} {copy.disclaimerBody}
+                <View style={styles.fixedDisclaimerBox}>
+                  <Ionicons name="shield-checkmark-outline" size={14} color="#475569" />
+                  <Text style={styles.fixedDisclaimerText}>
+                    Tuyên bố giới hạn: Thông tin đối chiếu chỉ mang tính chất tham khảo, không thay thế chẩn đoán của bác sĩ chuyên khoa.
                   </Text>
                 </View>
 
-                <View
-                  style={[
-                    styles.weekEditorRow,
-                    {
-                      backgroundColor: theme.tealSoft,
-                      borderColor: theme.tealBorder,
-                    },
-                  ]}
-                >
-                  <Text style={[styles.weekEditorLabel, fontStyle(13.5, { lineHeight: 19, min: 12.5 }), { color: theme.tealText }]}>
-                    {copy.weekEditorPrefix} {getPregnancyStageInfo(activeModalWeek, lang).stageLabel}
+                <View style={styles.dateEditorRow}>
+                  <Text style={styles.weekEditorLabel}>Ngày thực hiện trên phiếu</Text>
+                  {isModalEditing ? (
+                    <TextInput
+                      style={styles.examDateInput}
+                      value={draftExamDate}
+                      onChangeText={setDraftExamDate}
+                      placeholder="DD/MM/YYYY"
+                      placeholderTextColor="#94A3B8"
+                      keyboardType="numbers-and-punctuation"
+                      maxLength={10}
+                    />
+                  ) : (
+                    <Text style={styles.examDateValue}>
+                      {draftExamDate || 'Chưa nhận diện — bấm Chỉnh sửa để nhập'}
+                    </Text>
+                  )}
+                </View>
+
+                <View style={styles.weekEditorRow}>
+                  <Text style={styles.weekEditorLabel}>
+                    Mốc đối chiếu: {getPregnancyStageInfo(activeModalWeek).stageLabel}
                   </Text>
                   {isModalEditing && (
                     <View style={styles.weekStepper}>
                       <Pressable
-                        style={[
-                          styles.weekStepBtn,
-                          { backgroundColor: theme.surface, borderColor: theme.border },
-                        ]}
+                        style={styles.weekStepBtn}
                         onPress={() =>
                           setDraftWeek((w) => String(Math.max(12, (parseInt(w, 10) || 24) - 1)))
                         }
                       >
-                        <Ionicons name="remove" size={16} color={theme.text} />
+                        <Ionicons name="remove" size={16} color={colors.navy} />
                       </Pressable>
                       <TextInput
-                        style={[
-                          styles.weekInput,
-                          fontStyle(14, { min: 13, max: 16 }),
-                          {
-                            backgroundColor: theme.surface,
-                            borderColor: theme.tealBorder,
-                            color: theme.text,
-                          },
-                        ]}
+                        style={styles.weekInput}
                         value={draftWeek}
                         onChangeText={setDraftWeek}
                         keyboardType="number-pad"
                         maxLength={2}
                       />
                       <Pressable
-                        style={[
-                          styles.weekStepBtn,
-                          { backgroundColor: theme.surface, borderColor: theme.border },
-                        ]}
+                        style={styles.weekStepBtn}
                         onPress={() =>
                           setDraftWeek((w) => String(Math.min(41, (parseInt(w, 10) || 24) + 1)))
                         }
                       >
-                        <Ionicons name="add" size={16} color={theme.text} />
+                        <Ionicons name="add" size={16} color={colors.navy} />
                       </Pressable>
                     </View>
                   )}
                 </View>
 
-                <Text style={[styles.modalSectionLabel, fontStyle(14.5, { min: 13.5 }), { color: theme.textSecondary }]}>
-                  {copy.modalSectionLabel(verifyModalItem.analysis.metrics.length)}
+                <Text style={styles.modalSectionLabel}>
+                  Chỉ số nhận diện được: {verifyModalItem.analysis.metrics.filter((metric) => !metric.missingFromOcr).length}. Các ô còn trống chưa được OCR đọc:
                 </Text>
 
                 {verifyModalItem.analysis.metrics.map((m) => {
                   const currentVal = draftMetrics[m.key] ?? m.value;
-                  const liveEval = evaluateMetricByWeek(
-                    m.key,
-                    currentVal,
-                    activeModalWeek,
-                    lang
-                  );
-                  const mTheme = severityTheme[liveEval.severity];
+                  const isMissing = m.missingFromOcr && !currentVal.trim();
+                  const liveEval = isMissing
+                    ? {
+                        severity: 'normal' as SeverityLevel,
+                        clinicalNote: 'OCR chưa nhận diện được. Hãy đối chiếu phiếu gốc; không tự ước tính giá trị.',
+                        refRange: m.refRange,
+                      }
+                    : m.isEstimated
+                      ? {
+                          severity: 'warning' as SeverityLevel,
+                          clinicalNote: 'Phiếu ghi đây là giá trị ước tính/nội suy, chưa được đo xác nhận; không dùng giá trị này như số đo thật.',
+                          refRange: m.refRange,
+                        }
+                      : evaluateMetricByWeek(m.key, currentVal, activeModalWeek);
+                  const mTheme = SEVERITY_THEME[liveEval.severity];
 
                   return (
                     <View
@@ -2792,12 +2472,12 @@ export default function UploadScreen({ navigation }: Props) {
                       ]}
                     >
                       <View style={styles.metricTopRow}>
-                        <Text style={[styles.verifyMetricLabel, fontStyle(14, { lineHeight: 20, min: 13 }), { color: theme.text }]}>
-                          {localizeMetricLabel(m.key, m.label, lang)}
+                        <Text style={styles.verifyMetricLabel}>
+                          {m.label}{m.isEstimated ? ' · ƯỚC TÍNH' : ''}
                         </Text>
                         <View style={[styles.severityPill, { backgroundColor: mTheme.badgeBg }]}>
-                          <Text style={[styles.severityPillText, fontStyle(11.5, { min: 10.5, max: 13 }), { color: mTheme.badgeColor }]}>
-                            {mTheme.badgeLabel}
+                          <Text style={[styles.severityPillText, { color: mTheme.badgeColor }]}>
+                            {isMissing ? 'Chưa nhận diện' : mTheme.badgeLabel}
                           </Text>
                         </View>
                       </View>
@@ -2805,45 +2485,30 @@ export default function UploadScreen({ navigation }: Props) {
                       {isModalEditing ? (
                         <View style={styles.verifyInputRow}>
                           <TextInput
-                            style={[
-                              styles.verifyInput,
-                              fontStyle(16, { min: 15 }),
-                              { backgroundColor: theme.surface, color: mTheme.valueColor },
-                            ]}
+                            style={[styles.verifyInput, { color: mTheme.valueColor }]}
                             value={currentVal}
                             onChangeText={(text) =>
                               setDraftMetrics((prev) => ({ ...prev, [m.key]: text }))
                             }
-                            placeholder={copy.enterValuePlaceholder}
-                            placeholderTextColor={theme.muted}
+                            placeholder={m.missingFromOcr ? 'OCR chưa đọc được; nhập nếu có' : 'Nhập giá trị...'}
+                            placeholderTextColor="#94A3B8"
                           />
-                          {!!m.unit && (
-                            <Text style={[styles.verifyUnitText, fontStyle(13.5, { min: 12.5 }), { color: theme.textSecondary }]}>
-                              {m.unit}
-                            </Text>
-                          )}
+                          {!!m.unit && <Text style={styles.verifyUnitText}>{m.unit}</Text>}
                         </View>
                       ) : (
-                        <View
-                          style={[
-                            styles.readOnlyValueBox,
-                            { backgroundColor: theme.surfaceAlt, borderColor: theme.border },
-                          ]}
-                        >
-                          <Text style={[styles.readOnlyValueText, fontStyle(16, { min: 15 }), { color: mTheme.valueColor }]}>
-                            {currentVal} {m.unit}
+                        <View style={styles.readOnlyValueBox}>
+                          <Text style={[styles.readOnlyValueText, { color: mTheme.valueColor }]}>
+                            {isMissing ? `Chưa nhận diện (${m.unit})` : `${currentVal} ${m.unit}`}
                           </Text>
                         </View>
                       )}
 
-                      <Text style={[styles.refRangeText, fontStyle(12.5, { lineHeight: 18, min: 11.5 }), { color: theme.tealText }]}>
-                        {copy.refRangePrefix} {liveEval.refRange || m.refRange}
+                      <Text style={styles.refRangeText}>
+                        Ngưỡng chuẩn: {liveEval.refRange || m.refRange}
                       </Text>
                       <Text
                         style={[
                           styles.clinicalNoteText,
-                          fontStyle(13.5, { lineHeight: 20, min: 12.5 }),
-                          { color: theme.textSecondary },
                           liveEval.severity !== 'normal' && {
                             color: mTheme.valueColor,
                             fontWeight: '700',
@@ -2857,16 +2522,10 @@ export default function UploadScreen({ navigation }: Props) {
                 })}
               </ScrollView>
 
-              <View
-                style={[
-                  styles.modalFooter,
-                  { backgroundColor: theme.surface, borderTopColor: theme.border },
-                ]}
-              >
+              {verifyModalItem.status === 'pending' && <View style={styles.modalFooter}>
                 <Pressable
                   style={[
                     styles.toggleEditModalBtn,
-                    { backgroundColor: theme.tealSoft },
                     isModalEditing && styles.toggleEditModalBtnActive,
                   ]}
                   onPress={() => setIsModalEditing((prev) => !prev)}
@@ -2874,17 +2533,15 @@ export default function UploadScreen({ navigation }: Props) {
                   <Ionicons
                     name={isModalEditing ? 'checkmark-outline' : 'create-outline'}
                     size={18}
-                    color={isModalEditing ? colors.white : theme.tealText}
+                    color={isModalEditing ? colors.white : colors.primaryDark}
                   />
                   <Text
                     style={[
                       styles.toggleEditModalBtnText,
-                      fontStyle(14, { min: 13, max: 16.5 }),
-                      { color: theme.tealText },
                       isModalEditing && { color: colors.white },
                     ]}
                   >
-                    {isModalEditing ? copy.finishEditBtn : copy.editBtn}
+                    {isModalEditing ? 'Xong chỉnh sửa' : 'Chỉnh sửa'}
                   </Text>
                 </Pressable>
 
@@ -2898,11 +2555,11 @@ export default function UploadScreen({ navigation }: Props) {
                   ) : (
                     <Ionicons name="checkmark-done-circle" size={20} color={colors.white} />
                   )}
-                  <Text style={[styles.confirmModalBtnText, fontStyle(14, { min: 13, max: 16.5 })]}>
-                    {savingToDb ? copy.savingDbBtn : copy.confirmSaveBtn}
+                  <Text style={styles.confirmModalBtnText}>
+                    {savingToDb ? 'Đang lưu...' : 'Xác nhận & gửi Bác sĩ'}
                   </Text>
                 </Pressable>
-              </View>
+              </View>}
             </KeyboardAvoidingView>
           )}
         </SafeAreaView>
@@ -2924,14 +2581,14 @@ const styles = StyleSheet.create({
     borderBottomColor: '#E2E8F0',
   },
   headerButton: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 32,
+    height: 32,
+    borderRadius: 16,
     backgroundColor: '#F1F5F9',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  headerTitle: { flex: 1, textAlign: 'center', fontSize: 16, fontWeight: '800', color: colors.navy, marginHorizontal: 8 },
+  headerTitle: { fontSize: 15, fontWeight: '800', color: colors.navy },
   scrollContent: { paddingHorizontal: 16, paddingTop: 16, paddingBottom: 28 },
   dropZone: {
     alignItems: 'center',
@@ -2952,18 +2609,16 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginBottom: 12,
   },
-  dropTitle: { fontSize: 15.5, fontWeight: '800', color: colors.navy, textAlign: 'center' },
+  dropTitle: { fontSize: 14, fontWeight: '800', color: colors.navy, textAlign: 'center' },
   dropSub: {
-    fontSize: 13.5,
+    fontSize: 11.5,
     color: colors.textLight,
     marginTop: 5,
     textAlign: 'center',
-    lineHeight: 19,
+    lineHeight: 16,
   },
   uploadBtnRow: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'center',
     alignItems: 'center',
     gap: 10,
     marginTop: 16,
@@ -2972,28 +2627,26 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    minHeight: 42,
+    height: 38,
     paddingHorizontal: 16,
-    paddingVertical: 8,
     borderRadius: 10,
     backgroundColor: colors.primary,
     justifyContent: 'center',
   },
-  chooseText: { fontSize: 13.5, fontWeight: '700', color: colors.white },
+  chooseText: { fontSize: 12.5, fontWeight: '700', color: colors.white },
   batchButton: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    minHeight: 42,
+    height: 38,
     paddingHorizontal: 14,
-    paddingVertical: 8,
     borderRadius: 10,
     backgroundColor: '#ECFDF5',
     borderWidth: 1,
     borderColor: colors.primary,
     justifyContent: 'center',
   },
-  batchButtonText: { fontSize: 13.5, fontWeight: '700', color: colors.primaryDark },
+  batchButtonText: { fontSize: 12.5, fontWeight: '700', color: colors.primaryDark },
   batchBanner: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -3008,12 +2661,12 @@ const styles = StyleSheet.create({
   },
   batchBannerText: {
     flex: 1,
-    fontSize: 13,
+    fontSize: 11.5,
     fontWeight: '700',
     color: '#0F766E',
   },
   sectionTitle: {
-    fontSize: 15.5,
+    fontSize: 14,
     fontWeight: '700',
     color: '#334155',
     marginTop: 18,
@@ -3029,7 +2682,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#E2E8F0',
   },
-  emptyText: { fontSize: 14.5, color: '#64748B', marginTop: 8, textAlign: 'center', lineHeight: 21 },
+  emptyText: { fontSize: 12.5, color: '#64748B', marginTop: 8, textAlign: 'center' },
   itemCard: {
     backgroundColor: colors.white,
     borderRadius: 14,
@@ -3048,10 +2701,10 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   itemInfo: { flex: 1, marginLeft: 12, marginRight: 8 },
-  itemName: { fontSize: 15, fontWeight: '700', color: colors.navy },
-  itemTime: { fontSize: 12.5, color: colors.textLight, marginTop: 3 },
+  itemName: { fontSize: 13.5, fontWeight: '700', color: colors.navy },
+  itemTime: { fontSize: 11, color: colors.textLight, marginTop: 3 },
   badge: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999 },
-  badgeText: { fontSize: 11.5, fontWeight: '700' },
+  badgeText: { fontSize: 10.5, fontWeight: '700' },
   deleteButton: { marginLeft: 8, padding: 6, borderRadius: 8, backgroundColor: '#FEF2F2' },
   processingBox: {
     flexDirection: 'row',
@@ -3062,7 +2715,7 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: '#F1F5F9',
   },
-  processingText: { fontSize: 13.5, color: '#A16207', fontWeight: '600', flex: 1 },
+  processingText: { fontSize: 12, color: '#A16207', fontWeight: '600', flex: 1 },
   failedBox: {
     marginTop: 12,
     padding: 10,
@@ -3070,6 +2723,10 @@ const styles = StyleSheet.create({
     backgroundColor: '#FEF2F2',
     borderWidth: 1,
     borderColor: '#FCA5A5',
+  },
+  timeoutBox: {
+    backgroundColor: '#FFFBEB',
+    borderColor: '#FCD34D',
   },
   failedHeader: {
     flexDirection: 'row',
@@ -3079,40 +2736,60 @@ const styles = StyleSheet.create({
   },
   failedTitle: {
     flex: 1,
-    fontSize: 13,
+    fontSize: 11.5,
     fontWeight: '700',
     color: '#991B1B',
+  },
+  timeoutTitle: {
+    color: '#B45309',
   },
   failedActionRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 6,
   },
-  retryBtn: {
-    flex: 1,
+  manualEntryBtn: {
+    flex: 1.1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
+    gap: 4,
+    backgroundColor: '#F0FDF4',
+    borderWidth: 1,
+    borderColor: colors.primary,
+    paddingVertical: 8,
+    borderRadius: 8,
+  },
+  manualEntryBtnText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: colors.primary,
+  },
+  retryBtn: {
+    flex: 0.9,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
     backgroundColor: '#DC2626',
-    paddingVertical: 9,
+    paddingVertical: 8,
     borderRadius: 8,
   },
   retryBtnText: {
-    fontSize: 13,
+    fontSize: 11,
     fontWeight: '700',
     color: colors.white,
   },
   removeFailedBtn: {
-    paddingHorizontal: 12,
-    paddingVertical: 9,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
     borderRadius: 8,
     backgroundColor: colors.white,
     borderWidth: 1,
     borderColor: '#FCA5A5',
   },
   removeFailedBtnText: {
-    fontSize: 13,
+    fontSize: 11,
     fontWeight: '700',
     color: '#DC2626',
   },
@@ -3126,10 +2803,8 @@ const styles = StyleSheet.create({
   },
   slipPreviewHeader: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 8,
     marginBottom: 8,
   },
   slipPreviewTitleRow: {
@@ -3139,7 +2814,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   slipPreviewTitle: {
-    fontSize: 13.5,
+    fontSize: 12,
     fontWeight: '800',
     color: colors.navy,
   },
@@ -3149,11 +2824,11 @@ const styles = StyleSheet.create({
     gap: 4,
     backgroundColor: colors.primary,
     paddingHorizontal: 10,
-    paddingVertical: 7,
+    paddingVertical: 6,
     borderRadius: 6,
   },
   compareSplitBtnText: {
-    fontSize: 12.5,
+    fontSize: 11,
     fontWeight: '700',
     color: colors.white,
   },
@@ -3178,7 +2853,7 @@ const styles = StyleSheet.create({
     gap: 5,
   },
   slipOverlayHintText: {
-    fontSize: 12,
+    fontSize: 10.5,
     fontWeight: '600',
     color: colors.white,
   },
@@ -3193,12 +2868,12 @@ const styles = StyleSheet.create({
     borderColor: '#E2E8F0',
   },
   pdfSlipName: {
-    fontSize: 13.5,
+    fontSize: 12,
     fontWeight: '700',
     color: colors.navy,
   },
   pdfSlipSub: {
-    fontSize: 12,
+    fontSize: 10.5,
     color: '#0F766E',
     fontWeight: '600',
     marginTop: 2,
@@ -3212,11 +2887,11 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: '#E2E8F0',
   },
-  savedTag: { flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1 },
-  savedTagText: { flex: 1, fontSize: 12.5, fontWeight: '700', color: colors.primaryDark },
+  savedTag: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  savedTagText: { fontSize: 11.5, fontWeight: '700', color: colors.primaryDark },
   manualButton: {
     marginTop: 18,
-    minHeight: 46,
+    minHeight: 42,
     paddingHorizontal: 16,
     paddingVertical: 10,
     flexDirection: 'row',
@@ -3228,21 +2903,20 @@ const styles = StyleSheet.create({
     borderColor: '#E2E8F0',
     borderRadius: 10,
   },
-  manualButtonText: { fontSize: 14.5, fontWeight: '700', color: colors.primary },
+  manualButtonText: { fontSize: 13, fontWeight: '700', color: colors.primary },
 
   modalScreen: { flex: 1, backgroundColor: '#F5F8FA' },
   modalHeader: {
-    minHeight: 58,
+    height: 58,
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 16,
-    paddingVertical: 8,
     backgroundColor: colors.white,
     borderBottomWidth: 1,
     borderBottomColor: '#E2E8F0',
   },
-  modalHeaderTitle: { fontSize: 16, fontWeight: '800', color: colors.navy },
-  modalHeaderSub: { fontSize: 12, color: '#64748B', marginTop: 2, textAlign: 'center' },
+  modalHeaderTitle: { fontSize: 15, fontWeight: '800', color: colors.navy },
+  modalHeaderSub: { fontSize: 10.5, color: '#64748B', marginTop: 2 },
   splitTopPane: {
     backgroundColor: '#0F172A',
     borderBottomWidth: 2,
@@ -3258,7 +2932,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#1E293B',
   },
   splitTopBarTitle: {
-    fontSize: 13,
+    fontSize: 11.5,
     fontWeight: '700',
     color: colors.white,
     flex: 1,
@@ -3269,11 +2943,11 @@ const styles = StyleSheet.create({
     gap: 4,
     backgroundColor: colors.primary,
     paddingHorizontal: 8,
-    paddingVertical: 5,
+    paddingVertical: 4,
     borderRadius: 6,
   },
   zoomToggleText: {
-    fontSize: 12,
+    fontSize: 10.5,
     fontWeight: '700',
     color: colors.white,
   },
@@ -3286,8 +2960,8 @@ const styles = StyleSheet.create({
     padding: 14,
     backgroundColor: '#1E293B',
   },
-  modalPdfTitle: { fontSize: 14, fontWeight: '800', color: colors.white },
-  modalPdfHint: { fontSize: 12.5, color: '#CBD5E1', marginTop: 4, lineHeight: 18 },
+  modalPdfTitle: { fontSize: 13, fontWeight: '800', color: colors.white },
+  modalPdfHint: { fontSize: 11, color: '#CBD5E1', marginTop: 4, lineHeight: 15 },
   modalScrollContent: { padding: 16, paddingBottom: 24 },
   doctorBanner: {
     flexDirection: 'row',
@@ -3298,7 +2972,7 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
     marginBottom: 10,
   },
-  doctorBannerText: { flex: 1, fontSize: 14.5, fontWeight: '700', lineHeight: 21 },
+  doctorBannerText: { flex: 1, fontSize: 12, fontWeight: '700', lineHeight: 17 },
   fixedDisclaimerBox: {
     flexDirection: 'row',
     alignItems: 'flex-start',
@@ -3312,8 +2986,8 @@ const styles = StyleSheet.create({
   },
   fixedDisclaimerText: {
     flex: 1,
-    fontSize: 12.5,
-    lineHeight: 18,
+    fontSize: 10.5,
+    lineHeight: 15,
     color: '#334155',
     fontWeight: '600',
   },
@@ -3329,8 +3003,41 @@ const styles = StyleSheet.create({
     borderColor: '#14B8A6',
     marginBottom: 12,
   },
+  dateEditorRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: '#F8FAFC',
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    marginBottom: 10,
+  },
+  examDateInput: {
+    minWidth: 112,
+    height: 32,
+    textAlign: 'center',
+    fontSize: 13,
+    fontWeight: '800',
+    color: colors.navy,
+    backgroundColor: colors.white,
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: colors.primary,
+    paddingHorizontal: 8,
+    paddingVertical: 0,
+  },
+  examDateValue: {
+    flex: 1,
+    textAlign: 'right',
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.navy,
+  },
   weekEditorLabel: {
-    fontSize: 13.5,
+    fontSize: 11.5,
     fontWeight: '800',
     color: '#0F766E',
     flex: 1,
@@ -3342,8 +3049,8 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   weekStepBtn: {
-    width: 30,
-    height: 30,
+    width: 28,
+    height: 28,
     borderRadius: 6,
     backgroundColor: colors.white,
     alignItems: 'center',
@@ -3352,10 +3059,10 @@ const styles = StyleSheet.create({
     borderColor: '#CBD5E1',
   },
   weekInput: {
-    width: 44,
-    height: 30,
+    width: 42,
+    height: 28,
     textAlign: 'center',
-    fontSize: 14,
+    fontSize: 13,
     fontWeight: '800',
     color: colors.navy,
     backgroundColor: colors.white,
@@ -3365,7 +3072,7 @@ const styles = StyleSheet.create({
     paddingVertical: 0,
   },
   modalSectionLabel: {
-    fontSize: 14.5,
+    fontSize: 12.5,
     fontWeight: '800',
     color: '#334155',
     marginBottom: 10,
@@ -3380,11 +3087,11 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 6,
+    gap: 4,
   },
-  verifyMetricLabel: { fontSize: 14, fontWeight: '800', color: colors.navy, flex: 1 },
-  severityPill: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6 },
-  severityPillText: { fontSize: 11.5, fontWeight: '800' },
+  verifyMetricLabel: { fontSize: 12, fontWeight: '800', color: colors.navy, flex: 1 },
+  severityPill: { paddingHorizontal: 7, paddingVertical: 3, borderRadius: 6 },
+  severityPillText: { fontSize: 9.5, fontWeight: '800' },
   readOnlyValueBox: {
     marginTop: 6,
     marginBottom: 4,
@@ -3396,7 +3103,7 @@ const styles = StyleSheet.create({
     borderColor: '#E2E8F0',
   },
   readOnlyValueText: {
-    fontSize: 16,
+    fontSize: 15,
     fontWeight: '800',
   },
   verifyInputRow: {
@@ -3407,7 +3114,7 @@ const styles = StyleSheet.create({
   },
   verifyInput: {
     flex: 1,
-    fontSize: 16,
+    fontSize: 15,
     fontWeight: '800',
     backgroundColor: '#FFFFFF',
     borderWidth: 1.5,
@@ -3417,13 +3124,13 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
   },
   verifyUnitText: {
-    fontSize: 13.5,
+    fontSize: 12,
     fontWeight: '700',
     color: '#475569',
     marginLeft: 8,
   },
-  refRangeText: { fontSize: 12.5, color: '#0F766E', fontWeight: '700', marginTop: 3 },
-  clinicalNoteText: { fontSize: 13.5, color: '#475569', marginTop: 4, lineHeight: 20 },
+  refRangeText: { fontSize: 10.5, color: '#0F766E', fontWeight: '700', marginTop: 3 },
+  clinicalNoteText: { fontSize: 11, color: '#475569', marginTop: 3, lineHeight: 15 },
   modalFooter: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -3451,7 +3158,7 @@ const styles = StyleSheet.create({
     borderColor: '#0F766E',
   },
   toggleEditModalBtnText: {
-    fontSize: 14,
+    fontSize: 13,
     fontWeight: '800',
     color: colors.primaryDark,
   },
@@ -3466,7 +3173,7 @@ const styles = StyleSheet.create({
     borderRadius: 10,
   },
   confirmModalBtnText: {
-    fontSize: 14,
+    fontSize: 13,
     fontWeight: '800',
     color: colors.white,
   },

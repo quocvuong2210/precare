@@ -205,7 +205,7 @@ stateDiagram-v2
 
 | Method | Endpoint | Quyền hạn (RBAC) | Mô tả tóm tắt |
 | :--- | :--- | :--- | :--- |
-| `POST` | `/api/v1/checkups` | `doctor` | Thêm lần khám mới (kèm sinh hiệu & chỉ số sinh trắc học) |
+| `POST` | `/api/v1/checkups` | `doctor`, `pregnant_woman` (chủ hồ sơ) | Thêm lần khám mới, gồm sinh hiệu, sinh trắc và tài liệu OCR nguồn nếu có |
 | `GET` | `/api/v1/checkups/{checkup_id}` | `doctor`, `pregnant_woman` | Lấy chi tiết thông tin một lần khám cụ thể |
 | `PUT` | `/api/v1/checkups/{checkup_id}` | `doctor` | Cập nhật sinh hiệu, lời dặn của lần khám |
 | `GET` | `/api/v1/pregnancy-profiles/{profile_id}/timeline` | `doctor`, `pregnant_woman` | **Lấy toàn bộ chuỗi khám dọc (Timeline) & Delta tăng trưởng** |
@@ -219,7 +219,9 @@ stateDiagram-v2
 ### 4.2 Chi tiết từng Endpoint
 
 #### 1. `POST /api/v1/checkups` — Tạo Mới Một Lần Khám (Visit)
-- **Role áp dụng:** `doctor`
+- Bác sĩ tạo lần khám với sinh trắc ở trạng thái `verified`. Thai phụ gửi kết quả trên hồ sơ của mình với sinh trắc ở trạng thái `pending_verification`.
+- Với kết quả OCR, gửi thêm `uploaded_file_id` (UUID, tùy chọn). Tài liệu phải thuộc cùng hồ sơ thai kỳ, ở trạng thái `extracted` và chưa gắn với lần khám. Backend tạo lần khám và lưu liên kết tài liệu trong cùng giao dịch. Tạo bằng nhập tay có thể bỏ qua trường này.
+- Tài liệu không thuộc hồ sơ trả `404`. Tài liệu đã được gắn hoặc chưa sẵn sàng trả `409`.
 - **Request Body (JSON):**
 ```json
 {
@@ -498,6 +500,7 @@ export interface LongitudinalTimelineResponse {
 
 export interface CreateCheckupRequest {
   pregnancyProfileId: string;
+  uploadedFileId?: string | null; // API JSON field: uploaded_file_id
   checkupDate: string;
   weightKg?: number;
   bloodPressureSystolic?: number;
