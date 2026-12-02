@@ -13,29 +13,43 @@ const VARIANT_STYLES: Record<
   ToastVariant,
   {
     container: string;
+    iconBg: string;
     icon: React.ReactNode;
     titleColor: string;
+    barColor: string;
   }
 > = {
   success: {
-    container: 'bg-white border-emerald-200 shadow-emerald-900/10',
+    container:
+      'bg-white border-emerald-200 border-l-4 border-l-emerald-500 ring-4 ring-emerald-500/10 shadow-xl shadow-emerald-950/10',
+    iconBg: 'bg-emerald-100',
     icon: <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />,
-    titleColor: 'text-emerald-900',
+    titleColor: 'text-emerald-950',
+    barColor: 'bg-emerald-500',
   },
   error: {
-    container: 'bg-white border-rose-200 shadow-rose-900/10',
+    container:
+      'bg-white border-rose-200 border-l-4 border-l-rose-500 ring-4 ring-rose-500/15 shadow-xl shadow-rose-950/15',
+    iconBg: 'bg-rose-100 animate-pulse',
     icon: <XCircle className="w-5 h-5 text-rose-600 shrink-0" />,
-    titleColor: 'text-rose-900',
+    titleColor: 'text-rose-950',
+    barColor: 'bg-rose-500',
   },
   warning: {
-    container: 'bg-white border-amber-200 shadow-amber-900/10',
+    container:
+      'bg-white border-amber-200 border-l-4 border-l-amber-500 ring-4 ring-amber-500/15 shadow-xl shadow-amber-950/10',
+    iconBg: 'bg-amber-100 animate-pulse',
     icon: <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0" />,
-    titleColor: 'text-amber-900',
+    titleColor: 'text-amber-950',
+    barColor: 'bg-amber-500',
   },
   info: {
-    container: 'bg-white border-teal-200 shadow-teal-900/10',
-    icon: <Info className="w-5 h-5 text-teal-600 shrink-0" />,
-    titleColor: 'text-teal-900',
+    container:
+      'bg-white border-teal-200 border-l-4 border-l-teal-600 ring-4 ring-teal-500/10 shadow-xl shadow-teal-950/10',
+    iconBg: 'bg-teal-100',
+    icon: <Info className="w-5 h-5 text-teal-700 shrink-0" />,
+    titleColor: 'text-teal-950',
+    barColor: 'bg-teal-600',
   },
 };
 
@@ -48,7 +62,7 @@ export const ToastContainer: React.FC = () => {
     <div
       aria-live="polite"
       aria-label="Thông báo hệ thống"
-      className="fixed top-5 right-5 z-[100] flex flex-col gap-2.5 w-full max-w-sm pointer-events-none px-4 sm:px-0"
+      className="fixed top-5 right-5 z-[100] flex flex-col gap-3 w-full max-w-md pointer-events-none px-4 sm:px-0"
     >
       {toasts.map((toast) => {
         const style = VARIANT_STYLES[toast.variant];
@@ -56,27 +70,41 @@ export const ToastContainer: React.FC = () => {
           <div
             key={toast.id}
             role="status"
-            className={`pointer-events-auto flex items-start gap-3 rounded-xl border p-3.5 shadow-lg transition-all animate-in fade-in slide-in-from-top-2 duration-200 ${style.container}`}
+            className={`pointer-events-auto relative overflow-hidden rounded-2xl border p-4 animate-toast-pop transition-all duration-300 ${style.container}`}
           >
-            <div className="mt-0.5">{style.icon}</div>
-            <div className="flex-1 min-w-0">
-              <p className={`text-sm font-semibold leading-snug ${style.titleColor}`}>
-                {toast.title}
-              </p>
-              {toast.message && (
-                <p className="text-xs text-slate-600 mt-0.5 leading-relaxed break-words">
-                  {toast.message}
+            <div className="flex items-start gap-3.5">
+              <div
+                className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${style.iconBg}`}
+              >
+                {style.icon}
+              </div>
+              <div className="flex-1 min-w-0 pt-0.5">
+                <p className={`text-sm font-bold leading-snug ${style.titleColor}`}>
+                  {toast.title}
                 </p>
-              )}
+                {toast.message && (
+                  <p className="text-xs text-slate-600 mt-1 leading-relaxed break-words">
+                    {toast.message}
+                  </p>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => dismissToast(toast.id)}
+                aria-label="Đóng thông báo"
+                className="text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg p-1 transition-colors cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={() => dismissToast(toast.id)}
-              aria-label="Đóng thông báo"
-              className="text-slate-400 hover:text-slate-600 rounded-md p-0.5 transition-colors cursor-pointer shrink-0"
-            >
-              <X className="w-4 h-4" />
-            </button>
+            <div className="absolute bottom-0 left-0 right-0 h-1 bg-slate-100">
+              <div
+                className={`h-full ${style.barColor}`}
+                style={{
+                  animation: `toastProgress ${toast.durationMs}ms linear forwards`,
+                }}
+              />
+            </div>
           </div>
         );
       })}

@@ -23,6 +23,8 @@ from app.api.internal_analysis import router as internal_analysis_router
 from app.api.records import router as records_router
 from app.models.notification import Notification
 from app.api.notifications import router as notifications_router
+from app.models.user_preference import UserPreference
+from app.api.preferences import router as preferences_router
   
 
 # Initialize database tables
@@ -89,6 +91,9 @@ app.include_router(records_router, prefix="/api/v1/records", tags=["Records Traj
 
 # Notifications Routes
 app.include_router(notifications_router, prefix="/api/v1/notifications", tags=["Notifications"])
+
+# User Preferences Routes
+app.include_router(preferences_router, prefix="/api/v1/preferences", tags=["User Preferences"])
 
 
 @app.get("/", tags=["System"])

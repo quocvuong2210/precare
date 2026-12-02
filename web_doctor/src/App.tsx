@@ -9,6 +9,10 @@ import { Register } from './pages/Register';
 import { Login } from './pages/Login';
 import { ForgotPassword } from './pages/ForgotPassword';
 import { ResetPassword } from './pages/ResetPassword';
+import { Settings as SettingsPage } from './pages/Settings';
+import { NotificationsPage } from './pages/Notifications';
+import precareIcon from './assets/precare-icon.png';
+import { useSettings } from './context/SettingsContext';
 // ============================================================================
 import { ShieldAlert } from 'lucide-react';
 import { DeletionRequestsReview } from './components/DeletionRequestsReview';
@@ -25,10 +29,13 @@ import {
   ArrowRight,
   Loader2,
   ScanText,
+  PanelLeftClose,
+  Bell,
+  PanelLeftOpen,
 } from 'lucide-react';
 
 type AppView = 'login' | 'register' | 'app' | 'forgot-password' | 'reset-password';
-type TabType = 'overview' | 'records' | 'results' | 'deletions' | 'reports' | 'settings';
+type TabType = 'overview' | 'records' | 'results' | 'deletions' | 'reports' | 'notifications' | 'settings';
 
 interface ParsedRoute {
   view: AppView;
@@ -106,6 +113,10 @@ function parseLocation(pathname: string): ParsedRoute {
     return { view: 'app', tab: 'reports', patientId: null };
   }
 
+  if (path === '/notifications' || path.startsWith('/notifications')) {
+    return { view: 'app', tab: 'notifications', patientId: null };
+  }
+
   // Tab Cài đặt: /settings
   if (path === '/settings' || path.startsWith('/settings')) {
     return { view: 'app', tab: 'settings', patientId: null };
@@ -119,7 +130,8 @@ export const App: React.FC = () => {
   const initialRoute = parseLocation(typeof window !== 'undefined' ? window.location.pathname : '');
 
   const [currentView, setCurrentView] = useState<AppView>(initialRoute.view);
-  const { notify, refreshNotifications, resetNotificationState } = useNotify();
+  const { notify, unreadCount, refreshNotifications, resetNotificationState } = useNotify();
+  const { preferences, updatePreferences, syncFromServer, t } = useSettings();
   const [activeTab, setActiveTab] = useState<TabType>(initialRoute.tab);
   const [selectedPatientId, setSelectedPatientId] = useState<string | null>(initialRoute.patientId);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
@@ -231,6 +243,7 @@ export const App: React.FC = () => {
         <Login
           onSuccess={(authData) => {
             void refreshNotifications();
+            void syncFromServer();
             notify.success('Đăng nhập hệ thống thành công!');
             syncRoute('overview', null);
             setCurrentView('app');
@@ -279,32 +292,53 @@ export const App: React.FC = () => {
   }
 
   // VIEW 3: GIAO DIỆN BÁC SĨ (DASHBOARD)
+  const isCollapsed = preferences.sidebar_collapsed;
   const navItems = [
-    { id: 'overview', label: 'Tổng quan', icon: LayoutDashboard },
-    { id: 'records', label: 'Hồ sơ thai kỳ', icon: BookOpen },
-    { id: 'results', label: 'Tiếp nhận & Đối chiếu cận lâm sàng', icon: ScanText },
-    { id: 'deletions', label: 'Xét duyệt xóa hồ sơ', icon: ShieldAlert },
-    { id: 'reports', label: 'Báo cáo', icon: BarChart2 },
-    { id: 'settings', label: 'Cài đặt', icon: Settings },
+    { id: 'overview', label: t('nav.overview'), icon: LayoutDashboard },
+    { id: 'records', label: t('nav.records'), icon: BookOpen },
+    { id: 'results', label: t('nav.results'), icon: ScanText },
+    { id: 'deletions', label: t('nav.deletions'), icon: ShieldAlert },
+    { id: 'reports', label: t('nav.reports'), icon: BarChart2 },
+    { id: 'notifications', label: t('nav.notifications'), icon: Bell },
+    { id: 'settings', label: t('nav.settings'), icon: Settings },
   ] as const;
 
   return (
     <div className="min-h-screen bg-[#F8FAFC] flex text-slate-800 font-sans">
-      {/* Left Sidebar (260px) */}
-      <aside className="w-[260px] bg-white border-r border-slate-200/80 flex flex-col justify-between shrink-0 min-h-screen sticky top-0 h-screen p-5">
-        <div className="space-y-7">
-          {/* Logo & Brand Header */}
-          <div
-            className="flex items-center gap-3 cursor-pointer select-none"
-            onClick={() => syncRoute('overview', null)}
-          >
-            <div className="w-10 h-10 rounded-xl bg-[#4D7D74] flex items-center justify-center text-white shadow-sm shadow-teal-900/10">
-              <HeartPulse className="w-6 h-6 stroke-[2.2]" />
+      {/* Left Sidebar (260px / 76px collapsed) */}
+      <aside
+        className={`${
+          isCollapsed ? 'w-[76px] px-3 py-5' : 'w-[260px] p-5'
+        } bg-white border-r border-slate-200/80 flex flex-col justify-between shrink-0 min-h-screen sticky top-0 h-screen transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]`}
+      >
+        <div className="space-y-6">
+          {/* Logo & Collapse Button */}
+          <div className={`flex items-center ${isCollapsed ? 'flex-col gap-3' : 'justify-between'}`}>
+            <div
+              className="flex items-center gap-3 cursor-pointer select-none min-w-0"
+              onClick={() => syncRoute('overview', null)}
+            >
+              <img src={precareIcon} alt="PreCare" className={`${isCollapsed ? 'w-11 h-11' : 'w-12 h-12'} rounded-xl object-contain shrink-0`} />
+              {!isCollapsed && (
+                <div className="min-w-0">
+                  <div className="text-xl font-bold text-slate-800 tracking-tight leading-tight">PreCare</div>
+                  <div className="text-[10px] font-semibold tracking-wider text-slate-400 uppercase">DIGITAL OBSTETRICS</div>
+                </div>
+              )}
             </div>
-            <div>
-              <div className="text-xl font-bold text-slate-800 tracking-tight leading-tight">PreCare</div>
-              <div className="text-[10px] font-semibold tracking-wider text-slate-400 uppercase">DIGITAL OBSTETRICS</div>
-            </div>
+            <button
+              type="button"
+              onClick={() => void updatePreferences({ sidebar_collapsed: !isCollapsed })}
+              aria-label={isCollapsed ? t('nav.expandSidebar') : t('nav.collapseSidebar')}
+              title={isCollapsed ? t('nav.expandSidebar') : t('nav.collapseSidebar')}
+              className="w-8 h-8 rounded-lg border border-slate-200/80 bg-slate-50 hover:bg-slate-100 text-slate-600 flex items-center justify-center transition-colors cursor-pointer shrink-0"
+            >
+              {isCollapsed ? (
+                <PanelLeftOpen className="w-4 h-4" />
+              ) : (
+                <PanelLeftClose className="w-4 h-4" />
+              )}
+            </button>
           </div>
 
           {/* Navigation Items */}
@@ -316,13 +350,22 @@ export const App: React.FC = () => {
                 <button
                   key={item.id}
                   onClick={() => syncRoute(item.id, null)}
-                  className={`w-full flex items-center gap-3.5 px-4 py-3 rounded-xl text-sm font-medium text-left transition-all cursor-pointer ${isActive
+                  title={isCollapsed ? item.label : undefined}
+                  className={`w-full flex items-center ${
+                    isCollapsed ? 'justify-center px-2 py-3' : 'gap-3.5 px-4 py-3 text-left'
+                  } rounded-xl text-sm font-medium transition-all duration-300 ease-out cursor-pointer ${
+                    isActive
                       ? 'bg-[#4D7D74] text-white shadow-sm font-semibold'
                       : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
-                    }`}
+                  }`}
                 >
                   <Icon className={`w-5 h-5 shrink-0 ${isActive ? 'text-white' : 'text-slate-500'}`} />
-                  <span>{item.label}</span>
+                  {!isCollapsed && <span className="truncate flex-1">{item.label}</span>}
+                  {!isCollapsed && item.id === 'notifications' && unreadCount > 0 && (
+                    <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-500 text-white">
+                      {unreadCount > 99 ? '99+' : unreadCount}
+                    </span>
+                  )}
                 </button>
               );
             })}
@@ -331,23 +374,30 @@ export const App: React.FC = () => {
 
         {/* Doctor Profile Card & Logout */}
         <div className="space-y-2">
-          <div className="border border-slate-200/80 rounded-2xl p-3 bg-white flex items-center gap-3 shadow-xs">
-            <div className="w-11 h-11 rounded-full bg-slate-100 overflow-hidden shrink-0 border border-slate-200 flex items-center justify-center text-teal-800">
+          <div
+            className={`border border-slate-200/80 rounded-2xl bg-white flex items-center shadow-xs ${
+              isCollapsed ? 'justify-center p-2' : 'gap-3 p-3'
+            }`}
+          >
+            <div className="w-10 h-10 rounded-full bg-slate-100 overflow-hidden shrink-0 border border-slate-200 flex items-center justify-center text-teal-800">
               <Stethoscope className="w-5 h-5 text-teal-700" />
             </div>
-            <div className="min-w-0 flex-1">
-              <div className="text-sm font-bold text-slate-800 truncate">
-                {storedUser?.full_name || 'Tài khoản'}
+            {!isCollapsed && (
+              <div className="min-w-0 flex-1">
+                <div className="text-sm font-bold text-slate-800 truncate">
+                  {storedUser?.full_name || (preferences.language === 'en' ? 'Account' : 'Tài khoản')}
+                </div>
+                <div className="text-[11px] text-slate-500 truncate">
+                  {storedUser?.email || (preferences.language === 'en' ? 'No email' : 'Chưa có email')}
+                </div>
               </div>
-              <div className="text-[11px] text-slate-500 truncate">
-                {storedUser?.email || 'Chưa có email'}
-              </div>
-            </div>
+            )}
           </div>
 
           <button
             onClick={handleLogout}
             disabled={isLoggingOut}
+            title={isCollapsed ? t('nav.logout') : undefined}
             className="w-full flex items-center justify-center gap-2 py-2 text-xs font-medium text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded-xl transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {isLoggingOut ? (
@@ -355,11 +405,12 @@ export const App: React.FC = () => {
             ) : (
               <LogOut className="w-3.5 h-3.5" />
             )}
-            <span>{isLoggingOut ? 'Đang đăng xuất...' : 'Đăng xuất'}</span>
+            {!isCollapsed && (
+              <span>{isLoggingOut ? t('nav.loggingOut') : t('nav.logout')}</span>
+            )}
           </button>
         </div>
       </aside>
-
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col min-w-0">
         {/* Top Header Bar */}
@@ -368,38 +419,40 @@ export const App: React.FC = () => {
             <div className="min-w-0">
               <h1 className="text-xl font-bold text-slate-800 tracking-tight truncate">
                 {selectedPatientId && activeTab !== 'results'
-                  ? 'Hồ sơ chi tiết thai phụ'
+                  ? t('header.patientDetail')
                   : activeTab === 'records'
-                    ? 'Quản lý Hồ sơ Thai kỳ'
+                    ? t('header.records')
                     : activeTab === 'results'
-                      ? 'Tiếp nhận & Đối chiếu cận lâm sàng'
+                      ? t('header.results')
                       : activeTab === 'deletions'
-                        ? 'Thẩm định Yêu cầu Xóa Hồ sơ Y tế'
+                        ? t('header.deletions')
                         : activeTab === 'reports'
-                          ? 'Báo cáo thống kê'
+                          ? t('header.reports')
+                          : activeTab === 'notifications'
+                            ? t('header.notifications')
                           : activeTab === 'settings'
-                            ? 'Cài đặt hệ thống'
-                            : 'Tổng quan hoạt động'}
+                            ? t('header.settings')
+                            : t('header.overview')}
               </h1>
               {activeTab === 'results' && (
                 <p className="text-xs text-slate-500 mt-0.5 truncate">
-                  Tiếp nhận tài liệu, trích xuất OCR số hóa và đối chiếu kết quả siêu âm, xét nghiệm toàn khoa.
+                  {t('header.resultsSubtitle')}
                 </p>
               )}
               {activeTab === 'deletions' && (
                 <p className="text-xs text-slate-500 mt-0.5 truncate">
-                  Quy trình phê duyệt hai bước (Two-Step Approval) tuân thủ bảo mật dữ liệu y tế và quyền riêng tư NCKH.
+                  {t('header.deletionsSubtitle')}
                 </p>
               )}
             </div>
 
             {/* Right Header Info */}
             <div className="flex items-center gap-3 shrink-0">
-              <NotificationBell />
+              <NotificationBell onNavigate={syncRoute} />
 
               <div className="hidden xl:block text-right pl-2">
-                <div className="text-sm font-bold text-slate-800 leading-tight">Bệnh viện Phụ sản Trung ương</div>
-                <div className="text-xs text-slate-500">Phòng khám sản 402</div>
+                <div className="text-sm font-bold text-slate-800 leading-tight">{t('header.hospitalName')}</div>
+                <div className="text-xs text-slate-500">{t('header.clinicRoom')}</div>
               </div>
             </div>
           </header>
@@ -407,6 +460,7 @@ export const App: React.FC = () => {
 
         {/* Page Content Body */}
         <main className="p-8 max-w-[1440px] w-full mx-auto">
+          <div key={`${activeTab}-${selectedPatientId ?? 'list'}`} className="animate-page-enter">
           {selectedPatientId && activeTab !== 'results' ? (
             <PatientDetail
               patientId={selectedPatientId}
@@ -424,9 +478,17 @@ export const App: React.FC = () => {
             <DeletionRequestsReview />
           ) : activeTab === 'reports' ? (
             <Reports />
+          ) : activeTab === 'notifications' ? (
+            <NotificationsPage onNavigate={syncRoute} />
+          ) : activeTab === 'settings' ? (
+            <SettingsPage />
           ) : (
-            <Dashboard onSelectPatient={(id) => syncRoute('records', id)} />
+            <Dashboard
+              onSelectPatient={(id) => syncRoute('records', id)}
+              onNavigate={(tab) => syncRoute(tab, null)}
+            />
           )}
+          </div>
         </main>
       </div>
     </div>

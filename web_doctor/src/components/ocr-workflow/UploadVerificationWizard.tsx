@@ -503,7 +503,7 @@ export const UploadVerificationWizard: React.FC<UploadVerificationWizardProps> =
       {/* OCR Processing Overlay Spinner */}
       {isOcrProcessing && (
         <div className="fixed inset-0 z-50 bg-slate-950/40 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl p-6 shadow-2xl border border-slate-200 text-center max-w-sm w-full space-y-3 animate-in fade-in zoom-in-95">
+          <div className="bg-white rounded-2xl p-6 shadow-2xl border border-slate-200 text-center max-w-sm w-full space-y-3 animate-page-enter">
             <Loader2 className="w-8 h-8 animate-spin text-[#275248] mx-auto" />
             <h4 className="text-sm font-bold text-slate-800">
               Đang phân tích cấu trúc &amp; trích xuất OCR...

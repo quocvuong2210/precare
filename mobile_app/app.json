@@ -3,10 +3,15 @@
     "name": "PreCare",
     "slug": "precare-mobile",
     "version": "2.4.0",
+    "icon": "./src/assets/precare-icon.png",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
     "android": {
-      "package": "vn.precare.mobile"
+      "package": "vn.precare.mobile",
+      "adaptiveIcon": {
+        "foregroundImage": "./src/assets/precare-icon.png",
+        "backgroundColor": "#FFFFFF"
+      }
     },
     "ios": {
       "bundleIdentifier": "vn.precare.mobile"
