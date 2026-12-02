@@ -1,4 +1,5 @@
 # backend/app/api/ingest.py
+import asyncio
 import json
 import uuid
 from datetime import datetime
@@ -108,8 +109,9 @@ async def upload_document(
 
     file_uuid = uuid.uuid4()
     
-    # Lưu file gốc vào Object Storage (MinIO/S3)
-    storage_key = storage_service.upload_raw_file(
+    # Lưu file gốc vào Object Storage (MinIO/S3) không block event loop
+    storage_key = await asyncio.to_thread(
+        storage_service.upload_raw_file,
         file_bytes=file_bytes,
         patient_id=profile.patient_id,
         pregnancy_profile_id=profile.id,
@@ -209,7 +211,8 @@ async def upload_documents_batch(
             continue
 
         file_uuid = uuid.uuid4()
-        storage_key = storage_service.upload_raw_file(
+        storage_key = await asyncio.to_thread(
+            storage_service.upload_raw_file,
             file_bytes=file_bytes,
             patient_id=profile.patient_id,
             pregnancy_profile_id=profile.id,
@@ -319,11 +322,19 @@ def get_task_status(task_id: str, db: Session = Depends(get_db)):
         stage_message = info.get("stage_message", "Đang phân tích bảng biểu và nhận dạng chỉ số...")
         est_seconds = info.get("estimated_seconds_remaining", 5)
     elif state == "SUCCESS":
-        progress_percentage = 100
-        current_stage = "completed"
-        stage_message = "Trích xuất hoàn tất! Sẵn sàng cho bác sĩ đối chiếu và xác nhận."
-        if uploaded_file:
-            verification_url = f"/api/v1/verification/queue/{uploaded_file.id}"
+        # Chống race condition: chỉ báo SUCCESS khi DB đã commit xong ocr_raw_payload
+        if uploaded_file and uploaded_file.status not in ("extracted", "verified"):
+            state = "PROCESSING"
+            progress_percentage = 95
+            current_stage = "saving_results"
+            stage_message = "Đang lưu kết quả trích xuất vào cơ sở dữ liệu..."
+            est_seconds = 1
+        else:
+            progress_percentage = 100
+            current_stage = "completed"
+            stage_message = "Trích xuất hoàn tất! Sẵn sàng cho bác sĩ đối chiếu và xác nhận."
+            if uploaded_file:
+                verification_url = f"/api/v1/verification/queue/{uploaded_file.id}"
     elif state in ["FAILURE", "REVOKED"]:
         progress_percentage = 100
         current_stage = "failed"
@@ -396,9 +407,13 @@ def get_batch_status(batch_id: uuid.UUID, db: Session = Depends(get_db)):
         v_url = None
 
         if state == "SUCCESS":
-            prog = 100
-            completed_files += 1
-            v_url = f"/api/v1/verification/queue/{f_id}"
+            if db_file and db_file.status not in ("extracted", "verified"):
+                state = "PROCESSING"
+                prog = 95
+            else:
+                prog = 100
+                completed_files += 1
+                v_url = f"/api/v1/verification/queue/{f_id}"
         elif state in ["FAILURE", "REVOKED"]:
             prog = 100
             failed_files += 1

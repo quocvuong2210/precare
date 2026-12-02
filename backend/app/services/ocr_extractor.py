@@ -125,8 +125,8 @@ class OcrPipelineExtractor:
             resample_filter = getattr(Image.Resampling, "LANCZOS", Image.LANCZOS)
             image = image.resize((new_width, new_height), resample=resample_filter)
         # Downscale nếu ảnh quá khổ để tránh nghẽn bộ nhớ RAM
-        elif max_dim > 3000:
-            scale = 3000.0 / max_dim
+        elif max_dim > 2000:
+            scale = 2000.0 / max_dim
             new_width = int(width * scale)
             new_height = int(height * scale)
             resample_filter = getattr(Image.Resampling, "LANCZOS", Image.LANCZOS)
@@ -148,7 +148,7 @@ class OcrPipelineExtractor:
             try:
                 for page_idx, page in enumerate(doc):
                     try:
-                        pix = page.get_pixmap(dpi=180, alpha=False)
+                        pix = page.get_pixmap(dpi=150, alpha=False)
                         img = Image.frombytes("RGB", [pix.width, pix.height], pix.samples)
                         extracted_images.append(img)
                     except Exception as err:
@@ -247,11 +247,6 @@ class OcrPipelineExtractor:
             logger.warning("[OCR Pipeline] PaddleOCR Engine không sẵn sàng, bỏ qua nhận diện chi tiết.")
             return []
 
-        # Chuyển PIL Image sang in-memory PNG bytes buffer
-        buf = io.BytesIO()
-        image.save(buf, format="PNG")
-        img_bytes = buf.getvalue()
-
         try:
             # Kiểm tra phương thức suy luận hiện đại (PaddleOCR v3+)
             if hasattr(engine, "predict"):
@@ -278,6 +273,9 @@ class OcrPipelineExtractor:
 
             # PaddleOCR legacy/mock returns a list of results (one per image/page)
             if hasattr(engine, "ocr"):
+                buf = io.BytesIO()
+                image.save(buf, format="PNG")
+                img_bytes = buf.getvalue()
                 try:
                     ocr_output = engine.ocr(img_bytes, cls=True)
                 except TypeError:

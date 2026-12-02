@@ -15,7 +15,7 @@ export interface UploadFileItem {
 }
 
 export interface BiometricMetric {
-  code: 'FHR' | 'BPD' | 'FL' | 'AC' | 'EFW' | 'AFI';
+  code: 'FHR' | 'BPD' | 'HC' | 'FL' | 'AC' | 'EFW' | 'AFI' | 'CRL' | 'NT';
   label: string;
   value: number;
   unit: string;
@@ -145,6 +145,16 @@ export const createBlankManualExtractionData = (
         confidence: 0,
       },
       {
+        code: 'HC',
+        label: 'Chu vi vòng đầu (HC)',
+        value: 0,
+        unit: 'mm',
+        standardRange: '50 - 400 mm',
+        percentile: 'Nhập tay',
+        assessment: 'Chờ nhập',
+        confidence: 0,
+      },
+      {
         code: 'FL',
         label: 'Chiều dài xương đùi (FL)',
         value: 0,
@@ -184,11 +194,31 @@ export const createBlankManualExtractionData = (
         assessment: 'Chờ nhập',
         confidence: 0,
       },
+      {
+        code: 'CRL',
+        label: 'Chiều dài đầu mông (CRL)',
+        value: 0,
+        unit: 'mm',
+        standardRange: '5 - 120 mm',
+        percentile: 'Nhập tay',
+        assessment: 'Chờ nhập',
+        confidence: 0,
+      },
+      {
+        code: 'NT',
+        label: 'Độ mờ da gáy (NT)',
+        value: 0,
+        unit: 'mm',
+        standardRange: '0.5 - 3.0 mm',
+        percentile: 'Nhập tay',
+        assessment: 'Chờ nhập',
+        confidence: 0,
+      },
     ],
 
     labs: [
       {
-        code: 'HB',
+        code: 'HGB',
         label: 'Hemoglobin (HGB)',
         sublabel: 'Huyết sắc tố',
         value: '',
@@ -309,6 +339,16 @@ export const createDefaultExtractionData = (
         confidence: 98.8,
       },
       {
+        code: 'HC',
+        label: 'Chu vi vòng đầu (HC)',
+        value: 215,
+        unit: 'mm',
+        standardRange: '200 - 230 mm',
+        percentile: '50th percentile',
+        assessment: 'Bình thường',
+        confidence: 98.5,
+      },
+      {
         code: 'FL',
         label: 'Chiều dài xương đùi (FL)',
         value: 43,
@@ -347,6 +387,26 @@ export const createDefaultExtractionData = (
         percentile: 'Bình thường',
         assessment: 'Bình thường',
         confidence: 98.2,
+      },
+      {
+        code: 'CRL',
+        label: 'Chiều dài đầu mông (CRL)',
+        value: 0,
+        unit: 'mm',
+        standardRange: '5 - 120 mm',
+        percentile: '--',
+        assessment: 'Chưa có trên phiếu',
+        confidence: 0,
+      },
+      {
+        code: 'NT',
+        label: 'Độ mờ da gáy (NT)',
+        value: 0,
+        unit: 'mm',
+        standardRange: '0.5 - 3.0 mm',
+        percentile: '--',
+        assessment: 'Chưa có trên phiếu',
+        confidence: 0,
       },
     ],
 

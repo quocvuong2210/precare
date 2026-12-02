@@ -30,7 +30,13 @@ def _safe_update_state(task, state: str, meta: dict):
         logger.debug(f"[Worker] Bỏ qua update_state: {e}")
 
 
-@celery_app.task(bind=True, name="process_ocr_task")
+@celery_app.task(
+    bind=True,
+    name="process_ocr_task",
+    autoretry_for=(RuntimeError, ConnectionError, TimeoutError),
+    max_retries=3,
+    retry_backoff=True,
+)
 def process_ocr_task(self, uploaded_file_id_str: str):
     """
     Celery Task xử lý trích xuất tài liệu cận lâm sàng (Story 4.1 & Story 4.2).
@@ -149,7 +155,11 @@ def process_ocr_task(self, uploaded_file_id_str: str):
                 },
             )
 
-        # Giai đoạn 3: Hoàn tất trích xuất và cập nhật CSDL
+        # Giai đoạn 3: Cập nhật CSDL TRƯỚC khi báo SUCCESS lên Redis để tránh race condition
+        uploaded_file.ocr_raw_payload = ocr_payload
+        uploaded_file.status = "extracted"
+        db.commit()
+
         _safe_update_state(
             self,
             state="SUCCESS",
@@ -160,9 +170,6 @@ def process_ocr_task(self, uploaded_file_id_str: str):
                 "estimated_seconds_remaining": 0,
             },
         )
-        uploaded_file.ocr_raw_payload = ocr_payload
-        uploaded_file.status = "extracted"
-        db.commit()
 
         return {
             "status": "success",
