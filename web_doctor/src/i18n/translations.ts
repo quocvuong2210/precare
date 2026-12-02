@@ -66,7 +66,7 @@ export const TRANSLATIONS: Record<LanguageCode, Record<TranslationKey, string>> 
   vi: {
     'nav.overview': 'Tổng quan',
     'nav.records': 'Hồ sơ thai kỳ',
-    'nav.results': 'Tiếp nhận & Đối chiếu cận lâm sàng',
+    'nav.results': 'Đối chiếu kết quả',
     'nav.deletions': 'Xét duyệt xóa hồ sơ',
     'nav.reports': 'Báo cáo',
     'nav.notifications': 'Thông báo',

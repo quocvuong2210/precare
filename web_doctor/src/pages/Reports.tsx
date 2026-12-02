@@ -5,8 +5,11 @@ import {
   PregnancyRecordItem,
 } from '../services/pregnancyProfile.service';
 import { ClinicalReportPanel } from '../components/ClinicalReportPanel';
+import { useSettings } from '../context/SettingsContext';
 
 export const Reports: React.FC = () => {
+  const { preferences } = useSettings();
+  const isEn = preferences.language === 'en';
   const [records, setRecords] = useState<PregnancyRecordItem[]>([]);
   const [selectedProfileId, setSelectedProfileId] = useState<string>('');
   const [isLoading, setIsLoading] = useState<boolean>(true);
@@ -45,10 +48,12 @@ export const Reports: React.FC = () => {
           </div>
           <div>
             <h2 className="text-sm font-bold text-slate-900">
-              Trung tâm Báo cáo Lâm sàng PDF
+              {isEn ? 'Clinical PDF Report Center' : 'Trung tâm Báo cáo Lâm sàng PDF'}
             </h2>
             <p className="text-xs text-slate-500">
-              Chọn hồ sơ thai phụ để xem trước bản in A4, kết xuất PDF lên MinIO/S3 và xem lịch sử báo cáo.
+              {isEn
+                ? 'Select a pregnancy profile to preview A4 printouts, export PDF to MinIO/S3, and view report history.'
+                : 'Chọn hồ sơ thai phụ để xem trước bản in A4, kết xuất PDF lên MinIO/S3 và xem lịch sử báo cáo.'}
             </p>
           </div>
         </div>
@@ -56,7 +61,8 @@ export const Reports: React.FC = () => {
         <div className="w-full sm:w-80">
           {isLoading ? (
             <div className="flex items-center gap-2 text-xs text-slate-500">
-              <Loader2 className="w-4 h-4 animate-spin" /> Đang tải danh sách hồ sơ...
+              <Loader2 className="w-4 h-4 animate-spin" />{' '}
+              {isEn ? 'Loading profiles...' : 'Đang tải danh sách hồ sơ...'}
             </div>
           ) : (
             <select
@@ -65,7 +71,9 @@ export const Reports: React.FC = () => {
               className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-800 focus:border-[#275248] focus:outline-none"
             >
               {records.length === 0 ? (
-                <option value="">Chưa có hồ sơ thai kỳ</option>
+                <option value="">
+                  {isEn ? 'No pregnancy profiles available' : 'Chưa có hồ sơ thai kỳ'}
+                </option>
               ) : (
                 records.map((rec) => (
                   <option key={rec.id} value={rec.id}>
@@ -85,7 +93,9 @@ export const Reports: React.FC = () => {
         />
       ) : !isLoading ? (
         <div className="rounded-2xl border border-slate-200 bg-white p-12 text-center text-xs text-slate-500">
-          Không có hồ sơ thai kỳ nào để kết xuất báo cáo.
+          {isEn
+            ? 'No pregnancy profiles available to export reports.'
+            : 'Không có hồ sơ thai kỳ nào để kết xuất báo cáo.'}
         </div>
       ) : null}
     </div>

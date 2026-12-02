@@ -1,6 +1,7 @@
 import React from 'react';
 import { AlertCircle, AlertTriangle, CheckCircle2, TrendingDown, TrendingUp } from 'lucide-react';
 import { TrajectoryPoint } from '../types/trajectory.types';
+import { useSettings } from '../context/SettingsContext';
 
 export type FlagSeverity = 'red' | 'yellow' | 'green';
 
@@ -11,20 +12,20 @@ export function resolvePointSeverity(pt?: TrajectoryPoint | null): FlagSeverity 
   return 'green';
 }
 
-export function getClassificationLabel(classification: string | null): string {
+export function getClassificationLabel(classification: string | null, isEn = false): string {
   switch (classification) {
     case 'below_p3':
-      return '< P3 (Nguy cơ FGR nặng)';
+      return isEn ? '< P3 (Severe FGR Risk)' : '< P3 (Nguy cơ FGR nặng)';
     case 'below_p10':
-      return 'P3–P10 (Theo dõi FGR)';
+      return isEn ? 'P3–P10 (Monitor FGR)' : 'P3–P10 (Theo dõi FGR)';
     case 'normal':
-      return 'P10–P90 (Bình thường)';
+      return isEn ? 'P10–P90 (Normal)' : 'P10–P90 (Bình thường)';
     case 'above_p90':
-      return 'P90–P97 (Thai to / LGA)';
+      return isEn ? 'P90–P97 (LGA)' : 'P90–P97 (Thai to / LGA)';
     case 'above_p97':
-      return '> P97 (Nguy cơ Macrosomia)';
+      return isEn ? '> P97 (Macrosomia Risk)' : '> P97 (Nguy cơ Macrosomia)';
     default:
-      return 'Chưa phân loại';
+      return isEn ? 'Unclassified' : 'Chưa phân loại';
   }
 }
 
@@ -37,10 +38,13 @@ export const TrajectoryDeltaTable: React.FC<TrajectoryDeltaTableProps> = ({
   measurements,
   unit,
 }) => {
+  const { preferences } = useSettings();
+  const isEn = preferences.language === 'en';
+
   if (measurements.length === 0) {
     return (
       <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-4 text-center text-xs text-slate-500">
-        Chưa có dữ liệu lần khám để so sánh Delta.
+        {isEn ? 'No visit data available for Delta comparison.' : 'Chưa có dữ liệu lần khám để so sánh Delta.'}
       </div>
     );
   }
@@ -50,14 +54,14 @@ export const TrajectoryDeltaTable: React.FC<TrajectoryDeltaTableProps> = ({
       <table className="w-full min-w-[760px] border-collapse text-left text-xs">
         <thead>
           <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold text-slate-600">
-            <th className="px-3 py-2.5">Lần khám</th>
-            <th className="px-3 py-2.5">Tuổi thai</th>
-            <th className="px-3 py-2.5">Giá trị đo</th>
+            <th className="px-3 py-2.5">{isEn ? 'Visit' : 'Lần khám'}</th>
+            <th className="px-3 py-2.5">{isEn ? 'GA' : 'Tuổi thai'}</th>
+            <th className="px-3 py-2.5">{isEn ? 'Measured' : 'Giá trị đo'}</th>
             <th className="px-3 py-2.5">%ile / Z-score</th>
-            <th className="px-3 py-2.5">So với P50</th>
-            <th className="px-3 py-2.5">Delta lần trước</th>
-            <th className="px-3 py-2.5">Biến động %ile</th>
-            <th className="px-3 py-2.5">Cảnh báo &amp; Phân loại</th>
+            <th className="px-3 py-2.5">{isEn ? 'vs. P50' : 'So với P50'}</th>
+            <th className="px-3 py-2.5">{isEn ? 'Prev. Delta' : 'Delta lần trước'}</th>
+            <th className="px-3 py-2.5">{isEn ? '%ile Change' : 'Biến động %ile'}</th>
+            <th className="px-3 py-2.5">{isEn ? 'Alert & Classification' : 'Cảnh báo & Phân loại'}</th>
           </tr>
         </thead>
         <tbody className="divide-y divide-slate-100">
@@ -73,7 +77,9 @@ export const TrajectoryDeltaTable: React.FC<TrajectoryDeltaTableProps> = ({
             return (
               <tr key={pt.biometric_data_id} className={`transition-colors ${rowBg}`}>
                 <td className="px-3 py-2.5 whitespace-nowrap">
-                  <div className="font-bold text-slate-800">Lần #{index + 1}</div>
+                  <div className="font-bold text-slate-800">
+                    {isEn ? `Visit #${index + 1}` : `Lần #${index + 1}`}
+                  </div>
                   <div className="text-[11px] text-slate-500">
                     {pt.checkup_date ?? '—'}
                   </div>
@@ -128,15 +134,17 @@ export const TrajectoryDeltaTable: React.FC<TrajectoryDeltaTableProps> = ({
                       </span>
                       <div className="text-[11px] text-slate-500">
                         {pt.delta_ga_days_from_prev !== null
-                          ? `+${pt.delta_ga_days_from_prev} ngày`
+                          ? `+${pt.delta_ga_days_from_prev} ${isEn ? 'days' : 'ngày'}`
                           : ''}
                         {pt.growth_velocity_per_week !== null
-                          ? ` • ${pt.growth_velocity_per_week >= 0 ? '+' : ''}${pt.growth_velocity_per_week} ${unit}/tuần`
+                          ? ` • ${pt.growth_velocity_per_week >= 0 ? '+' : ''}${pt.growth_velocity_per_week} ${unit}/${isEn ? 'wk' : 'tuần'}`
                           : ''}
                       </div>
                     </div>
                   ) : (
-                    <span className="text-[11px] text-slate-400">Mốc đầu</span>
+                    <span className="text-[11px] text-slate-400">
+                      {isEn ? 'Baseline' : 'Mốc đầu'}
+                    </span>
                   )}
                 </td>
                 <td className="px-3 py-2.5 whitespace-nowrap">
@@ -151,7 +159,7 @@ export const TrajectoryDeltaTable: React.FC<TrajectoryDeltaTableProps> = ({
                       }`}
                     >
                       {pt.delta_percentile_from_prev >= 0 ? '+' : ''}
-                      {pt.delta_percentile_from_prev} điểm
+                      {pt.delta_percentile_from_prev} {isEn ? 'pts' : 'điểm'}
                     </span>
                   ) : (
                     <span className="text-slate-400">—</span>
@@ -172,13 +180,15 @@ export const TrajectoryDeltaTable: React.FC<TrajectoryDeltaTableProps> = ({
                     ) : (
                       <span className="inline-flex w-fit items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">
                         <CheckCircle2 className="h-3 w-3" />
-                        Bình thường
+                        {isEn ? 'Normal' : 'Bình thường'}
                       </span>
                     )}
                     <span className="text-[11px] text-slate-600">
                       {pt.is_trajectory_drop_alert
-                        ? 'Tụt >20 điểm %ile'
-                        : getClassificationLabel(pt.classification)}
+                        ? isEn
+                          ? 'Drop >20 %ile pts'
+                          : 'Tụt >20 điểm %ile'
+                        : getClassificationLabel(pt.classification, isEn)}
                     </span>
                   </div>
                 </td>

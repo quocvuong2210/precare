@@ -385,10 +385,10 @@ export const App: React.FC = () => {
             {!isCollapsed && (
               <div className="min-w-0 flex-1">
                 <div className="text-sm font-bold text-slate-800 truncate">
-                  {storedUser?.full_name || 'Tài khoản'}
+                  {storedUser?.full_name || (preferences.language === 'en' ? 'Account' : 'Tài khoản')}
                 </div>
                 <div className="text-[11px] text-slate-500 truncate">
-                  {storedUser?.email || 'Chưa có email'}
+                  {storedUser?.email || (preferences.language === 'en' ? 'No email' : 'Chưa có email')}
                 </div>
               </div>
             )}
@@ -419,11 +419,11 @@ export const App: React.FC = () => {
             <div className="min-w-0">
               <h1 className="text-xl font-bold text-slate-800 tracking-tight truncate">
                 {selectedPatientId && activeTab !== 'results'
-                  ? 'Hồ sơ chi tiết thai phụ'
+                  ? t('header.patientDetail')
                   : activeTab === 'records'
-                    ? 'Quản lý Hồ sơ Thai kỳ'
+                    ? t('header.records')
                     : activeTab === 'results'
-                      ? 'Tiếp nhận & Đối chiếu cận lâm sàng'
+                      ? t('header.results')
                       : activeTab === 'deletions'
                         ? t('header.deletions')
                         : activeTab === 'reports'
@@ -436,12 +436,12 @@ export const App: React.FC = () => {
               </h1>
               {activeTab === 'results' && (
                 <p className="text-xs text-slate-500 mt-0.5 truncate">
-                  Tiếp nhận tài liệu, trích xuất OCR số hóa và đối chiếu kết quả siêu âm, xét nghiệm toàn khoa.
+                  {t('header.resultsSubtitle')}
                 </p>
               )}
               {activeTab === 'deletions' && (
                 <p className="text-xs text-slate-500 mt-0.5 truncate">
-                  Quy trình phê duyệt hai bước (Two-Step Approval) tuân thủ bảo mật dữ liệu y tế và quyền riêng tư NCKH.
+                  {t('header.deletionsSubtitle')}
                 </p>
               )}
             </div>
@@ -451,8 +451,8 @@ export const App: React.FC = () => {
               <NotificationBell onNavigate={syncRoute} />
 
               <div className="hidden xl:block text-right pl-2">
-                <div className="text-sm font-bold text-slate-800 leading-tight">Bệnh viện Phụ sản Trung ương</div>
-                <div className="text-xs text-slate-500">Phòng khám sản 402</div>
+                <div className="text-sm font-bold text-slate-800 leading-tight">{t('header.hospitalName')}</div>
+                <div className="text-xs text-slate-500">{t('header.clinicRoom')}</div>
               </div>
             </div>
           </header>
@@ -483,7 +483,10 @@ export const App: React.FC = () => {
           ) : activeTab === 'settings' ? (
             <SettingsPage />
           ) : (
-            <Dashboard onSelectPatient={(id) => syncRoute('records', id)} />
+            <Dashboard
+              onSelectPatient={(id) => syncRoute('records', id)}
+              onNavigate={(tab) => syncRoute(tab, null)}
+            />
           )}
           </div>
         </main>
