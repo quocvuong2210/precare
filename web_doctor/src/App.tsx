@@ -434,11 +434,6 @@ export const App: React.FC = () => {
                             ? t('header.settings')
                             : t('header.overview')}
               </h1>
-              {activeTab === 'results' && (
-                <p className="text-xs text-slate-500 mt-0.5 truncate">
-                  {t('header.resultsSubtitle')}
-                </p>
-              )}
               {activeTab === 'deletions' && (
                 <p className="text-xs text-slate-500 mt-0.5 truncate">
                   {t('header.deletionsSubtitle')}

@@ -527,75 +527,84 @@ export const TestResults: React.FC<TestResultsProps> = ({
         </div>
       )}
 
-      {/* Page Action Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="text-xs text-slate-500">
-          {isEn ? 'Manage the paraclinical document queue awaiting OCR extraction and verification.' : 'Quản lý hàng đợi phiếu cận lâm sàng chờ trích xuất OCR và đối chiếu kết quả.'}
-        </div>
-        <button
-          type="button"
-          onClick={() => handleOpenNewUpload()}
-          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#275248] hover:bg-[#1f423a] text-white text-xs font-bold shadow-sm transition-all cursor-pointer whitespace-nowrap shrink-0"
-        >
-          <FileUp className="w-4 h-4" />
-          <span>{isEn ? 'Upload New Document' : 'Tải phiếu mới'}</span>
-        </button>
-      </div>
-
-      {/* 4 KPI Metric Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs">
-          <div className="flex items-center justify-between text-xs text-slate-500 font-medium">
-            <span>{isEn ? 'Total Received' : 'Tổng phiếu tiếp nhận'}</span>
-            <FileText className="w-4 h-4 text-slate-400" />
+      {/* 4 KPI Metric Cards (Synced with Dashboard & Pregnancy Profile) */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+        <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-sm flex flex-col justify-between hover:shadow-md transition-shadow">
+          <div className="flex items-start justify-between">
+            <span className="text-sm font-medium text-slate-600">
+              {isEn ? 'Total Received' : 'Tổng phiếu tiếp nhận'}
+            </span>
+            <div className="w-10 h-10 rounded-xl bg-teal-50 flex items-center justify-center text-teal-700 shrink-0">
+              <FileText className="w-5 h-5" />
+            </div>
           </div>
-          <div className="text-2xl font-black text-slate-900 mt-2">
-            {stats.total}{' '}
-            <span className="text-xs font-normal text-slate-500">{isEn ? 'docs' : 'tài liệu'}</span>
-          </div>
-          <div className="text-[11px] text-teal-600 font-medium mt-1">
-            {isEn ? 'This week: 28 scans & lab tests' : 'Tuần này: 28 phiếu chụp & xét nghiệm'}
+          <div className="mt-4">
+            <div className="text-3xl font-bold text-slate-800 tracking-tight">
+              {stats.total}{' '}
+              <span className="text-xs font-normal text-slate-500">{isEn ? 'docs' : 'tài liệu'}</span>
+            </div>
+            <p className="text-xs font-medium text-teal-600 mt-2">
+              {isEn ? 'This week: 28 scans & lab tests' : 'Tuần này: 28 phiếu chụp & xét nghiệm'}
+            </p>
           </div>
         </div>
 
-        <div className="bg-[#FFFBEB] rounded-2xl p-4 border border-amber-300 shadow-xs">
-          <div className="flex items-center justify-between text-xs text-amber-900 font-bold">
-            <span>{isEn ? 'Pending OCR Review' : 'Chờ bác sĩ duyệt OCR'}</span>
-            <AlertTriangle className="w-4 h-4 text-amber-600" />
+        <div className="bg-[#FFFBEB] rounded-2xl p-5 border border-amber-200 shadow-sm flex flex-col justify-between hover:shadow-md transition-shadow">
+          <div className="flex items-start justify-between">
+            <span className="text-sm font-medium text-amber-800">
+              {isEn ? 'Pending OCR Review' : 'Chờ bác sĩ duyệt OCR'}
+            </span>
+            <div className="w-10 h-10 rounded-xl bg-amber-100/80 flex items-center justify-center text-amber-600 shrink-0">
+              <AlertTriangle className="w-5 h-5" />
+            </div>
           </div>
-          <div className="text-2xl font-black text-amber-950 mt-2">
-            {stats.pending.toString().padStart(2, '0')}{' '}
-            <span className="text-xs font-normal text-amber-800">{isEn ? 'forms' : 'phiếu'}</span>
-          </div>
-          <div className="text-[11px] text-amber-800 font-medium mt-1">
-            {isEn ? 'Requires clinical verification & confirmation' : 'Cần đối chiếu & xác nhận chuyên môn'}
-          </div>
-        </div>
-
-        <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs">
-          <div className="flex items-center justify-between text-xs text-slate-500 font-medium">
-            <span>{isEn ? 'Verified & Saved to EMR' : 'Đã xác nhận & lưu EMR'}</span>
-            <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-          </div>
-          <div className="text-2xl font-black text-slate-900 mt-2">
-            {stats.verified.toString().padStart(2, '0')}{' '}
-            <span className="text-xs font-normal text-slate-500">{isEn ? 'records' : 'hồ sơ'}</span>
-          </div>
-          <div className="text-[11px] text-emerald-700 font-medium mt-1">
-            {isEn ? 'Synced to electronic medical records' : 'Đã đồng bộ vào bệnh án điện tử'}
+          <div className="mt-4">
+            <div className="text-3xl font-bold text-amber-900 tracking-tight">
+              {stats.pending.toString().padStart(2, '0')}{' '}
+              <span className="text-xs font-normal text-amber-700">{isEn ? 'forms' : 'phiếu'}</span>
+            </div>
+            <p className="text-xs font-normal text-amber-700 mt-2">
+              {isEn ? 'Requires clinical verification & confirmation' : 'Cần đối chiếu & xác nhận chuyên môn'}
+            </p>
           </div>
         </div>
 
-        <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs">
-          <div className="flex items-center justify-between text-xs text-slate-500 font-medium">
-            <span>{isEn ? 'Extraction Quality' : 'Chất lượng trích xuất'}</span>
-            <Sparkles className="w-4 h-4 text-teal-600" />
+        <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-sm flex flex-col justify-between hover:shadow-md transition-shadow">
+          <div className="flex items-start justify-between">
+            <span className="text-sm font-medium text-slate-600">
+              {isEn ? 'Verified & Saved to EMR' : 'Đã xác nhận & lưu EMR'}
+            </span>
+            <div className="w-10 h-10 rounded-xl bg-emerald-50 flex items-center justify-center text-emerald-600 shrink-0">
+              <CheckCircle2 className="w-5 h-5" />
+            </div>
           </div>
-          <div className="text-2xl font-black text-[#275248] mt-2">
-            {stats.fastPathCount > 0 ? `${stats.fastPathCount} ${isEn ? 'Native PDF' : 'PDF gốc'}` : `${stats.avgConfidence}%`}
+          <div className="mt-4">
+            <div className="text-3xl font-bold text-slate-800 tracking-tight">
+              {stats.verified.toString().padStart(2, '0')}{' '}
+              <span className="text-xs font-normal text-slate-500">{isEn ? 'records' : 'hồ sơ'}</span>
+            </div>
+            <p className="text-xs font-medium text-emerald-600 mt-2">
+              {isEn ? 'Synced to electronic medical records' : 'Đã đồng bộ vào bệnh án điện tử'}
+            </p>
           </div>
-          <div className="text-[11px] text-slate-400 font-medium mt-1">
-            {isEn ? `PDF Fast Path & Avg OCR ${stats.avgConfidence}%` : `PDF Fast Path & OCR TB ${stats.avgConfidence}%`}
+        </div>
+
+        <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-sm flex flex-col justify-between hover:shadow-md transition-shadow">
+          <div className="flex items-start justify-between">
+            <span className="text-sm font-medium text-slate-600">
+              {isEn ? 'Extraction Quality' : 'Chất lượng trích xuất'}
+            </span>
+            <div className="w-10 h-10 rounded-xl bg-teal-50 flex items-center justify-center text-teal-700 shrink-0">
+              <Sparkles className="w-5 h-5" />
+            </div>
+          </div>
+          <div className="mt-4">
+            <div className="text-3xl font-bold text-[#275248] tracking-tight">
+              {stats.fastPathCount > 0 ? `${stats.fastPathCount} ${isEn ? 'Native PDF' : 'PDF gốc'}` : `${stats.avgConfidence}%`}
+            </div>
+            <p className="text-xs text-slate-500 mt-2">
+              {isEn ? `PDF Fast Path & Avg OCR ${stats.avgConfidence}%` : `PDF Fast Path & OCR TB ${stats.avgConfidence}%`}
+            </p>
           </div>
         </div>
       </div>
@@ -699,6 +708,15 @@ export const TestResults: React.FC<TestResultsProps> = ({
             <option value="blood_test">{isEn ? 'Blood Test' : 'Xét nghiệm máu'}</option>
             <option value="comprehensive">{isEn ? 'Comprehensive Prenatal' : 'Khám thai tổng quát'}</option>
           </select>
+
+          <button
+            type="button"
+            onClick={() => handleOpenNewUpload()}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#275248] hover:bg-[#1f423a] text-white text-xs font-bold shadow-sm transition-all cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <FileUp className="w-4 h-4" />
+            <span>{isEn ? 'Upload New Document' : 'Tải phiếu mới'}</span>
+          </button>
         </div>
       </div>
 
