@@ -543,9 +543,6 @@ export const TestResults: React.FC<TestResultsProps> = ({
               {stats.total}{' '}
               <span className="text-xs font-normal text-slate-500">{isEn ? 'docs' : 'tài liệu'}</span>
             </div>
-            <p className="text-xs font-medium text-teal-600 mt-2">
-              {isEn ? 'This week: 28 scans & lab tests' : 'Tuần này: 28 phiếu chụp & xét nghiệm'}
-            </p>
           </div>
         </div>
 
@@ -563,9 +560,6 @@ export const TestResults: React.FC<TestResultsProps> = ({
               {stats.pending.toString().padStart(2, '0')}{' '}
               <span className="text-xs font-normal text-amber-700">{isEn ? 'forms' : 'phiếu'}</span>
             </div>
-            <p className="text-xs font-normal text-amber-700 mt-2">
-              {isEn ? 'Requires clinical verification & confirmation' : 'Cần đối chiếu & xác nhận chuyên môn'}
-            </p>
           </div>
         </div>
 
@@ -583,9 +577,6 @@ export const TestResults: React.FC<TestResultsProps> = ({
               {stats.verified.toString().padStart(2, '0')}{' '}
               <span className="text-xs font-normal text-slate-500">{isEn ? 'records' : 'hồ sơ'}</span>
             </div>
-            <p className="text-xs font-medium text-emerald-600 mt-2">
-              {isEn ? 'Synced to electronic medical records' : 'Đã đồng bộ vào bệnh án điện tử'}
-            </p>
           </div>
         </div>
 
@@ -602,126 +593,129 @@ export const TestResults: React.FC<TestResultsProps> = ({
             <div className="text-3xl font-bold text-[#275248] tracking-tight">
               {stats.fastPathCount > 0 ? `${stats.fastPathCount} ${isEn ? 'Native PDF' : 'PDF gốc'}` : `${stats.avgConfidence}%`}
             </div>
-            <p className="text-xs text-slate-500 mt-2">
-              {isEn ? `PDF Fast Path & Avg OCR ${stats.avgConfidence}%` : `PDF Fast Path & OCR TB ${stats.avgConfidence}%`}
-            </p>
           </div>
         </div>
       </div>
 
-      {/* Filter & Search Bar */}
-      <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs flex flex-col xl:flex-row xl:items-center justify-between gap-4">
-        <div className="flex flex-wrap items-center gap-3">
-          {/* Doctor Scope Toggle: Của tôi phụ trách | Tất cả toàn khoa */}
-          <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl text-xs">
+      {/* Unified Filter Toolbar + Main Worklist Table (Synced with Pregnancy Profile) */}
+      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
+        <div className="p-5 border-b border-slate-100 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-base font-bold text-slate-900">
+                {isEn ? 'Paraclinical Document Queue' : 'Danh sách Phiếu Cận lâm sàng'}
+              </h2>
+            </div>
             <button
               type="button"
-              onClick={() => setDoctorScope('mine')}
-              className={`px-3 py-1.5 rounded-lg font-semibold transition-all cursor-pointer ${
-                doctorScope === 'mine'
-                  ? 'bg-white text-[#275248] shadow-2xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
+              onClick={() => handleOpenNewUpload()}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#275248] hover:bg-[#1f423a] text-white text-xs font-bold shadow-sm transition-all cursor-pointer whitespace-nowrap shrink-0"
             >
-              {isEn ? `My Patients (${myPatientsCount})` : `Của tôi phụ trách (${myPatientsCount})`}
-            </button>
-            <button
-              type="button"
-              onClick={() => setDoctorScope('all')}
-              className={`px-3 py-1.5 rounded-lg font-semibold transition-all cursor-pointer ${
-                doctorScope === 'all'
-                  ? 'bg-white text-[#275248] shadow-2xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              {isEn ? `All Department (${worklist.length})` : `Tất cả toàn khoa (${worklist.length})`}
+              <Plus className="w-4 h-4" />
+              <span>{isEn ? 'Upload New Document' : 'Tải phiếu mới'}</span>
             </button>
           </div>
 
-          {/* Status Tabs */}
-        <div className="flex items-center gap-1.5 p-1 bg-slate-100/80 rounded-xl text-xs font-semibold">
-          <button
-            type="button"
-            onClick={() => setStatusFilter('all')}
-            className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer ${
-              statusFilter === 'all'
-                ? 'bg-white text-slate-900 shadow-2xs font-bold'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            {isEn ? `All (${stats.total})` : `Tất cả (${stats.total})`}
-          </button>
-          <button
-            type="button"
-            onClick={() => setStatusFilter('pending_review')}
-            className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer flex items-center gap-1.5 ${
-              statusFilter === 'pending_review'
-                ? 'bg-[#275248] text-white shadow-2xs font-bold'
-                : 'text-amber-800 hover:bg-amber-100/50'
-            }`}
-          >
-            <span>{isEn ? 'Pending OCR' : 'Chờ duyệt OCR'}</span>
-            <span
-              className={`px-1.5 py-0.2 rounded text-[10px] ${
-                statusFilter === 'pending_review'
-                  ? 'bg-white/20 text-white'
-                  : 'bg-amber-200 text-amber-900'
-              }`}
-            >
-              {stats.pending}
-            </span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setStatusFilter('verified')}
-            className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer ${
-              statusFilter === 'verified'
-                ? 'bg-white text-slate-900 shadow-2xs font-bold'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            {isEn ? `Verified (${stats.verified})` : `Đã xác nhận (${stats.verified})`}
-          </button>
-        </div>
-        </div>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            {/* Search & Document Type Dropdown */}
+            <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-[280px]">
+              <div className="relative w-full sm:w-72">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  placeholder={isEn ? 'Search by name, phone, doc...' : 'Tìm theo tên thai phụ, SĐT, loại phiếu...'}
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  className="w-full h-9 pl-9 pr-3 rounded-xl border border-slate-200 bg-slate-50/70 text-xs text-slate-800 placeholder:text-slate-400 outline-none focus:bg-white focus:border-[#275248] transition-colors"
+                />
+              </div>
 
-        {/* Search & Document Type Dropdown */}
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="relative min-w-[240px]">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              placeholder={isEn ? 'Search by patient name, phone, document type...' : 'Tìm theo tên thai phụ, SĐT, loại phiếu...'}
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs text-slate-800 placeholder:text-slate-400 outline-none focus:border-[#275248]"
-            />
+              <select
+                value={typeFilter}
+                onChange={(e) => setTypeFilter(e.target.value)}
+                className="h-9 px-3 rounded-xl border border-slate-200 bg-slate-50/70 text-xs font-semibold text-slate-700 outline-none focus:bg-white focus:border-[#275248] cursor-pointer"
+              >
+                <option value="all">{isEn ? 'All Document Types' : 'Tất cả loại tài liệu'}</option>
+                <option value="ultrasound_4d">{isEn ? '4D Fetal Ultrasound' : 'Siêu âm thai 4D'}</option>
+                <option value="blood_test">{isEn ? 'Blood Test' : 'Xét nghiệm máu'}</option>
+                <option value="comprehensive">{isEn ? 'Comprehensive Prenatal' : 'Khám thai tổng quát'}</option>
+              </select>
+            </div>
+
+            {/* Scope & Status Segmented Controls */}
+            <div className="flex flex-wrap items-center gap-2.5">
+              <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl text-xs h-9">
+                <button
+                  type="button"
+                  onClick={() => setDoctorScope('mine')}
+                  className={`px-3 py-1 rounded-lg font-semibold transition-all cursor-pointer whitespace-nowrap ${
+                    doctorScope === 'mine'
+                      ? 'bg-white text-[#275248] shadow-2xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {isEn ? `My Patients (${myPatientsCount})` : `Của tôi phụ trách (${myPatientsCount})`}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDoctorScope('all')}
+                  className={`px-3 py-1 rounded-lg font-semibold transition-all cursor-pointer whitespace-nowrap ${
+                    doctorScope === 'all'
+                      ? 'bg-white text-[#275248] shadow-2xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {isEn ? `All Department (${worklist.length})` : `Tất cả toàn khoa (${worklist.length})`}
+                </button>
+              </div>
+
+              <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl text-xs font-semibold h-9">
+                <button
+                  type="button"
+                  onClick={() => setStatusFilter('all')}
+                  className={`px-3 py-1 rounded-lg transition-all cursor-pointer whitespace-nowrap ${
+                    statusFilter === 'all'
+                      ? 'bg-white text-slate-900 shadow-2xs font-bold'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {isEn ? `All (${stats.total})` : `Tất cả (${stats.total})`}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setStatusFilter('pending_review')}
+                  className={`px-3 py-1 rounded-lg transition-all cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
+                    statusFilter === 'pending_review'
+                      ? 'bg-[#275248] text-white shadow-2xs font-bold'
+                      : 'text-amber-800 hover:bg-amber-100/50'
+                  }`}
+                >
+                  <span>{isEn ? 'Pending OCR' : 'Chờ duyệt OCR'}</span>
+                  <span
+                    className={`px-1.5 py-0.2 rounded text-[10px] ${
+                      statusFilter === 'pending_review'
+                        ? 'bg-white/20 text-white'
+                        : 'bg-amber-200 text-amber-900'
+                    }`}
+                  >
+                    {stats.pending}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setStatusFilter('verified')}
+                  className={`px-3 py-1 rounded-lg transition-all cursor-pointer whitespace-nowrap ${
+                    statusFilter === 'verified'
+                      ? 'bg-white text-slate-900 shadow-2xs font-bold'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {isEn ? `Verified (${stats.verified})` : `Đã xác nhận (${stats.verified})`}
+                </button>
+              </div>
+            </div>
           </div>
-
-          <select
-            value={typeFilter}
-            onChange={(e) => setTypeFilter(e.target.value)}
-            className="px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs font-semibold text-slate-700 outline-none focus:border-[#275248] cursor-pointer"
-          >
-            <option value="all">{isEn ? 'All Document Types' : 'Tất cả loại tài liệu'}</option>
-            <option value="ultrasound_4d">{isEn ? '4D Fetal Ultrasound' : 'Siêu âm thai 4D'}</option>
-            <option value="blood_test">{isEn ? 'Blood Test' : 'Xét nghiệm máu'}</option>
-            <option value="comprehensive">{isEn ? 'Comprehensive Prenatal' : 'Khám thai tổng quát'}</option>
-          </select>
-
-          <button
-            type="button"
-            onClick={() => handleOpenNewUpload()}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#275248] hover:bg-[#1f423a] text-white text-xs font-bold shadow-sm transition-all cursor-pointer whitespace-nowrap shrink-0"
-          >
-            <FileUp className="w-4 h-4" />
-            <span>{isEn ? 'Upload New Document' : 'Tải phiếu mới'}</span>
-          </button>
         </div>
-      </div>
-
-      {/* Main Worklist Table (Using Shared DataTable & TableActionButton) */}
-      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
         <DataTable<ParaclinicalWorklistItem>
           data={filteredList}
           rowKey={(item) => item.id}
