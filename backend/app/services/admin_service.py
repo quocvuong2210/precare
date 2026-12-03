@@ -138,3 +138,44 @@ def assign_doctor_to_profile(
         .filter(User.id == doctor_id, User.role == "doctor", User.is_active.is_(True))
         .first()
     )
+    if not doctor:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Bác sĩ được chọn không tồn tại hoặc đang bị khóa.",
+        )
+
+    profile.primary_doctor_id = doctor.id
+    db.commit()
+    db.refresh(profile)
+
+    return AdminAssignDoctorResponse(
+        profile_id=profile.id,
+        primary_doctor_id=doctor.id,
+        primary_doctor_name=doctor.full_name,
+        updated_at=profile.updated_at,
+    )
+
+
+def list_audit_logs(
+    db: Session,
+    action: Optional[str] = None,
+    limit: int = 100,
+) -> List[AdminAuditLogItem]:
+    query = db.query(AuditLog, User.role).outerjoin(User, AuditLog.user_id == User.id)
+    if action:
+        query = query.filter(AuditLog.action == action.strip())
+
+    rows = query.order_by(AuditLog.accessed_at.desc()).limit(limit).all()
+    return [
+        AdminAuditLogItem(
+            id=audit.id,
+            user_id=audit.user_id,
+            actor_role=actor_role,
+            action=audit.action,
+            target_table=audit.target_table,
+            target_id=audit.target_id,
+            ip_address=audit.ip_address,
+            accessed_at=audit.accessed_at,
+        )
+        for audit, actor_role in rows
+    ]
