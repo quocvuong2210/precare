@@ -138,3 +138,86 @@ export const AdminUsers: React.FC = () => {
                 <th className="py-3 px-4">Vai trò</th>
                 <th className="py-3 px-4">Trạng thái</th>
                 <th className="py-3 px-4 text-right">Thao tác</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 text-sm">
+              {loading ? (
+                <tr>
+                  <td colSpan={5} className="py-8 text-center text-slate-400">
+                    Đang tải danh sách tài khoản...
+                  </td>
+                </tr>
+              ) : filteredUsers.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="py-8 text-center text-slate-400">
+                    Không tìm thấy tài khoản phù hợp.
+                  </td>
+                </tr>
+              ) : (
+                filteredUsers.map((user) => {
+                  const roleMeta = ROLE_LABELS[user.role];
+                  return (
+                    <tr key={user.id} className="hover:bg-slate-50/70">
+                      <td className="py-3 px-4">
+                        <div className="font-semibold text-slate-800">{user.fullName}</div>
+                        <div className="text-xs text-slate-500">{user.email}</div>
+                      </td>
+                      <td className="py-3 px-4 text-xs text-slate-600">
+                        {user.phoneNumber || '—'}
+                      </td>
+                      <td className="py-3 px-4">
+                        <span className={`inline-flex px-2.5 py-0.5 rounded-full text-xs font-semibold ${roleMeta.badge}`}>
+                          {roleMeta.label}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4">
+                        <span
+                          className={`inline-flex px-2.5 py-0.5 rounded-full text-xs font-semibold ${
+                            user.isActive
+                              ? 'bg-emerald-50 text-emerald-700'
+                              : 'bg-rose-50 text-rose-700'
+                          }`}
+                        >
+                          {user.isActive ? 'Đang hoạt động' : 'Đang khóa'}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 text-right">
+                        {user.role !== 'admin' && (
+                          <button
+                            type="button"
+                            onClick={() => void handleToggleStatus(user)}
+                            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+                              user.isActive
+                                ? 'bg-rose-50 text-rose-700 hover:bg-rose-100'
+                                : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                            }`}
+                          >
+                            {user.isActive ? (
+                              <>
+                                <Lock className="w-3.5 h-3.5" /> Khóa
+                              </>
+                            ) : (
+                              <>
+                                <Unlock className="w-3.5 h-3.5" /> Mở khóa
+                              </>
+                            )}
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <UserFormModal
+        open={showCreateModal}
+        onClose={() => setShowCreateModal(false)}
+        onSubmit={handleCreateDoctor}
+      />
+    </div>
+  );
+};
