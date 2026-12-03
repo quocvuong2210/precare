@@ -20,6 +20,7 @@ import MainTabs from './MainTabs';
 import ForgotPasswordScreen from '../screens/forgot-password/ForgotPasswordScreen';
 import OtpVerificationScreen from '../screens/forgot-password/OtpVerificationScreen';
 import ResetPasswordScreen from '../screens/forgot-password/ResetPasswordScreen';
+import ChangePasswordScreen from '../screens/change-password/ChangePasswordScreen';
 
 import HistoryResultsScreen from '../screens/profile/HistoryResultsScreen';
 import DeletionRequestScreen from '../screens/profile/DeletionRequestScreen';
@@ -63,6 +64,7 @@ export type RootStackParamList = {
     email: string;
     otp_code: string;
   };
+  ChangePassword: undefined;
   DeletionRequest: undefined;
 };
 
@@ -210,6 +212,8 @@ export default function AppNavigator() {
         <Stack.Screen name="ForgotOtpVerification" component={OtpVerificationScreen} />
 
         <Stack.Screen name="ResetPassword" component={ResetPasswordScreen} />
+
+        <Stack.Screen name="ChangePassword" component={ChangePasswordScreen} />
 
         <Stack.Screen name="RegisterDetails" component={RegisterDetailsScreen} />
 

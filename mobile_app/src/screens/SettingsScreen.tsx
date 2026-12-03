@@ -42,11 +42,9 @@ const translations = {
     support: "Hỗ trợ",
     help: "Trung tâm trợ giúp",
     terms: "Điều khoản sử dụng",
-    privacy: "Chính sách bảo mật",
     version: "Phiên bản",
     privacySupport: "Quyền riêng tư & hỗ trợ",
     delete: "Yêu cầu xóa dữ liệu",
-    export: "Xuất hồ sơ y tế (PDF)",
     textSize: "Điều chỉnh cỡ chữ",
     logout: "Đăng xuất",
     cancel: "Hủy",
@@ -66,8 +64,31 @@ const translations = {
       "Chưa có hồ sơ khám được kết nối để xuất PDF. Mẹ có thể tải phiếu khám hoặc xem thông tin trong mục Hồ sơ.",
     upload: "Tải phiếu khám",
     records: "Xem hồ sơ",
-    termsNote:
-      "Điều khoản sử dụng chính thức chưa được cập nhật trong phiên bản này. Nội dung sẽ được hiển thị tại đây khi có sẵn.",
+    termsUpdated: "Hiệu lực: Phiên bản hiện hành",
+    termsIntro:
+      "Khi sử dụng ứng dụng PreCare, mẹ bầu đồng ý với các điều khoản hỗ trợ theo dõi thai kỳ dưới đây:",
+    termsSections: [
+      {
+        title: "1. Mục đích & Phạm vi dịch vụ",
+        body: "PreCare hỗ trợ thai phụ lưu trữ phiếu khám, số hóa chỉ số siêu âm, theo dõi biểu đồ tăng trưởng thai nhi và kết nối thông tin với bác sĩ phụ trách.",
+      },
+      {
+        title: "2. Miễn trừ trách nhiệm y khoa",
+        body: "Biểu đồ tăng trưởng, mức cảnh báo và dữ liệu trích xuất OCR chỉ mang tính hỗ trợ theo dõi, không thay thế chẩn đoán hay chỉ định trực tiếp của bác sĩ chuyên khoa. Khi có dấu hiệu bất thường (thai máy giảm, ra huyết, đau bụng hoặc cảnh báo đỏ), mẹ bầu cần đến cơ sở y tế ngay.",
+      },
+      {
+        title: "3. Tài khoản & Độ chính xác thông tin",
+        body: "Người dùng chịu trách nhiệm bảo mật mật khẩu, mã OTP và kiểm tra tính chính xác của tài liệu tải lên hoặc số đo nhập thủ công trước khi gửi xác nhận.",
+      },
+      {
+        title: "4. Quyền riêng tư & Dữ liệu sức khỏe",
+        body: "Hồ sơ thai kỳ và tài liệu siêu âm được bảo vệ bằng xác thực tài khoản. Mẹ bầu có quyền xem, chỉnh sửa thông tin cá nhân trong mục Hồ sơ hoặc gửi Yêu cầu xóa dữ liệu bất kỳ lúc nào.",
+      },
+      {
+        title: "5. Quy định sử dụng & Cập nhật",
+        body: "Không sử dụng ứng dụng cho mục đích trái phép hoặc can thiệp vào hệ thống máy chủ. Điều khoản có thể được cập nhật theo từng phiên bản để phù hợp tính năng và quy định mới.",
+      },
+    ],
     privacyNote:
       "Chính sách bảo mật chính thức chưa được cập nhật trong phiên bản này. Mẹ có thể xem và chỉnh sửa thông tin cá nhân trong mục Hồ sơ.",
     helpProfile: "Xem chỉ số thai kỳ & sửa tài khoản ở đâu?",
@@ -116,8 +137,31 @@ const translations = {
       "No connected health records are available to export as PDF yet. You can upload a document or view your profile.",
     upload: "Upload a document",
     records: "View profile",
-    termsNote:
-      "The official terms of use are not available in this version. They will appear here when provided.",
+    termsUpdated: "Effective: Current release",
+    termsIntro:
+      "By using PreCare, you agree to the following terms for digital pregnancy tracking:",
+    termsSections: [
+      {
+        title: "1. Purpose & Scope",
+        body: "PreCare helps expecting mothers store checkup records, digitize ultrasound documents, track fetal growth charts, and share verified data with their care team.",
+      },
+      {
+        title: "2. Medical Disclaimer",
+        body: "Growth charts, warning levels, and OCR-extracted values are for tracking support only and do not replace a qualified doctor’s diagnosis or clinical advice. Seek immediate medical care if you notice warning signs such as reduced fetal movement, bleeding, or red alerts.",
+      },
+      {
+        title: "3. Account & Data Accuracy",
+        body: "You are responsible for keeping your password and OTP codes confidential and reviewing uploaded documents or manually entered measurements before submitting.",
+      },
+      {
+        title: "4. Privacy & Health Records",
+        body: "Your pregnancy profile and ultrasound documents are protected via authenticated access. You can view, edit your details in Profile, or submit a Request data deletion at any time.",
+      },
+      {
+        title: "5. Acceptable Use & Updates",
+        body: "You agree not to misuse the app or interfere with server operations. These terms may be updated across app releases to reflect new features and safeguards.",
+      },
+    ],
     privacyNote:
       "The official privacy policy is not available in this version. You can view and edit your personal information in your profile.",
     helpProfile: "Where can I view pregnancy metrics or edit my account?",
@@ -339,13 +383,11 @@ export default function SettingsScreen({
       setLoggingOut(false);
     }
   };
-  const dialogTitle = dialog ? copy[dialog] : "";
   const textStyle = { color: theme.muted, ...fontStyle(15, { lineHeight: 22, min: 14 }) };
   const dialogNotes = {
     password: copy.passwordNote,
     logout: copy.logoutNote,
     export: copy.exportNote,
-    terms: copy.termsNote,
     privacy: copy.privacyNote,
   };
 
@@ -417,7 +459,7 @@ export default function SettingsScreen({
             icon="lock-closed-outline"
             label={copy.password}
             last
-            onPress={() => setDialog("password")}
+            onPress={() => rootNavigation()?.navigate("ChangePassword")}
           />
         </SettingsSection>
 
@@ -457,12 +499,6 @@ export default function SettingsScreen({
           />
           <SettingsRow
             {...shared}
-            icon="shield-outline"
-            label={copy.privacy}
-            onPress={() => setDialog("privacy")}
-          />
-          <SettingsRow
-            {...shared}
             icon="information-circle-outline"
             label={copy.version}
             value={`v${appConfig.expo.version}`}
@@ -477,12 +513,6 @@ export default function SettingsScreen({
             label={copy.delete}
             danger
             onPress={() => rootNavigation()?.navigate("DeletionRequest")}
-          />
-          <SettingsRow
-            {...shared}
-            icon="document-text-outline"
-            label={copy.export}
-            onPress={() => setDialog("export")}
           />
           <SettingsRow
             {...shared}
@@ -560,7 +590,6 @@ export default function SettingsScreen({
                   { color: theme.text },
                 ]}
               >
-                {dialogTitle}
               </Text>
               <Pressable
                 accessibilityRole="button"
@@ -713,6 +742,55 @@ export default function SettingsScreen({
                         {question}
                       </Text>
                       <Text style={[styles.bodyText, textStyle]}>{answer}</Text>
+                    </View>
+                  ))}
+                  {button(copy.understood, close)}
+                </>
+              )}
+
+              {dialog === "terms" && (
+                <>
+                  <View
+                    style={[
+                      styles.termsBadge,
+                      { backgroundColor: theme.tealSoft, borderColor: theme.tealBorder },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        fontStyle(12.5, { min: 11.5, max: 15 }),
+                        { color: theme.tealText, fontWeight: "700" },
+                      ]}
+                    >
+                      {copy.termsUpdated} · v{appConfig.expo.version}
+                    </Text>
+                  </View>
+                  <Text style={[styles.bodyText, textStyle]}>{copy.termsIntro}</Text>
+                  {copy.termsSections.map((section) => (
+                    <View
+                      key={section.title}
+                      style={[
+                        styles.termsSection,
+                        { backgroundColor: theme.surfaceAlt, borderColor: theme.border },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.question,
+                          fontStyle(14.5, { lineHeight: 21, min: 13.5 }),
+                          { color: theme.text },
+                        ]}
+                      >
+                        {section.title}
+                      </Text>
+                      <Text
+                        style={[
+                          fontStyle(14, { lineHeight: 20, min: 13 }),
+                          { color: theme.textSecondary },
+                        ]}
+                      >
+                        {section.body}
+                      </Text>
                     </View>
                   ))}
                   {button(copy.understood, close)}
@@ -920,4 +998,18 @@ const styles = StyleSheet.create({
   actionText: { fontWeight: "600", textAlign: "center" },
   faq: { marginBottom: 6 },
   question: { fontWeight: "600", lineHeight: 23, marginBottom: 5 },
+  termsBadge: {
+    alignSelf: "flex-start",
+    borderWidth: 1,
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    marginBottom: 10,
+  },
+  termsSection: {
+    borderWidth: 1,
+    borderRadius: 12,
+    padding: 12,
+    marginBottom: 10,
+  },
 });

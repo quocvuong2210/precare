@@ -389,35 +389,11 @@ export default function HomeScreen() {
           />
 
           <QuickButton
-            icon="calendar-outline"
-            title={isEn ? 'Appointments' : 'Lịch hẹn khám'}
-            onPress={() => navigation.navigate('Appointments')}
+            icon="library-outline"
+            title={isEn ? 'Profile' : 'Hồ sơ'}
+            onPress={() => navigation.navigate('Records')}
           />
         </View>
-
-        <Text style={[styles.sectionTitle, fontStyle(16, { min: 15, max: 19 }), { color: theme.text }]}>
-          {isEn ? 'Upcoming Appointments' : 'Lịch khám sắp tới'}
-        </Text>
-
-        <TouchableOpacity
-          style={[
-            styles.appointmentCard,
-            { backgroundColor: theme.tealSoft, borderColor: theme.tealBorder },
-          ]}
-          activeOpacity={0.85}
-          onPress={() => navigation.navigate('Appointments')}
-        >
-          <View style={styles.appointmentInfo}>
-            <Text style={[styles.appointmentTitle, fontStyle(15, { min: 14 }), { color: theme.tealText }]}>
-              {isEn ? 'No upcoming appointments' : 'Chưa có lịch khám nào'}
-            </Text>
-            <Text style={[styles.appointmentNote, fontStyle(13, { lineHeight: 19, min: 12 }), { color: theme.muted }]}>
-              {isEn
-                ? 'Appointments will appear here once scheduled.'
-                : 'Lịch hẹn sẽ hiển thị tại đây sau khi được tạo.'}
-            </Text>
-          </View>
-        </TouchableOpacity>
       </ScrollView>
     </SafeAreaView>
   );
