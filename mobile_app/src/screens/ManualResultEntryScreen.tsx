@@ -20,6 +20,8 @@ import { Ionicons } from '@expo/vector-icons';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 
 import type { UploadStackParamList } from '../navigation/UploadNavigator';
+import ScreenHeader from '../components/ScreenHeader';
+import { useAppSettings } from '../context/AppSettingsContext';
 import { colors } from '../theme/colors';
 import {
   evaluateMetricByWeek,
@@ -86,6 +88,8 @@ function getGestationalAge(date: Date | null, eddDate: Date | null) {
 }
 
 export default function ManualResultEntryScreen({ navigation }: Props) {
+  const { preferences, theme } = useAppSettings();
+  const isEn = preferences.language === 'en';
   const [examDate, setExamDate] = useState('');
   const [autoAge, setAutoAge] = useState(true);
   const [manualAge, setManualAge] = useState({ weeks: '', days: '' });
@@ -301,24 +305,15 @@ export default function ManualResultEntryScreen({ navigation }: Props) {
   };
 
   return (
-    <SafeAreaView style={styles.screen} edges={['top']}>
-      <StatusBar style="dark" />
-      <View style={styles.header}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Quay lại"
-          onPress={() => navigation.goBack()}
-          hitSlop={8}
-          style={({ pressed }) => [styles.backButton, pressed && styles.pressed]}
-        >
-          <Ionicons name="arrow-back" size={20} color="#475569" />
-        </Pressable>
-        <Text style={styles.headerTitle}>Nhập kết quả thủ công</Text>
-        <View style={styles.headerSpacer} />
-      </View>
+    <SafeAreaView style={[styles.screen, { backgroundColor: theme.surface }]} edges={['top']}>
+      <StatusBar style={preferences.darkMode ? 'light' : 'dark'} />
+      <ScreenHeader
+        title={isEn ? 'Manual result entry' : 'Nhập kết quả thủ công'}
+        onBack={() => navigation.goBack()}
+      />
 
       <KeyboardAvoidingView
-        style={styles.flex}
+        style={[styles.flex, { backgroundColor: theme.background }]}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
         <ScrollView

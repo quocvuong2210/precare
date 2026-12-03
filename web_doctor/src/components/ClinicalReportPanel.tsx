@@ -16,6 +16,7 @@ import {
 } from '../services/report.service';
 import { ReportHistoryItem } from '../types/report.types';
 import { GrowthStandard } from '../types/trajectory.types';
+import { useSettings } from '../context/SettingsContext';
 
 interface ClinicalReportPanelProps {
   pregnancyProfileId: string;
@@ -32,6 +33,8 @@ export const ClinicalReportPanel: React.FC<ClinicalReportPanelProps> = ({
   pregnancyProfileId,
   patientName,
 }) => {
+  const { preferences } = useSettings();
+  const isEn = preferences.language === 'en';
   const [standard, setStandard] = useState<GrowthStandard>('intergrowth_21st');
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [isLoadingPreview, setIsLoadingPreview] = useState<boolean>(false);
@@ -52,11 +55,15 @@ export const ClinicalReportPanel: React.FC<ClinicalReportPanelProps> = ({
         return objectUrl;
       });
     } catch {
-      setErrorMessage('Không thể tải bản xem trước PDF từ máy chủ.');
+      setErrorMessage(
+        isEn
+          ? 'Unable to load PDF preview from the server.'
+          : 'Không thể tải bản xem trước PDF từ máy chủ.'
+      );
     } finally {
       setIsLoadingPreview(false);
     }
-  }, [pregnancyProfileId, standard]);
+  }, [pregnancyProfileId, standard, isEn]);
 
   const loadHistory = useCallback(async () => {
     setIsLoadingHistory(true);
@@ -92,12 +99,18 @@ export const ClinicalReportPanel: React.FC<ClinicalReportPanelProps> = ({
         expires_in_seconds: 1800,
       });
       setSuccessMessage(
-        `Đã kết xuất và lưu báo cáo PDF lên MinIO/S3 (${formatBytes(exported.file_size_bytes)}).`
+        isEn
+          ? `Exported and saved PDF report to MinIO/S3 (${formatBytes(exported.file_size_bytes)}).`
+          : `Đã kết xuất và lưu báo cáo PDF lên MinIO/S3 (${formatBytes(exported.file_size_bytes)}).`
       );
       window.open(exported.download_url, '_blank', 'noopener,noreferrer');
       await loadHistory();
     } catch {
-      setErrorMessage('Kết xuất và lưu báo cáo PDF lên MinIO/S3 thất bại.');
+      setErrorMessage(
+        isEn
+          ? 'Failed to export and save PDF report to MinIO/S3.'
+          : 'Kết xuất và lưu báo cáo PDF lên MinIO/S3 thất bại.'
+      );
     } finally {
       setIsExporting(false);
     }
@@ -110,11 +123,12 @@ export const ClinicalReportPanel: React.FC<ClinicalReportPanelProps> = ({
         <div>
           <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
             <FileText className="w-4 h-4 text-[#275248]" />
-            Xem trước &amp; Kết xuất Báo cáo Lâm sàng PDF
+            {isEn ? 'Preview & Export Clinical PDF Report' : 'Xem trước & Kết xuất Báo cáo Lâm sàng PDF'}
           </h3>
           {patientName && (
             <p className="text-xs text-slate-500 mt-0.5">
-              Thai phụ: <span className="font-semibold text-slate-700">{patientName}</span>
+              {isEn ? 'Patient:' : 'Thai phụ:'}{' '}
+              <span className="font-semibold text-slate-700">{patientName}</span>
             </p>
           )}
         </div>
@@ -152,7 +166,7 @@ export const ClinicalReportPanel: React.FC<ClinicalReportPanelProps> = ({
             className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50 cursor-pointer"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${isLoadingPreview ? 'animate-spin' : ''}`} />
-            Làm mới Preview
+            {isEn ? 'Refresh Preview' : 'Làm mới Preview'}
           </button>
 
           <button
@@ -166,7 +180,13 @@ export const ClinicalReportPanel: React.FC<ClinicalReportPanelProps> = ({
             ) : (
               <Download className="w-3.5 h-3.5" />
             )}
-            {isExporting ? 'Đang xuất PDF...' : 'Export PDF (Lưu S3)'}
+            {isExporting
+              ? isEn
+                ? 'Exporting PDF...'
+                : 'Đang xuất PDF...'
+              : isEn
+                ? 'Export PDF (Save S3)'
+                : 'Export PDF (Lưu S3)'}
           </button>
         </div>
       </div>
@@ -190,21 +210,27 @@ export const ClinicalReportPanel: React.FC<ClinicalReportPanelProps> = ({
         {/* PDF Preview Pane */}
         <div className="lg:col-span-2 rounded-2xl border border-slate-200 bg-slate-100 overflow-hidden min-h-[540px] flex flex-col">
           <div className="bg-white border-b border-slate-200 px-4 py-2.5 flex items-center justify-between text-xs text-slate-600">
-            <span className="font-semibold">Bản xem trước PDF (Khổ A4)</span>
+            <span className="font-semibold">
+              {isEn ? 'PDF Preview (A4 Format)' : 'Bản xem trước PDF (Khổ A4)'}
+            </span>
             {previewUrl && (
               <a
                 href={previewUrl}
                 download={`precare-report-${pregnancyProfileId}.pdf`}
                 className="text-[#275248] font-semibold hover:underline inline-flex items-center gap-1"
               >
-                <Download className="w-3.5 h-3.5" /> Tải nhanh
+                <Download className="w-3.5 h-3.5" /> {isEn ? 'Quick Download' : 'Tải nhanh'}
               </a>
             )}
           </div>
           {isLoadingPreview ? (
             <div className="flex-1 flex flex-col items-center justify-center gap-2 text-slate-500 text-xs p-8">
               <Loader2 className="w-6 h-6 animate-spin text-[#275248]" />
-              <span>Đang tạo bản xem trước PDF chuyên môn...</span>
+              <span>
+                {isEn
+                  ? 'Generating clinical PDF preview...'
+                  : 'Đang tạo bản xem trước PDF chuyên môn...'}
+              </span>
             </div>
           ) : previewUrl ? (
             <iframe
@@ -214,7 +240,7 @@ export const ClinicalReportPanel: React.FC<ClinicalReportPanelProps> = ({
             />
           ) : (
             <div className="flex-1 flex items-center justify-center text-xs text-slate-500 p-8">
-              Chưa có bản xem trước PDF.
+              {isEn ? 'No PDF preview available.' : 'Chưa có bản xem trước PDF.'}
             </div>
           )}
         </div>
@@ -225,7 +251,7 @@ export const ClinicalReportPanel: React.FC<ClinicalReportPanelProps> = ({
             <div className="flex items-center gap-2">
               <History className="w-4 h-4 text-[#275248]" />
               <h4 className="text-xs font-bold text-slate-800">
-                Lịch sử báo cáo ({history.length})
+                {isEn ? `Report History (${history.length})` : `Lịch sử báo cáo (${history.length})`}
               </h4>
             </div>
             <button
@@ -234,18 +260,20 @@ export const ClinicalReportPanel: React.FC<ClinicalReportPanelProps> = ({
               disabled={isLoadingHistory}
               className="text-[11px] font-medium text-slate-500 hover:text-slate-800 cursor-pointer"
             >
-              Làm mới
+              {isEn ? 'Refresh' : 'Làm mới'}
             </button>
           </div>
 
           <div className="flex-1 overflow-y-auto divide-y divide-slate-100 max-h-[500px]">
             {isLoadingHistory && history.length === 0 ? (
               <div className="p-8 text-center text-xs text-slate-400">
-                Đang tải lịch sử báo cáo...
+                {isEn ? 'Loading report history...' : 'Đang tải lịch sử báo cáo...'}
               </div>
             ) : history.length === 0 ? (
               <div className="p-8 text-center text-xs text-slate-500">
-                Chưa có báo cáo PDF nào được lưu trên MinIO/S3 cho hồ sơ này.
+                {isEn
+                  ? 'No PDF reports have been saved to MinIO/S3 for this profile yet.'
+                  : 'Chưa có báo cáo PDF nào được lưu trên MinIO/S3 cho hồ sơ này.'}
               </div>
             ) : (
               history.map((item) => (
@@ -255,10 +283,10 @@ export const ClinicalReportPanel: React.FC<ClinicalReportPanelProps> = ({
                 >
                   <div className="min-w-0">
                     <p className="text-xs font-semibold text-slate-800 truncate">
-                      Báo cáo #{item.report_id.slice(0, 8)}
+                      {isEn ? 'Report' : 'Báo cáo'} #{item.report_id.slice(0, 8)}
                     </p>
                     <p className="text-[11px] text-slate-500 mt-0.5">
-                      {new Date(item.created_at).toLocaleString('vi-VN')} •{' '}
+                      {new Date(item.created_at).toLocaleString(isEn ? 'en-US' : 'vi-VN')} •{' '}
                       {formatBytes(item.file_size_bytes)}
                     </p>
                   </div>
@@ -269,7 +297,7 @@ export const ClinicalReportPanel: React.FC<ClinicalReportPanelProps> = ({
                     className="inline-flex items-center gap-1 rounded-lg border border-teal-200 bg-teal-50 px-2.5 py-1 text-[11px] font-semibold text-teal-800 hover:bg-teal-100 shrink-0"
                   >
                     <ExternalLink className="w-3 h-3" />
-                    Mở PDF
+                    {isEn ? 'Open PDF' : 'Mở PDF'}
                   </a>
                 </div>
               ))

@@ -3,6 +3,7 @@ import React, { useState } from 'react';
 import { ShieldAlert, AlertTriangle, X, CheckCircle, Database } from 'lucide-react';
 import { deletionApi } from '../services/deletion.service';
 import { DeletionTargetType } from '../types/deletion.types';
+import { useSettings } from '../context/SettingsContext';
 
 interface RequestDeletionModalProps {
   isOpen: boolean;
@@ -23,6 +24,8 @@ export const RequestDeletionModal: React.FC<RequestDeletionModalProps> = ({
   defaultTargetType = 'full_profile',
   onSuccess,
 }) => {
+  const { preferences } = useSettings();
+  const isEn = preferences.language === 'en';
   const [targetType, setTargetType] = useState<DeletionTargetType>(defaultTargetType);
   const [reason, setReason] = useState('');
   const [allowAnonymizedResearch, setAllowAnonymizedResearch] = useState(true);
@@ -35,7 +38,11 @@ export const RequestDeletionModal: React.FC<RequestDeletionModalProps> = ({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (reason.trim().length < 10) {
-      setErrorMessage('Lý do xóa phải có ít nhất 10 ký tự để lưu vết bệnh án.');
+      setErrorMessage(
+        isEn
+          ? 'Deletion reason must be at least 10 characters for medical audit trail.'
+          : 'Lý do xóa phải có ít nhất 10 ký tự để lưu vết bệnh án.'
+      );
       return;
     }
 
@@ -56,9 +63,15 @@ export const RequestDeletionModal: React.FC<RequestDeletionModalProps> = ({
         onClose();
         if (onSuccess) onSuccess();
       }, 1800);
-    } catch (err: any) {
-      const detail = err.response?.data?.detail;
-      setErrorMessage(typeof detail === 'string' ? detail : 'Gửi yêu cầu xóa hồ sơ thất bại.');
+    } catch (err: unknown) {
+      const detail = (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail;
+      setErrorMessage(
+        typeof detail === 'string'
+          ? detail
+          : isEn
+            ? 'Failed to submit deletion request.'
+            : 'Gửi yêu cầu xóa hồ sơ thất bại.'
+      );
     } finally {
       setIsSubmitting(false);
     }
@@ -71,7 +84,9 @@ export const RequestDeletionModal: React.FC<RequestDeletionModalProps> = ({
         <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/70">
           <div className="flex items-center gap-2.5 text-rose-700">
             <ShieldAlert className="w-5 h-5 text-rose-600" />
-            <h3 className="font-bold text-base text-slate-800">Yêu cầu Xóa Hồ sơ Y tế</h3>
+            <h3 className="font-bold text-base text-slate-800">
+              {isEn ? 'Request Medical Record Deletion' : 'Yêu cầu Xóa Hồ sơ Y tế'}
+            </h3>
           </div>
           <button
             onClick={onClose}
@@ -84,9 +99,13 @@ export const RequestDeletionModal: React.FC<RequestDeletionModalProps> = ({
         {isSuccess ? (
           <div className="p-8 text-center space-y-3">
             <CheckCircle className="w-12 h-12 text-emerald-600 mx-auto" />
-            <h4 className="text-lg font-bold text-slate-800">Đã tiếp nhận yêu cầu thành công</h4>
+            <h4 className="text-lg font-bold text-slate-800">
+              {isEn ? 'Request submitted successfully' : 'Đã tiếp nhận yêu cầu thành công'}
+            </h4>
             <p className="text-xs text-slate-500 leading-relaxed">
-              Yêu cầu đã được chuyển tới Bác sĩ phụ trách chính để thẩm định theo quy định bảo mật y tế.
+              {isEn
+                ? 'The request has been forwarded to the Lead Physician for review under medical privacy regulations.'
+                : 'Yêu cầu đã được chuyển tới Bác sĩ phụ trách chính để thẩm định theo quy định bảo mật y tế.'}
             </p>
           </div>
         ) : (
@@ -95,23 +114,44 @@ export const RequestDeletionModal: React.FC<RequestDeletionModalProps> = ({
             <div className="bg-amber-50 border border-amber-200 rounded-xl p-3.5 flex gap-3 text-amber-900">
               <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
               <div className="text-xs leading-relaxed space-y-1">
-                <p className="font-bold">Quy định Bảo mật Dữ liệu Y tế:</p>
+                <p className="font-bold">
+                  {isEn ? 'Medical Data Privacy Policy:' : 'Quy định Bảo mật Dữ liệu Y tế:'}
+                </p>
                 <p>
-                  Theo chuẩn bảo mật hồ sơ bệnh án, việc xóa hồ sơ cần được <b>Bác sĩ phụ trách chính</b> thẩm định
-                  (Two-step Approval). Dữ liệu sẽ tạm thời khóa chỉnh sửa cho đến khi có quyết định duyệt.
+                  {isEn ? (
+                    <>
+                      Under medical record privacy standards, deletion requires{' '}
+                      <b>Lead Physician</b> review (Two-step Approval). Data editing will be
+                      temporarily locked until a decision is made.
+                    </>
+                  ) : (
+                    <>
+                      Theo chuẩn bảo mật hồ sơ bệnh án, việc xóa hồ sơ cần được{' '}
+                      <b>Bác sĩ phụ trách chính</b> thẩm định (Two-step Approval). Dữ liệu sẽ tạm
+                      thời khóa chỉnh sửa cho đến khi có quyết định duyệt.
+                    </>
+                  )}
                 </p>
               </div>
             </div>
 
             {/* Thông tin hồ sơ */}
             <div className="bg-slate-50 rounded-xl p-3 border border-slate-200/80 text-xs text-slate-600 space-y-1">
-              <div><b>Thai phụ:</b> <span className="text-slate-800">{patientName}</span></div>
-              <div className="truncate"><b>Mã hồ sơ:</b> <span className="font-mono text-[11px]">{pregnancyProfileId}</span></div>
+              <div>
+                <b>{isEn ? 'Patient:' : 'Thai phụ:'}</b>{' '}
+                <span className="text-slate-800">{patientName}</span>
+              </div>
+              <div className="truncate">
+                <b>{isEn ? 'Profile ID:' : 'Mã hồ sơ:'}</b>{' '}
+                <span className="font-mono text-[11px]">{pregnancyProfileId}</span>
+              </div>
             </div>
 
             {/* Phạm vi xóa */}
             <div className="space-y-1.5">
-              <label className="text-xs font-semibold text-slate-700">Phạm vi yêu cầu xóa:</label>
+              <label className="text-xs font-semibold text-slate-700">
+                {isEn ? 'Deletion Scope:' : 'Phạm vi yêu cầu xóa:'}
+              </label>
               <div className="grid grid-cols-2 gap-2 text-xs">
                 <button
                   type="button"
@@ -122,7 +162,7 @@ export const RequestDeletionModal: React.FC<RequestDeletionModalProps> = ({
                       : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
                   }`}
                 >
-                  Toàn bộ hồ sơ thai kỳ
+                  {isEn ? 'Entire pregnancy profile' : 'Toàn bộ hồ sơ thai kỳ'}
                 </button>
                 <button
                   type="button"
@@ -134,7 +174,7 @@ export const RequestDeletionModal: React.FC<RequestDeletionModalProps> = ({
                       : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50 disabled:opacity-40'
                   }`}
                 >
-                  Chỉ xóa lần khám này
+                  {isEn ? 'This visit only' : 'Chỉ xóa lần khám này'}
                 </button>
               </div>
             </div>
@@ -142,13 +182,19 @@ export const RequestDeletionModal: React.FC<RequestDeletionModalProps> = ({
             {/* Lý do xóa */}
             <div className="space-y-1.5">
               <label className="text-xs font-semibold text-slate-700">
-                Lý do yêu cầu xóa <span className="text-rose-500">*</span> (tối thiểu 10 ký tự):
+                {isEn ? 'Reason for deletion ' : 'Lý do yêu cầu xóa '}
+                <span className="text-rose-500">*</span>{' '}
+                {isEn ? '(min 10 characters):' : '(tối thiểu 10 ký tự):'}
               </label>
               <textarea
                 rows={3}
                 value={reason}
                 onChange={(e) => setReason(e.target.value)}
-                placeholder="Ví dụ: Bệnh nhân đã chuyển viện quốc tế / Thông tin nhập bị sai lệch..."
+                placeholder={
+                  isEn
+                    ? 'E.g., Patient transferred to another hospital / Incorrect entry...'
+                    : 'Ví dụ: Bệnh nhân đã chuyển viện quốc tế / Thông tin nhập bị sai lệch...'
+                }
                 className="w-full text-xs p-3 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#4D7D74] focus:border-transparent resize-none"
               />
             </div>
@@ -163,15 +209,21 @@ export const RequestDeletionModal: React.FC<RequestDeletionModalProps> = ({
                   className="mt-0.5 w-4 h-4 text-[#4D7D74] rounded-sm focus:ring-[#4D7D74]"
                 />
                 <span className="text-xs text-slate-700 font-medium">
-                  Đồng ý ẩn danh hóa dữ liệu cận lâm sàng để phục vụ Nghiên cứu Khoa học (Mô hình AI RACA-Net)
+                  {isEn
+                    ? 'Consent to anonymize clinical data for Scientific Research (RACA-Net AI Model)'
+                    : 'Đồng ý ẩn danh hóa dữ liệu cận lâm sàng để phục vụ Nghiên cứu Khoa học (Mô hình AI RACA-Net)'}
                 </span>
               </label>
               <div className="flex items-center gap-1.5 text-[11px] text-slate-500 pl-6.5">
                 <Database className="w-3.5 h-3.5 text-teal-700 shrink-0" />
                 <span>
                   {allowAnonymizedResearch
-                    ? 'Tách bỏ hoàn toàn tên, SĐT, Email. Giữ lại số đo siêu âm phi định danh.'
-                    : 'Từ chối: Dữ liệu sẽ bị cô lập và xóa sạch hoàn toàn khỏi mô hình AI.'}
+                    ? isEn
+                      ? 'Completely strip name, phone, and email. Retain de-identified ultrasound measurements.'
+                      : 'Tách bỏ hoàn toàn tên, SĐT, Email. Giữ lại số đo siêu âm phi định danh.'
+                    : isEn
+                      ? 'Declined: Data will be isolated and permanently purged from the AI model.'
+                      : 'Từ chối: Dữ liệu sẽ bị cô lập và xóa sạch hoàn toàn khỏi mô hình AI.'}
                 </span>
               </div>
             </div>
@@ -190,14 +242,20 @@ export const RequestDeletionModal: React.FC<RequestDeletionModalProps> = ({
                 onClick={onClose}
                 className="px-4 py-2 rounded-xl text-xs font-medium text-slate-600 hover:bg-slate-100 transition-colors"
               >
-                Hủy bỏ
+                {isEn ? 'Cancel' : 'Hủy bỏ'}
               </button>
               <button
                 type="submit"
                 disabled={isSubmitting || reason.trim().length < 10}
                 className="px-5 py-2 rounded-xl text-xs font-semibold text-white bg-rose-600 hover:bg-rose-700 disabled:opacity-50 transition-all shadow-sm"
               >
-                {isSubmitting ? 'Đang gửi...' : 'Gửi yêu cầu xóa'}
+                {isSubmitting
+                  ? isEn
+                    ? 'Submitting...'
+                    : 'Đang gửi...'
+                  : isEn
+                    ? 'Submit Deletion Request'
+                    : 'Gửi yêu cầu xóa'}
               </button>
             </div>
           </form>

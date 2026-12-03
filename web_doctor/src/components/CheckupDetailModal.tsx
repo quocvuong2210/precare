@@ -2,12 +2,9 @@ import React, { useState } from 'react';
 import {
   X,
   FileText,
-  Calendar,
   Stethoscope,
   HeartPulse,
   Ruler,
-  AlertTriangle,
-  CheckCircle2,
   Eye,
   ShieldCheck,
   Activity,
@@ -16,6 +13,7 @@ import {
 import { CheckupTimelineRecord } from '../services/checkup.service';
 import { DocumentViewer } from './ocr-workflow/DocumentViewer';
 import { DocumentExtractionData } from './ocr-workflow/mockOcrData';
+import { useSettings } from '../context/SettingsContext';
 
 interface CheckupDetailModalProps {
   visit: CheckupTimelineRecord;
@@ -27,10 +25,16 @@ interface CheckupDetailModalProps {
 export const CheckupDetailModal: React.FC<CheckupDetailModalProps> = ({
   visit,
   onClose,
-  patientName = 'Thai phụ',
+  patientName,
   documentData = null,
 }) => {
+  const { preferences } = useSettings();
+  const isEn = preferences.language === 'en';
+  const resolvedPatientName = patientName || (isEn ? 'Patient' : 'Thai phụ');
   const [showOriginalDoc, setShowOriginalDoc] = useState(false);
+
+  const notRecorded = isEn ? 'Not recorded' : 'Chưa ghi nhận';
+  const byGa = isEn ? 'By GA' : 'Theo tuổi thai';
 
   const biometric = visit.biometric_data;
   const bp =
@@ -39,24 +43,24 @@ export const CheckupDetailModal: React.FC<CheckupDetailModalProps> = ({
       ? `${visit.vitals.blood_pressure_systolic}/${visit.vitals.blood_pressure_diastolic} mmHg`
       : documentData?.vitals.bloodPressureSystolic && documentData?.vitals.bloodPressureDiastolic
         ? `${documentData.vitals.bloodPressureSystolic}/${documentData.vitals.bloodPressureDiastolic} mmHg`
-        : 'Chưa ghi nhận';
+        : notRecorded;
 
   const weightDisplay =
     visit.vitals.weight_kg != null
       ? `${visit.vitals.weight_kg} kg`
       : documentData?.vitals.weightKg
         ? `${documentData.vitals.weightKg} kg`
-        : 'Chưa ghi nhận';
+        : notRecorded;
 
   const heartRateDisplay = documentData?.vitals.heartRateBpm
-    ? `${documentData.vitals.heartRateBpm} lần/phút`
-    : 'Chưa ghi nhận';
+    ? `${documentData.vitals.heartRateBpm} ${isEn ? 'bpm' : 'lần/phút'}`
+    : notRecorded;
   const tempDisplay = documentData?.vitals.temperatureC
     ? `${documentData.vitals.temperatureC} °C`
-    : 'Chưa ghi nhận';
+    : notRecorded;
   const bmiDisplay = documentData?.vitals.bmi
     ? `${documentData.vitals.bmi} kg/m²`
-    : 'Chưa ghi nhận';
+    : notRecorded;
 
   const findDocBiometric = (code: 'FHR' | 'BPD' | 'FL' | 'AC' | 'EFW' | 'AFI') =>
     documentData?.biometrics.find((b) => b.code === code);
@@ -66,63 +70,63 @@ export const CheckupDetailModal: React.FC<CheckupDetailModalProps> = ({
 
   const biometricRows = [
     {
-      label: 'Tim thai (FHR)',
+      label: isEn ? 'Fetal Heart Rate (FHR)' : 'Tim thai (FHR)',
       value: fhrMetric && fhrMetric.value > 0 ? `${fhrMetric.value} bpm` : null,
       range: '120 - 160 bpm',
       percentile: fhrMetric?.value ? fhrMetric.percentile || '—' : '—',
     },
     {
-      label: 'Đường kính lưỡng đỉnh (BPD)',
+      label: isEn ? 'Biparietal Diameter (BPD)' : 'Đường kính lưỡng đỉnh (BPD)',
       value:
         biometric?.bpd != null
           ? `${biometric.bpd} mm`
           : findDocBiometric('BPD')?.value
             ? `${findDocBiometric('BPD')?.value} mm`
             : null,
-      range: 'Theo tuổi thai',
+      range: byGa,
       percentile: findDocBiometric('BPD')?.value ? findDocBiometric('BPD')?.percentile || '—' : '—',
     },
     {
-      label: 'Chu vi vòng đầu (HC)',
+      label: isEn ? 'Head Circumference (HC)' : 'Chu vi vòng đầu (HC)',
       value: biometric?.hc != null ? `${biometric.hc} mm` : null,
-      range: 'Theo tuổi thai',
+      range: byGa,
       percentile: '—',
     },
     {
-      label: 'Chiều dài xương đùi (FL)',
+      label: isEn ? 'Femur Length (FL)' : 'Chiều dài xương đùi (FL)',
       value:
         biometric?.fl != null
           ? `${biometric.fl} mm`
           : findDocBiometric('FL')?.value
             ? `${findDocBiometric('FL')?.value} mm`
             : null,
-      range: 'Theo tuổi thai',
+      range: byGa,
       percentile: findDocBiometric('FL')?.value ? findDocBiometric('FL')?.percentile || '—' : '—',
     },
     {
-      label: 'Chu vi vòng bụng (AC)',
+      label: isEn ? 'Abdominal Circumference (AC)' : 'Chu vi vòng bụng (AC)',
       value:
         biometric?.ac != null
           ? `${biometric.ac} mm`
           : findDocBiometric('AC')?.value
             ? `${findDocBiometric('AC')?.value} mm`
             : null,
-      range: 'Theo tuổi thai',
+      range: byGa,
       percentile: findDocBiometric('AC')?.value ? findDocBiometric('AC')?.percentile || '—' : '—',
     },
     {
-      label: 'Cân nặng ước tính (EFW)',
+      label: isEn ? 'Estimated Fetal Weight (EFW)' : 'Cân nặng ước tính (EFW)',
       value:
         biometric?.efw != null
-          ? `${biometric.efw.toLocaleString('vi-VN')} g`
+          ? `${biometric.efw.toLocaleString(isEn ? 'en-US' : 'vi-VN')} g`
           : findDocBiometric('EFW')?.value
-            ? `${findDocBiometric('EFW')?.value.toLocaleString('vi-VN')} g`
+            ? `${findDocBiometric('EFW')?.value.toLocaleString(isEn ? 'en-US' : 'vi-VN')} g`
             : null,
-      range: 'Theo tuổi thai',
+      range: byGa,
       percentile: findDocBiometric('EFW')?.value ? findDocBiometric('EFW')?.percentile || '—' : '—',
     },
     {
-      label: 'Chỉ số ối (AFI)',
+      label: isEn ? 'Amniotic Fluid Index (AFI)' : 'Chỉ số ối (AFI)',
       value: afiMetric && afiMetric.value > 0 ? `${afiMetric.value} ${afiMetric.unit}` : null,
       range: '5 - 24 cm',
       percentile: afiMetric?.value ? afiMetric.percentile || '—' : '—',
@@ -133,11 +137,10 @@ export const CheckupDetailModal: React.FC<CheckupDetailModalProps> = ({
     (lab) => lab.value && lab.value.trim() !== '' && lab.value.trim() !== '--'
   );
 
-  // Format date helper
   const formattedDate = (() => {
     try {
       const [year, month, day] = visit.checkup_date.slice(0, 10).split('-').map(Number);
-      return new Intl.DateTimeFormat('vi-VN', {
+      return new Intl.DateTimeFormat(isEn ? 'en-US' : 'vi-VN', {
         day: '2-digit',
         month: '2-digit',
         year: 'numeric',
@@ -147,7 +150,6 @@ export const CheckupDetailModal: React.FC<CheckupDetailModalProps> = ({
     }
   })();
 
-  // Parse notes / dặn dò
   const notesText = visit.notes || '';
   const lines = notesText
     .replace(/^\[DỮ LIỆU DEMO TIMELINE\]\s*/, '')
@@ -166,19 +168,29 @@ export const CheckupDetailModal: React.FC<CheckupDetailModalProps> = ({
             <div>
               <div className="flex items-center gap-2">
                 <h3 className="text-base font-bold text-slate-900">
-                  Chi tiết hồ sơ lần khám &amp; Kết quả cận lâm sàng
+                  {isEn
+                    ? 'Visit Record & Paraclinical Results Detail'
+                    : 'Chi tiết hồ sơ lần khám & Kết quả cận lâm sàng'}
                 </h3>
                 <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                  Tuần {visit.gestational_age.weeks}
-                  {visit.gestational_age.remaining_days > 0
-                    ? ` + ${visit.gestational_age.remaining_days} ngày`
-                    : ''}
+                  {isEn
+                    ? `Week ${visit.gestational_age.weeks}${
+                        visit.gestational_age.remaining_days > 0
+                          ? ` + ${visit.gestational_age.remaining_days}d`
+                          : ''
+                      }`
+                    : `Tuần ${visit.gestational_age.weeks}${
+                        visit.gestational_age.remaining_days > 0
+                          ? ` + ${visit.gestational_age.remaining_days} ngày`
+                          : ''
+                      }`}
                 </span>
               </div>
               <p className="text-xs text-slate-500 mt-0.5">
-                Ngày khám: <strong>{formattedDate}</strong> • Bác sĩ phụ trách:{' '}
-                <strong>BS. {visit.doctor.full_name}</strong> • Quý{' '}
-                {visit.gestational_age.trimester}
+                {isEn ? 'Visit date:' : 'Ngày khám:'} <strong>{formattedDate}</strong> •{' '}
+                {isEn ? 'Attending Physician:' : 'Bác sĩ phụ trách:'}{' '}
+                <strong>{isEn ? 'Dr.' : 'BS.'} {visit.doctor.full_name}</strong> •{' '}
+                {isEn ? `Trimester ${visit.gestational_age.trimester}` : `Quý ${visit.gestational_age.trimester}`}
               </p>
             </div>
           </div>
@@ -191,7 +203,7 @@ export const CheckupDetailModal: React.FC<CheckupDetailModalProps> = ({
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 shadow-2xs transition-colors cursor-pointer"
               >
                 <Eye className="w-3.5 h-3.5 text-slate-500" />
-                <span>Xem file gốc</span>
+                <span>{isEn ? 'View original file' : 'Xem file gốc'}</span>
               </button>
             )}
             <button
@@ -212,20 +224,30 @@ export const CheckupDetailModal: React.FC<CheckupDetailModalProps> = ({
               <FileText className="w-4 h-4 text-[#275248]" />
               <div>
                 <span className="font-bold text-slate-800">
-                  {documentData ? `Tài liệu đính kèm: ${documentData.fileName}` : 'Hồ sơ lần khám điện tử'}
+                  {documentData
+                    ? `${isEn ? 'Attached document:' : 'Tài liệu đính kèm:'} ${documentData.fileName}`
+                    : isEn
+                      ? 'Electronic Visit Record'
+                      : 'Hồ sơ lần khám điện tử'}
                 </span>
                 <span className="text-[11px] text-slate-500 ml-2">
                   {documentData
-                    ? '(Đã qua đối chiếu OCR & Bác sĩ phê duyệt)'
-                    : '(Dữ liệu lưu trữ trong bệnh án)'}
+                    ? isEn
+                      ? '(OCR verified & Doctor approved)'
+                      : '(Đã qua đối chiếu OCR & Bác sĩ phê duyệt)'
+                    : isEn
+                      ? '(Stored in medical record)'
+                      : '(Dữ liệu lưu trữ trong bệnh án)'}
                 </span>
               </div>
             </div>
             <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-800">
               <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
               {documentData?.ocrConfidence
-                ? `Độ tin cậy OCR: ${documentData.ocrConfidence}%`
-                : 'Đã xác nhận hồ sơ'}
+                ? `${isEn ? 'OCR Confidence:' : 'Độ tin cậy OCR:'} ${documentData.ocrConfidence}%`
+                : isEn
+                  ? 'Record Verified'
+                  : 'Đã xác nhận hồ sơ'}
             </span>
           </div>
 
@@ -233,20 +255,20 @@ export const CheckupDetailModal: React.FC<CheckupDetailModalProps> = ({
           <div className="space-y-2">
             <div className="flex items-center gap-2 text-xs font-bold text-slate-800 uppercase tracking-wider">
               <HeartPulse className="w-4 h-4 text-rose-500" />
-              <span>I. Thông tin sinh hiệu mẹ bầu</span>
+              <span>{isEn ? 'I. Maternal Vital Signs' : 'I. Thông tin sinh hiệu mẹ bầu'}</span>
             </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
               <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-center">
                 <div className="text-[10px] text-slate-400 font-semibold uppercase">
-                  Huyết áp
+                  {isEn ? 'Blood Pressure' : 'Huyết áp'}
                 </div>
                 <div className="text-sm font-bold text-slate-900 mt-0.5">{bp}</div>
               </div>
 
               <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-center">
                 <div className="text-[10px] text-slate-400 font-semibold uppercase">
-                  Cân nặng
+                  {isEn ? 'Weight' : 'Cân nặng'}
                 </div>
                 <div className="text-sm font-bold text-slate-900 mt-0.5">
                   {weightDisplay}
@@ -255,7 +277,7 @@ export const CheckupDetailModal: React.FC<CheckupDetailModalProps> = ({
 
               <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-center">
                 <div className="text-[10px] text-slate-400 font-semibold uppercase">
-                  Mạch
+                  {isEn ? 'Pulse' : 'Mạch'}
                 </div>
                 <div className="text-sm font-bold text-slate-900 mt-0.5">
                   {heartRateDisplay}
@@ -264,7 +286,7 @@ export const CheckupDetailModal: React.FC<CheckupDetailModalProps> = ({
 
               <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-center">
                 <div className="text-[10px] text-slate-400 font-semibold uppercase">
-                  Thân nhiệt
+                  {isEn ? 'Temperature' : 'Thân nhiệt'}
                 </div>
                 <div className="text-sm font-bold text-slate-900 mt-0.5">
                   {tempDisplay}
@@ -273,7 +295,7 @@ export const CheckupDetailModal: React.FC<CheckupDetailModalProps> = ({
 
               <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-center">
                 <div className="text-[10px] text-slate-400 font-semibold uppercase">
-                  Chỉ số BMI
+                  {isEn ? 'BMI' : 'Chỉ số BMI'}
                 </div>
                 <div className="text-sm font-bold text-slate-900 mt-0.5">
                   {bmiDisplay}
@@ -287,10 +309,20 @@ export const CheckupDetailModal: React.FC<CheckupDetailModalProps> = ({
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2 text-xs font-bold text-slate-800 uppercase tracking-wider">
                 <Ruler className="w-4 h-4 text-emerald-700" />
-                <span>II. Chỉ số sinh trắc học thai nhi (Siêu âm)</span>
+                <span>
+                  {isEn
+                    ? 'II. Fetal Biometry (Ultrasound)'
+                    : 'II. Chỉ số sinh trắc học thai nhi (Siêu âm)'}
+                </span>
               </div>
               <span className="text-[10px] font-bold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
-                {biometric?.status === 'verified' ? 'Đã bác sĩ đối chiếu' : 'Dữ liệu ghi nhận'}
+                {biometric?.status === 'verified'
+                  ? isEn
+                    ? 'Doctor Verified'
+                    : 'Đã bác sĩ đối chiếu'
+                  : isEn
+                    ? 'Recorded Data'
+                    : 'Dữ liệu ghi nhận'}
               </span>
             </div>
 
@@ -298,11 +330,11 @@ export const CheckupDetailModal: React.FC<CheckupDetailModalProps> = ({
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
                   <tr className="bg-slate-50 text-slate-500 text-[11px] font-semibold border-b border-slate-200">
-                    <th className="py-2.5 px-3">CHỈ SỐ</th>
-                    <th className="py-2.5 px-3 text-center">GIÁ TRỊ ĐO ĐƯỢC</th>
-                    <th className="py-2.5 px-3 text-center">THAM CHIẾU</th>
-                    <th className="py-2.5 px-3 text-center">BÁCH PHÂN VỊ</th>
-                    <th className="py-2.5 px-3 text-right">TRẠNG THÁI</th>
+                    <th className="py-2.5 px-3">{isEn ? 'METRIC' : 'CHỈ SỐ'}</th>
+                    <th className="py-2.5 px-3 text-center">{isEn ? 'MEASURED' : 'GIÁ TRỊ ĐO ĐƯỢC'}</th>
+                    <th className="py-2.5 px-3 text-center">{isEn ? 'REFERENCE' : 'THAM CHIẾU'}</th>
+                    <th className="py-2.5 px-3 text-center">{isEn ? 'PERCENTILE' : 'BÁCH PHÂN VỊ'}</th>
+                    <th className="py-2.5 px-3 text-right">{isEn ? 'STATUS' : 'TRẠNG THÁI'}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -312,7 +344,9 @@ export const CheckupDetailModal: React.FC<CheckupDetailModalProps> = ({
                         {row.label}
                       </td>
                       <td className="py-2.5 px-3 text-center font-bold text-slate-900">
-                        {row.value ?? <span className="text-slate-400 font-normal">Chưa ghi nhận</span>}
+                        {row.value ?? (
+                          <span className="text-slate-400 font-normal">{notRecorded}</span>
+                        )}
                       </td>
                       <td className="py-2.5 px-3 text-center text-slate-500">
                         {row.range}
@@ -322,7 +356,9 @@ export const CheckupDetailModal: React.FC<CheckupDetailModalProps> = ({
                       </td>
                       <td className="py-2.5 px-3 text-right font-semibold">
                         {row.value ? (
-                          <span className="text-emerald-700">Đã ghi nhận</span>
+                          <span className="text-emerald-700">
+                            {isEn ? 'Recorded' : 'Đã ghi nhận'}
+                          </span>
                         ) : (
                           <span className="text-slate-400 font-normal">—</span>
                         )}
@@ -339,7 +375,11 @@ export const CheckupDetailModal: React.FC<CheckupDetailModalProps> = ({
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2 text-xs font-bold text-slate-800 uppercase tracking-wider">
                 <Activity className="w-4 h-4 text-teal-700" />
-                <span>III. Kết quả xét nghiệm sinh hóa &amp; nước tiểu</span>
+                <span>
+                  {isEn
+                    ? 'III. Biochemistry & Urinalysis Lab Results'
+                    : 'III. Kết quả xét nghiệm sinh hóa & nước tiểu'}
+                </span>
               </div>
             </div>
 
@@ -362,7 +402,7 @@ export const CheckupDetailModal: React.FC<CheckupDetailModalProps> = ({
                     </div>
                     {lab.normalRange && (
                       <div className="text-[10px] text-slate-400 mt-1">
-                        Ngưỡng chuẩn: {lab.normalRange}
+                        {isEn ? 'Normal range:' : 'Ngưỡng chuẩn:'} {lab.normalRange}
                       </div>
                     )}
                   </div>
@@ -370,7 +410,9 @@ export const CheckupDetailModal: React.FC<CheckupDetailModalProps> = ({
               </div>
             ) : (
               <div className="p-3.5 rounded-xl border border-dashed border-slate-200 bg-slate-50/50 text-xs text-slate-500">
-                Chưa ghi nhận chỉ số xét nghiệm sinh hóa / nước tiểu trên phiếu này.
+                {isEn
+                  ? 'No biochemistry or urinalysis lab results recorded on this visit.'
+                  : 'Chưa ghi nhận chỉ số xét nghiệm sinh hóa / nước tiểu trên phiếu này.'}
               </div>
             )}
           </div>
@@ -379,7 +421,11 @@ export const CheckupDetailModal: React.FC<CheckupDetailModalProps> = ({
           <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 text-xs space-y-2.5">
             <div className="flex items-center gap-2 text-slate-900 font-bold uppercase tracking-wider">
               <Stethoscope className="w-4 h-4 text-[#275248]" />
-              <span>IV. Kết luận chuyên môn &amp; Lời dặn dò điều trị</span>
+              <span>
+                {isEn
+                  ? 'IV. Clinical Conclusion & Treatment Advice'
+                  : 'IV. Kết luận chuyên môn & Lời dặn dò điều trị'}
+              </span>
             </div>
 
             {lines.length > 0 ? (
@@ -392,7 +438,9 @@ export const CheckupDetailModal: React.FC<CheckupDetailModalProps> = ({
               </div>
             ) : (
               <p className="text-slate-500 italic pl-1">
-                Chưa có kết luận hoặc lời dặn dò từ bác sĩ cho lần khám này.
+                {isEn
+                  ? 'No clinical conclusion or advice recorded by the doctor for this visit.'
+                  : 'Chưa có kết luận hoặc lời dặn dò từ bác sĩ cho lần khám này.'}
               </p>
             )}
           </div>
@@ -401,7 +449,7 @@ export const CheckupDetailModal: React.FC<CheckupDetailModalProps> = ({
         {/* Footer Actions */}
         <div className="px-6 py-3 border-t border-slate-100 bg-slate-50 flex items-center justify-between shrink-0 text-xs">
           <span className="text-slate-400">
-            Mã định danh bản ghi: {visit.id}
+            {isEn ? 'Record ID:' : 'Mã định danh bản ghi:'} {visit.id}
           </span>
           <div className="flex items-center gap-2">
             {documentData && (
@@ -410,7 +458,7 @@ export const CheckupDetailModal: React.FC<CheckupDetailModalProps> = ({
                 onClick={() => setShowOriginalDoc(true)}
                 className="px-3.5 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-medium cursor-pointer"
               >
-                Xem tài liệu scan gốc
+                {isEn ? 'View original scan' : 'Xem tài liệu scan gốc'}
               </button>
             )}
             <button
@@ -418,7 +466,7 @@ export const CheckupDetailModal: React.FC<CheckupDetailModalProps> = ({
               onClick={onClose}
               className="px-4 py-1.5 rounded-xl bg-[#275248] hover:bg-[#1f423a] text-white font-semibold cursor-pointer shadow-2xs"
             >
-              Đóng
+              {isEn ? 'Close' : 'Đóng'}
             </button>
           </div>
         </div>
@@ -432,7 +480,9 @@ export const CheckupDetailModal: React.FC<CheckupDetailModalProps> = ({
               <div className="flex items-center gap-2">
                 <FileText className="w-4 h-4 text-[#275248]" />
                 <span className="text-xs font-bold text-slate-800">
-                  Tài liệu gốc lần khám {formattedDate}: {documentData.fileName}
+                  {isEn
+                    ? `Original document (${formattedDate}): ${documentData.fileName}`
+                    : `Tài liệu gốc lần khám ${formattedDate}: ${documentData.fileName}`}
                 </span>
               </div>
               <button
@@ -446,7 +496,7 @@ export const CheckupDetailModal: React.FC<CheckupDetailModalProps> = ({
             <div className="flex-1 p-2 bg-slate-100 overflow-hidden">
               <DocumentViewer
                 data={documentData}
-                patientName={patientName}
+                patientName={resolvedPatientName}
               />
             </div>
           </div>

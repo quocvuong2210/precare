@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { AlertCircle, Loader2 } from 'lucide-react';
 import { TrajectoryChart } from './TrajectoryChart';
+import { useSettings } from '../context/SettingsContext';
 import { fetchPregnancyTrajectory } from '../services/trajectory.service';
 import {
   BiometricMetric,
@@ -25,7 +26,9 @@ export const GrowthChartsSection: React.FC<{ pregnancyProfileId: string }> = ({
   pregnancyProfileId,
 }) => {
   const [trajectories, setTrajectories] = useState<TrajectoryResponse[]>([]);
-  const [standard, setStandard] = useState<GrowthStandard>('intergrowth_21st');
+  const { preferences } = useSettings();
+  const isEn = preferences.language === 'en';
+  const [standard, setStandard] = useState<GrowthStandard>(preferences.default_growth_standard);
   const [selectedMetric, setSelectedMetric] = useState<'all' | GrowthBiometricKey>('all');
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -57,7 +60,9 @@ export const GrowthChartsSection: React.FC<{ pregnancyProfileId: string }> = ({
           setError(
             (typeof detail === 'string' ? detail : detail?.message) ||
               axiosErr.message ||
-              'Không thể tải dữ liệu quỹ đạo tăng trưởng từ máy chủ.'
+              (isEn
+                ? 'Unable to load growth trajectory data from the server.'
+                : 'Không thể tải dữ liệu quỹ đạo tăng trưởng từ máy chủ.')
           );
         }
       } finally {
@@ -68,13 +73,15 @@ export const GrowthChartsSection: React.FC<{ pregnancyProfileId: string }> = ({
     return () => {
       isCurrent = false;
     };
-  }, [pregnancyProfileId, standard, refreshKey]);
+  }, [pregnancyProfileId, standard, refreshKey, isEn]);
 
   if (isLoading) {
     return (
       <div className="flex items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-white p-12 text-sm text-slate-600">
         <Loader2 className="h-4 w-4 animate-spin text-[#275248]" />
-        Đang tải quỹ đạo tăng trưởng &amp; đường cong chuẩn LMS...
+        {isEn
+          ? 'Loading growth trajectories & LMS reference curves...'
+          : 'Đang tải quỹ đạo tăng trưởng & đường cong chuẩn LMS...'}
       </div>
     );
   }
@@ -91,7 +98,7 @@ export const GrowthChartsSection: React.FC<{ pregnancyProfileId: string }> = ({
           onClick={() => setRefreshKey((current) => current + 1)}
           className="font-semibold underline underline-offset-2"
         >
-          Thử lại
+          {isEn ? 'Retry' : 'Thử lại'}
         </button>
       </div>
     );
@@ -107,10 +114,14 @@ export const GrowthChartsSection: React.FC<{ pregnancyProfileId: string }> = ({
     return (
       <div className="rounded-2xl border border-slate-200 bg-white p-12 text-center">
         <p className="text-sm font-semibold text-slate-800">
-          Chưa có chỉ số siêu âm để vẽ biểu đồ
+          {isEn
+            ? 'No ultrasound measurements available for charting'
+            : 'Chưa có chỉ số siêu âm để vẽ biểu đồ'}
         </p>
         <p className="mt-1 text-xs text-slate-500">
-          Biểu đồ sẽ xuất hiện khi hồ sơ có dữ liệu BPD, HC, AC, FL hoặc EFW.
+          {isEn
+            ? 'Charts will appear once the profile has BPD, HC, AC, FL, or EFW data.'
+            : 'Biểu đồ sẽ xuất hiện khi hồ sơ có dữ liệu BPD, HC, AC, FL hoặc EFW.'}
         </p>
       </div>
     );
@@ -129,7 +140,7 @@ export const GrowthChartsSection: React.FC<{ pregnancyProfileId: string }> = ({
                 : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
             }`}
           >
-            Tất cả chỉ số ({withData.length})
+            {isEn ? `All Metrics (${withData.length})` : `Tất cả chỉ số (${withData.length})`}
           </button>
           {GROWTH_METRICS.map((m) => (
             <button

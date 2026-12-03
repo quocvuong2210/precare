@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { useNotify } from '../context/NotificationContext';
+import { useSettings } from '../context/SettingsContext';
 import {
   ScanText,
   Search,
@@ -155,6 +156,8 @@ export const TestResults: React.FC<TestResultsProps> = ({
   initialPatientId,
   onNavigateToProfile,
 }) => {
+  const { preferences } = useSettings();
+  const isEn = preferences.language === 'en';
   const [worklist, setWorklist] = useState<ParaclinicalWorklistItem[]>([]);
   const [isLoadingQueue, setIsLoadingQueue] = useState<boolean>(true);
 
@@ -174,12 +177,12 @@ export const TestResults: React.FC<TestResultsProps> = ({
 
         const docTypeName =
           docType === 'blood_test'
-            ? 'Xét nghiệm huyết học'
+            ? (isEn ? 'Hematology Lab Test' : 'Xét nghiệm huyết học')
             : docType === 'urinalysis'
-            ? 'Tổng phân tích nước tiểu'
+            ? (isEn ? 'Urinalysis' : 'Tổng phân tích nước tiểu')
             : docType === 'comprehensive'
-            ? 'Phiếu khám thai tổng quát'
-            : 'Phiếu siêu âm & cận lâm sàng';
+            ? (isEn ? 'Comprehensive Prenatal Form' : 'Phiếu khám thai tổng quát')
+            : (isEn ? 'Ultrasound & Paraclinical Scan' : 'Phiếu siêu âm & cận lâm sàng');
 
         return {
           id: item.id,
@@ -187,12 +190,12 @@ export const TestResults: React.FC<TestResultsProps> = ({
           checkupId: item.checkup_id,
           patientName: item.patient_name,
           patientPhone: item.patient_phone || '—',
-          gestationalAge: item.gestational_age_formatted || 'Đang theo dõi',
+          gestationalAge: item.gestational_age_formatted || (isEn ? 'Monitoring' : 'Đang theo dõi'),
           documentType: docType,
           documentTypeName: docTypeName,
           fileName: item.file_name || 'Tai_lieu_kham.pdf',
           fileSize: item.file_size_bytes ? formatFileSize(item.file_size_bytes) : '—',
-          receivedAt: new Date(item.created_at).toLocaleString('vi-VN', {
+          receivedAt: new Date(item.created_at).toLocaleString(isEn ? 'en-US' : 'vi-VN', {
             day: '2-digit',
             month: '2-digit',
             year: 'numeric',
@@ -201,7 +204,7 @@ export const TestResults: React.FC<TestResultsProps> = ({
           }),
           primaryDoctorId: item.primary_doctor_id,
           primaryDoctorName: item.primary_doctor_name,
-          doctorPerformer: item.uploaded_by_name || 'Hệ thống tiếp nhận',
+          doctorPerformer: item.uploaded_by_name || (isEn ? 'Ingestion System' : 'Hệ thống tiếp nhận'),
           verifiedByName: item.verified_by_name,
           verifiedAt: item.verified_at,
           extractionMethod: item.extraction_method || undefined,
@@ -277,7 +280,7 @@ export const TestResults: React.FC<TestResultsProps> = ({
   const toastMessage: string | null = null;
   const setToastMessage = (msg: string | null) => {
     if (!msg) return;
-    if (msg.includes('Không thể') || msg.includes('Lỗi') || msg.includes('thất bại')) notify.error(msg);
+    if (msg.includes('Không thể') || msg.includes('Lỗi') || msg.includes('thất bại') || msg.includes('Unable') || msg.includes('Error') || msg.includes('failed')) notify.error(msg);
     else notify.success(msg);
   };
   const [successSavedModal, setSuccessSavedModal] = useState<{
@@ -407,7 +410,7 @@ export const TestResults: React.FC<TestResultsProps> = ({
             item.verifiedByName ||
             docData?.doctorPerformer ||
             item.doctorPerformer ||
-            'Bác sĩ phụ trách',
+            (isEn ? 'Attending Physician' : 'Bác sĩ phụ trách'),
         },
         checkup_date:
           docData?.visitDate ||
@@ -445,7 +448,7 @@ export const TestResults: React.FC<TestResultsProps> = ({
       setSelectedDocDetail(docData);
       setSelectedVisitDetail(fallbackVisit);
     } catch (err: any) {
-      setToastMessage(err?.message || 'Không thể tải chi tiết phiếu đã duyệt.');
+      setToastMessage(err?.message || (isEn ? 'Unable to load verified document details.' : 'Không thể tải chi tiết phiếu đã duyệt.'));
       setTimeout(() => setToastMessage(null), 3500);
     } finally {
       setLoadingDetailId(null);
@@ -458,12 +461,12 @@ export const TestResults: React.FC<TestResultsProps> = ({
 
     const foundInList = worklist.find((p) => p.patientId === wizardTargetPatientId);
     const savedPatientId = reviewingItem?.patientId || wizardTargetPatientId;
-    const savedPatientName = reviewingItem?.patientName || foundInList?.patientName || 'Thai phụ';
+    const savedPatientName = reviewingItem?.patientName || foundInList?.patientName || (isEn ? 'Patient' : 'Thai phụ');
 
     setReviewingItem(null);
     loadWorklistQueue();
 
-    setToastMessage('Đã đối chiếu và lưu hồ sơ điện tử thành công!');
+    setToastMessage(isEn ? 'Verified and saved electronic record successfully!' : 'Đã đối chiếu và lưu hồ sơ điện tử thành công!');
     setTimeout(() => setToastMessage(null), 3500);
 
     // Kích hoạt Modal thành công với 2 hướng điều hướng theo quyết định phỏng vấn
@@ -507,7 +510,7 @@ export const TestResults: React.FC<TestResultsProps> = ({
           setIsWizardOpen(false);
           setReviewingItem(null);
           loadWorklistQueue();
-          setToastMessage('Đã xóa phiếu cận lâm sàng khỏi hàng đợi.');
+          setToastMessage(isEn ? 'Removed paraclinical document from queue.' : 'Đã xóa phiếu cận lâm sàng khỏi hàng đợi.');
           setTimeout(() => setToastMessage(null), 3500);
         }}
       />
@@ -527,7 +530,7 @@ export const TestResults: React.FC<TestResultsProps> = ({
       {/* Page Action Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="text-xs text-slate-500">
-          Quản lý hàng đợi phiếu cận lâm sàng chờ trích xuất OCR và đối chiếu kết quả.
+          {isEn ? 'Manage the paraclinical document queue awaiting OCR extraction and verification.' : 'Quản lý hàng đợi phiếu cận lâm sàng chờ trích xuất OCR và đối chiếu kết quả.'}
         </div>
         <button
           type="button"
@@ -535,7 +538,7 @@ export const TestResults: React.FC<TestResultsProps> = ({
           className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#275248] hover:bg-[#1f423a] text-white text-xs font-bold shadow-sm transition-all cursor-pointer whitespace-nowrap shrink-0"
         >
           <FileUp className="w-4 h-4" />
-          <span>Tải phiếu mới</span>
+          <span>{isEn ? 'Upload New Document' : 'Tải phiếu mới'}</span>
         </button>
       </div>
 
@@ -543,56 +546,56 @@ export const TestResults: React.FC<TestResultsProps> = ({
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs">
           <div className="flex items-center justify-between text-xs text-slate-500 font-medium">
-            <span>Tổng phiếu tiếp nhận</span>
+            <span>{isEn ? 'Total Received' : 'Tổng phiếu tiếp nhận'}</span>
             <FileText className="w-4 h-4 text-slate-400" />
           </div>
           <div className="text-2xl font-black text-slate-900 mt-2">
             {stats.total}{' '}
-            <span className="text-xs font-normal text-slate-500">tài liệu</span>
+            <span className="text-xs font-normal text-slate-500">{isEn ? 'docs' : 'tài liệu'}</span>
           </div>
           <div className="text-[11px] text-teal-600 font-medium mt-1">
-            Tuần này: 28 phiếu chụp &amp; xét nghiệm
+            {isEn ? 'This week: 28 scans & lab tests' : 'Tuần này: 28 phiếu chụp & xét nghiệm'}
           </div>
         </div>
 
         <div className="bg-[#FFFBEB] rounded-2xl p-4 border border-amber-300 shadow-xs">
           <div className="flex items-center justify-between text-xs text-amber-900 font-bold">
-            <span>Chờ bác sĩ duyệt OCR</span>
+            <span>{isEn ? 'Pending OCR Review' : 'Chờ bác sĩ duyệt OCR'}</span>
             <AlertTriangle className="w-4 h-4 text-amber-600" />
           </div>
           <div className="text-2xl font-black text-amber-950 mt-2">
             {stats.pending.toString().padStart(2, '0')}{' '}
-            <span className="text-xs font-normal text-amber-800">phiếu</span>
+            <span className="text-xs font-normal text-amber-800">{isEn ? 'forms' : 'phiếu'}</span>
           </div>
           <div className="text-[11px] text-amber-800 font-medium mt-1">
-            Cần đối chiếu &amp; xác nhận chuyên môn
+            {isEn ? 'Requires clinical verification & confirmation' : 'Cần đối chiếu & xác nhận chuyên môn'}
           </div>
         </div>
 
         <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs">
           <div className="flex items-center justify-between text-xs text-slate-500 font-medium">
-            <span>Đã xác nhận &amp; lưu EMR</span>
+            <span>{isEn ? 'Verified & Saved to EMR' : 'Đã xác nhận & lưu EMR'}</span>
             <CheckCircle2 className="w-4 h-4 text-emerald-600" />
           </div>
           <div className="text-2xl font-black text-slate-900 mt-2">
             {stats.verified.toString().padStart(2, '0')}{' '}
-            <span className="text-xs font-normal text-slate-500">hồ sơ</span>
+            <span className="text-xs font-normal text-slate-500">{isEn ? 'records' : 'hồ sơ'}</span>
           </div>
           <div className="text-[11px] text-emerald-700 font-medium mt-1">
-            Đã đồng bộ vào bệnh án điện tử
+            {isEn ? 'Synced to electronic medical records' : 'Đã đồng bộ vào bệnh án điện tử'}
           </div>
         </div>
 
         <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs">
           <div className="flex items-center justify-between text-xs text-slate-500 font-medium">
-            <span>Chất lượng trích xuất</span>
+            <span>{isEn ? 'Extraction Quality' : 'Chất lượng trích xuất'}</span>
             <Sparkles className="w-4 h-4 text-teal-600" />
           </div>
           <div className="text-2xl font-black text-[#275248] mt-2">
-            {stats.fastPathCount > 0 ? `${stats.fastPathCount} PDF gốc` : `${stats.avgConfidence}%`}
+            {stats.fastPathCount > 0 ? `${stats.fastPathCount} ${isEn ? 'Native PDF' : 'PDF gốc'}` : `${stats.avgConfidence}%`}
           </div>
           <div className="text-[11px] text-slate-400 font-medium mt-1">
-            PDF Fast Path &amp; OCR TB {stats.avgConfidence}%
+            {isEn ? `PDF Fast Path & Avg OCR ${stats.avgConfidence}%` : `PDF Fast Path & OCR TB ${stats.avgConfidence}%`}
           </div>
         </div>
       </div>
@@ -611,7 +614,7 @@ export const TestResults: React.FC<TestResultsProps> = ({
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              Của tôi phụ trách ({myPatientsCount})
+              {isEn ? `My Patients (${myPatientsCount})` : `Của tôi phụ trách (${myPatientsCount})`}
             </button>
             <button
               type="button"
@@ -622,7 +625,7 @@ export const TestResults: React.FC<TestResultsProps> = ({
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              Tất cả toàn khoa ({worklist.length})
+              {isEn ? `All Department (${worklist.length})` : `Tất cả toàn khoa (${worklist.length})`}
             </button>
           </div>
 
@@ -637,7 +640,7 @@ export const TestResults: React.FC<TestResultsProps> = ({
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            Tất cả ({stats.total})
+            {isEn ? `All (${stats.total})` : `Tất cả (${stats.total})`}
           </button>
           <button
             type="button"
@@ -648,7 +651,7 @@ export const TestResults: React.FC<TestResultsProps> = ({
                 : 'text-amber-800 hover:bg-amber-100/50'
             }`}
           >
-            <span>Chờ duyệt OCR</span>
+            <span>{isEn ? 'Pending OCR' : 'Chờ duyệt OCR'}</span>
             <span
               className={`px-1.5 py-0.2 rounded text-[10px] ${
                 statusFilter === 'pending_review'
@@ -668,7 +671,7 @@ export const TestResults: React.FC<TestResultsProps> = ({
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            Đã xác nhận ({stats.verified})
+            {isEn ? `Verified (${stats.verified})` : `Đã xác nhận (${stats.verified})`}
           </button>
         </div>
         </div>
@@ -679,7 +682,7 @@ export const TestResults: React.FC<TestResultsProps> = ({
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
-              placeholder="Tìm theo tên thai phụ, SĐT, loại phiếu..."
+              placeholder={isEn ? 'Search by patient name, phone, document type...' : 'Tìm theo tên thai phụ, SĐT, loại phiếu...'}
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs text-slate-800 placeholder:text-slate-400 outline-none focus:border-[#275248]"
@@ -691,10 +694,10 @@ export const TestResults: React.FC<TestResultsProps> = ({
             onChange={(e) => setTypeFilter(e.target.value)}
             className="px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs font-semibold text-slate-700 outline-none focus:border-[#275248] cursor-pointer"
           >
-            <option value="all">Tất cả loại tài liệu</option>
-            <option value="ultrasound_4d">Siêu âm thai 4D</option>
-            <option value="blood_test">Xét nghiệm máu</option>
-            <option value="comprehensive">Khám thai tổng quát</option>
+            <option value="all">{isEn ? 'All Document Types' : 'Tất cả loại tài liệu'}</option>
+            <option value="ultrasound_4d">{isEn ? '4D Fetal Ultrasound' : 'Siêu âm thai 4D'}</option>
+            <option value="blood_test">{isEn ? 'Blood Test' : 'Xét nghiệm máu'}</option>
+            <option value="comprehensive">{isEn ? 'Comprehensive Prenatal' : 'Khám thai tổng quát'}</option>
           </select>
         </div>
       </div>
@@ -704,11 +707,11 @@ export const TestResults: React.FC<TestResultsProps> = ({
         <DataTable<ParaclinicalWorklistItem>
           data={filteredList}
           rowKey={(item) => item.id}
-          emptyMessage="Không tìm thấy phiếu cận lâm sàng nào phù hợp với bộ lọc."
+          emptyMessage={isEn ? 'No paraclinical documents match your filter.' : 'Không tìm thấy phiếu cận lâm sàng nào phù hợp với bộ lọc.'}
           columns={[
             {
               key: 'patient',
-              header: 'THAI PHỤ / MÃ BN',
+              header: isEn ? 'PATIENT / ID' : 'THAI PHỤ / MÃ BN',
               widthClass: 'w-[22%]',
               align: 'left',
               render: (item) => (
@@ -725,11 +728,11 @@ export const TestResults: React.FC<TestResultsProps> = ({
                       {item.patientName}
                     </div>
                     <div className="text-[10px] text-slate-400 truncate">
-                      Tuổi thai: <strong>{item.gestationalAge}</strong> • {item.patientPhone}
+                      {isEn ? 'GA:' : 'Tuổi thai:'} <strong>{item.gestationalAge}</strong> • {item.patientPhone}
                     </div>
                     {item.primaryDoctorName && item.primaryDoctorId !== currentDoctorId && (
                       <div className="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-100 text-[10px] font-semibold text-slate-600 max-w-full truncate">
-                        BS phụ trách: {item.primaryDoctorName}
+                        {isEn ? 'Attending:' : 'BS phụ trách:'} {item.primaryDoctorName}
                       </div>
                     )}
                   </div>
@@ -738,7 +741,7 @@ export const TestResults: React.FC<TestResultsProps> = ({
             },
             {
               key: 'document',
-              header: 'LOẠI TÀI LIỆU CẬN LÂM SÀNG',
+              header: isEn ? 'DOCUMENT TYPE' : 'LOẠI TÀI LIỆU CẬN LÂM SÀNG',
               widthClass: 'w-[22%]',
               align: 'left',
               render: (item) => (
@@ -763,21 +766,21 @@ export const TestResults: React.FC<TestResultsProps> = ({
             },
             {
               key: 'received',
-              header: 'NGÀY THỰC HIỆN',
+              header: isEn ? 'DATE' : 'NGÀY THỰC HIỆN',
               widthClass: 'w-[14%]',
               align: 'left',
               render: (item) => (
                 <div className="text-slate-600 min-w-0">
                   <div className="truncate">{item.receivedAt}</div>
                   <div className="text-[10px] text-slate-400 truncate">
-                    BS: {item.doctorPerformer}
+                    {isEn ? 'By:' : 'BS:'} {item.doctorPerformer}
                   </div>
                 </div>
               ),
             },
             {
               key: 'confidence',
-              header: 'NGUỒN & ĐỘ TIN CẬY',
+              header: isEn ? 'SOURCE & CONFIDENCE' : 'NGUỒN & ĐỘ TIN CẬY',
               widthClass: 'w-[11%]',
               align: 'center',
               render: (item) => (
@@ -800,31 +803,31 @@ export const TestResults: React.FC<TestResultsProps> = ({
             },
             {
               key: 'status',
-              header: 'TRẠNG THÁI',
+              header: isEn ? 'STATUS' : 'TRẠNG THÁI',
               widthClass: 'w-[12%]',
               align: 'center',
               render: (item) =>
                 item.status === 'failed' ? (
                   <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200 whitespace-nowrap">
                     <AlertTriangle className="w-3 h-3 text-rose-600" />
-                    OCR thất bại
+                    {isEn ? 'OCR Failed' : 'OCR thất bại'}
                   </span>
                 ) : item.status === 'pending_review' ? (
                   <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-300 whitespace-nowrap">
                     <Clock className="w-3 h-3 text-amber-600" />
-                    Chờ duyệt OCR
+                    {isEn ? 'Pending OCR' : 'Chờ duyệt OCR'}
                   </span>
                 ) : (
                   <div className="space-y-1">
                     <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200 whitespace-nowrap">
                       <CheckCircle2 className="w-3 h-3 text-emerald-600" />
-                      Đã xác nhận
+                      {isEn ? 'Verified' : 'Đã xác nhận'}
                     </span>
                     {item.verifiedByName && (
                       <div className="text-[10px] text-slate-500 truncate">
-                        Duyệt: <strong className="text-slate-700">{item.verifiedByName}</strong>
+                        {isEn ? 'Verified:' : 'Duyệt:'} <strong className="text-slate-700">{item.verifiedByName}</strong>
                         {item.verifiedAt && (
-                          <> ({new Date(item.verifiedAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })})</>
+                          <> ({new Date(item.verifiedAt).toLocaleTimeString(isEn ? 'en-US' : 'vi-VN', { hour: '2-digit', minute: '2-digit' })})</>
                         )}
                       </div>
                     )}
@@ -833,14 +836,14 @@ export const TestResults: React.FC<TestResultsProps> = ({
             },
             {
               key: 'actions',
-              header: 'THAO TÁC',
+              header: isEn ? 'ACTIONS' : 'THAO TÁC',
               widthClass: 'w-[19%]',
               align: 'right',
               render: (item) =>
                 item.status === 'failed' ? (
                   <div className="inline-flex items-center justify-end gap-1.5">
                     <TableActionButton
-                      label="Nhập tay"
+                      label={isEn ? 'Manual Entry' : 'Nhập tay'}
                       icon={Edit3}
                       variant="primary"
                       onClick={() => handleReviewPending(item)}
@@ -853,15 +856,15 @@ export const TestResults: React.FC<TestResultsProps> = ({
                             await ingestService.retryFailedFile(item.id);
                           }
                           await loadWorklistQueue();
-                          setToastMessage('Đã gửi lại tác vụ trích xuất OCR.');
+                          setToastMessage(isEn ? 'OCR extraction task re-queued.' : 'Đã gửi lại tác vụ trích xuất OCR.');
                           setTimeout(() => setToastMessage(null), 3500);
                         } catch (err: any) {
-                          setToastMessage(err?.message || 'Không thể thử lại OCR.');
+                          setToastMessage(err?.message || (isEn ? 'Unable to retry OCR.' : 'Không thể thử lại OCR.'));
                           setTimeout(() => setToastMessage(null), 3500);
                         }
                       }}
-                      title="Thử lại trích xuất OCR"
-                      aria-label="Thử lại trích xuất OCR"
+                      title={isEn ? 'Retry OCR extraction' : 'Thử lại trích xuất OCR'}
+                      aria-label={isEn ? 'Retry OCR extraction' : 'Thử lại trích xuất OCR'}
                       className="p-2 rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-[#275248] transition-colors cursor-pointer"
                     >
                       <RefreshCw className="w-3.5 h-3.5" />
@@ -869,8 +872,8 @@ export const TestResults: React.FC<TestResultsProps> = ({
                     <button
                       type="button"
                       onClick={() => setPendingDeleteItem(item)}
-                      title="Xóa phiếu khỏi hàng đợi"
-                      aria-label="Xóa phiếu khỏi hàng đợi"
+                      title={isEn ? 'Remove from queue' : 'Xóa phiếu khỏi hàng đợi'}
+                      aria-label={isEn ? 'Remove from queue' : 'Xóa phiếu khỏi hàng đợi'}
                       className="p-2 rounded-xl border border-rose-200 bg-rose-50/70 text-rose-600 hover:bg-rose-100 hover:text-rose-700 transition-colors cursor-pointer"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
@@ -879,7 +882,7 @@ export const TestResults: React.FC<TestResultsProps> = ({
                 ) : item.status === 'pending_review' ? (
                   <div className="inline-flex items-center justify-end gap-1.5">
                     <TableActionButton
-                      label="Duyệt & Đối chiếu"
+                      label={isEn ? 'Review & Verify' : 'Duyệt & Đối chiếu'}
                       icon={Eye}
                       variant="primary"
                       onClick={() => handleReviewPending(item)}
@@ -887,8 +890,8 @@ export const TestResults: React.FC<TestResultsProps> = ({
                     <button
                       type="button"
                       onClick={() => setPendingDeleteItem(item)}
-                      title="Xóa phiếu khỏi hàng đợi"
-                      aria-label="Xóa phiếu khỏi hàng đợi"
+                      title={isEn ? 'Remove from queue' : 'Xóa phiếu khỏi hàng đợi'}
+                      aria-label={isEn ? 'Remove from queue' : 'Xóa phiếu khỏi hàng đợi'}
                       className="p-2 rounded-xl border border-rose-200 bg-rose-50/70 text-rose-600 hover:bg-rose-100 hover:text-rose-700 transition-colors cursor-pointer"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
@@ -896,7 +899,7 @@ export const TestResults: React.FC<TestResultsProps> = ({
                   </div>
                 ) : (
                   <TableActionButton
-                    label={loadingDetailId === item.id ? 'Đang tải...' : 'Xem chi tiết & dặn dò'}
+                    label={loadingDetailId === item.id ? (isEn ? 'Loading...' : 'Đang tải...') : (isEn ? 'View Details & Advice' : 'Xem chi tiết & dặn dò')}
                     icon={loadingDetailId === item.id ? Loader2 : Eye}
                     variant="outline"
                     disabled={loadingDetailId === item.id}
@@ -910,10 +913,12 @@ export const TestResults: React.FC<TestResultsProps> = ({
         {/* Footer info */}
         <div className="p-3.5 bg-slate-50/60 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-500">
           <span>
-            Hiển thị {filteredList.length} / {worklist.length} phiếu cận lâm sàng
+            {isEn
+              ? `Showing ${filteredList.length} / ${worklist.length} paraclinical documents`
+              : `Hiển thị ${filteredList.length} / ${worklist.length} phiếu cận lâm sàng`}
           </span>
           <span className="text-[11px] text-slate-400">
-            Hệ thống PreCare Digital Ingestion Pipeline • Port 8000
+            {isEn ? 'PreCare Digital Ingestion Pipeline • Port 8000' : 'Hệ thống PreCare Digital Ingestion Pipeline • Port 8000'}
           </span>
         </div>
       </div>
@@ -929,10 +934,10 @@ export const TestResults: React.FC<TestResultsProps> = ({
                 </div>
                 <div>
                   <h3 className="text-sm font-bold text-slate-900">
-                    Xóa phiếu khỏi hàng đợi chờ duyệt?
+                    {isEn ? 'Remove document from review queue?' : 'Xóa phiếu khỏi hàng đợi chờ duyệt?'}
                   </h3>
                   <p className="text-[11px] text-slate-500 mt-0.5">
-                    Tệp gốc và kết quả OCR chưa phê duyệt sẽ bị xóa vĩnh viễn.
+                    {isEn ? 'The original file and unapproved OCR results will be permanently deleted.' : 'Tệp gốc và kết quả OCR chưa phê duyệt sẽ bị xóa vĩnh viễn.'}
                   </p>
                 </div>
               </div>
@@ -949,7 +954,7 @@ export const TestResults: React.FC<TestResultsProps> = ({
             <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/80 text-xs text-slate-700">
               <div className="font-semibold text-slate-900 truncate">{pendingDeleteItem.fileName}</div>
               <div className="text-[11px] text-slate-500 mt-0.5">
-                Thai phụ: {pendingDeleteItem.patientName} • {pendingDeleteItem.documentTypeName}
+                {isEn ? 'Patient:' : 'Thai phụ:'} {pendingDeleteItem.patientName} • {pendingDeleteItem.documentTypeName}
               </div>
             </div>
 
@@ -960,7 +965,7 @@ export const TestResults: React.FC<TestResultsProps> = ({
                 disabled={isDeletingWorklistItem}
                 className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100 transition-colors cursor-pointer disabled:opacity-50"
               >
-                Hủy
+                {isEn ? 'Cancel' : 'Hủy'}
               </button>
               <button
                 type="button"
@@ -972,14 +977,14 @@ export const TestResults: React.FC<TestResultsProps> = ({
                     }
                     setPendingDeleteItem(null);
                     await loadWorklistQueue();
-                    setToastMessage('Đã xóa phiếu cận lâm sàng khỏi hàng đợi.');
+                    setToastMessage(isEn ? 'Removed paraclinical document from queue.' : 'Đã xóa phiếu cận lâm sàng khỏi hàng đợi.');
                     setTimeout(() => setToastMessage(null), 3500);
                   } catch (err: any) {
                     const msg =
                       err?.response?.data?.detail ||
                       err?.response?.data?.message ||
                       err?.message ||
-                      'Không thể xóa phiếu cận lâm sàng.';
+                      (isEn ? 'Unable to delete paraclinical document.' : 'Không thể xóa phiếu cận lâm sàng.');
                     setToastMessage(msg);
                     setTimeout(() => setToastMessage(null), 4000);
                   } finally {
@@ -992,12 +997,12 @@ export const TestResults: React.FC<TestResultsProps> = ({
                 {isDeletingWorklistItem ? (
                   <>
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    <span>Đang xóa...</span>
+                    <span>{isEn ? 'Deleting...' : 'Đang xóa...'}</span>
                   </>
                 ) : (
                   <>
                     <Trash2 className="w-3.5 h-3.5" />
-                    <span>Xác nhận xóa</span>
+                    <span>{isEn ? 'Confirm Delete' : 'Xác nhận xóa'}</span>
                   </>
                 )}
               </button>
@@ -1017,7 +1022,7 @@ export const TestResults: React.FC<TestResultsProps> = ({
           }}
           patientName={
             worklist.find((i) => i.patientId === selectedVisitDetail.pregnancy_profile_id)
-              ?.patientName || 'Thai phụ'
+              ?.patientName || (isEn ? 'Patient' : 'Thai phụ')
           }
         />
       )}
@@ -1032,10 +1037,10 @@ export const TestResults: React.FC<TestResultsProps> = ({
 
             <div className="space-y-1.5">
               <h3 className="text-lg font-bold text-slate-900">
-                Phê duyệt &amp; Lưu hồ sơ điện tử thành công!
+                {isEn ? 'Approved & Saved to Electronic Record!' : 'Phê duyệt & Lưu hồ sơ điện tử thành công!'}
               </h3>
               <p className="text-xs text-slate-500 leading-relaxed">
-                Dữ liệu cận lâm sàng đã được bác sĩ ký xác thực và đồng bộ vào lịch sử khám của thai phụ{' '}
+                {isEn ? 'Paraclinical data has been verified by the doctor and synced to the visit history of ' : 'Dữ liệu cận lâm sàng đã được bác sĩ ký xác thực và đồng bộ vào lịch sử khám của thai phụ '}
                 <strong className="text-slate-800">{successSavedModal.patientName}</strong>.
               </p>
             </div>
@@ -1050,7 +1055,7 @@ export const TestResults: React.FC<TestResultsProps> = ({
                 }}
                 className="w-full sm:flex-1 py-2.5 px-4 rounded-xl bg-[#275248] hover:bg-[#1f423a] text-white text-xs font-bold transition-all shadow-sm flex items-center justify-center gap-1.5 cursor-pointer"
               >
-                <span>Xem hồ sơ thai phụ</span>
+                <span>{isEn ? 'View Patient Profile' : 'Xem hồ sơ thai phụ'}</span>
                 <ArrowRight className="w-4 h-4" />
               </button>
 
@@ -1059,7 +1064,7 @@ export const TestResults: React.FC<TestResultsProps> = ({
                 onClick={() => setSuccessSavedModal(null)}
                 className="w-full sm:flex-1 py-2.5 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition-all cursor-pointer"
               >
-                Tiếp tục ở hàng đợi
+                {isEn ? 'Stay in Queue' : 'Tiếp tục ở hàng đợi'}
               </button>
             </div>
           </div>

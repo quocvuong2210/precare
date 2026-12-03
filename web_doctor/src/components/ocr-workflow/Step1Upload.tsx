@@ -175,7 +175,7 @@ export const Step1Upload: React.FC<Step1UploadProps> = ({
   const isUploadingAny = files.some((f) => f.status === 'uploading');
 
   return (
-    <div className="space-y-6 animate-in fade-in duration-200">
+    <div className="space-y-6 animate-page-enter">
       {/* Breadcrumb Back Button */}
       <div>
         <button
@@ -299,7 +299,7 @@ export const Step1Upload: React.FC<Step1UploadProps> = ({
             onDragOver={handleDragOver}
             onDragLeave={handleDragLeave}
             onDrop={handleDrop}
-            className={`border-2 border-dashed rounded-2xl p-10 text-center transition-all bg-white ${
+            className={`border-2 border-dashed rounded-2xl p-10 text-center transition-all duration-300 ease-out bg-white ${
               isDragOver
                 ? 'border-[#275248] bg-teal-50/30 ring-4 ring-[#275248]/10'
                 : 'border-slate-200 hover:border-teal-600/70 hover:bg-slate-50/60'
@@ -436,7 +436,7 @@ export const Step1Upload: React.FC<Step1UploadProps> = ({
                         {/* Progress Bar */}
                         <div className="w-full bg-slate-200 h-1.5 rounded-full overflow-hidden">
                           <div
-                            className={`h-full transition-all duration-200 ${
+                            className={`h-full transition-all duration-500 ease-out ${
                               file.status === 'completed'
                                 ? 'bg-[#275248]'
                                 : 'bg-teal-500'
