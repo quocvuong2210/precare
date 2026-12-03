@@ -2224,9 +2224,9 @@ export default function UploadScreen({ navigation }: Props) {
 
                     {item.analysis?.savedToProfile && (
                       <View style={styles.savedRow}>
-                        <View style={styles.savedTag}>
-                          <Ionicons name="checkmark-done" size={14} color={colors.primaryDark} />
-                          <Text style={styles.savedTagText}>
+                        <View style={[styles.savedTag, { backgroundColor: theme.tealSoft }]}>
+                          <Ionicons name="checkmark-done" size={14} color={theme.tealText} />
+                          <Text style={[styles.savedTagText, fontStyle(12.5, { min: 11.5, max: 15 }), { color: theme.tealText }]}>
                             Đã đối chiếu & lưu vào Database ({item.analysis.gestationalAge})
                           </Text>
                         </View>
@@ -2242,10 +2242,16 @@ export default function UploadScreen({ navigation }: Props) {
         <Pressable
           accessibilityRole="button"
           onPress={() => navigation.navigate('ManualResultEntry')}
-          style={({ pressed }) => [styles.manualButton, pressed && { opacity: 0.85 }]}
+          style={({ pressed }) => [
+            styles.manualButton,
+            { backgroundColor: theme.surface, borderColor: theme.border },
+            pressed && { opacity: 0.85 },
+          ]}
         >
           <Ionicons name="create-outline" size={18} color={colors.primary} />
-          <Text style={styles.manualButtonText}>Nhập kết quả thủ công</Text>
+          <Text style={[styles.manualButtonText, fontStyle(15, { min: 14, max: 18 }), { color: theme.tealText }]}>
+            {isEn ? 'Manual result entry' : 'Nhập kết quả thủ công'}
+          </Text>
         </Pressable>
       </ScrollView>
 
@@ -2258,27 +2264,14 @@ export default function UploadScreen({ navigation }: Props) {
           setIsModalEditing(false);
         }}
       >
-        <SafeAreaView style={styles.modalScreen} edges={['top', 'bottom']}>
-          <View style={styles.modalHeader}>
-            <Pressable
-              style={styles.headerButton}
-              onPress={() => {
-                setVerifyModalItem(null);
-                setIsModalEditing(false);
-              }}
-            >
-              <Ionicons name="close" size={20} color={colors.navy} />
-            </Pressable>
-            <View style={{ flex: 1, alignItems: 'center' }}>
-              <Text style={styles.modalHeaderTitle}>Đối chiếu & Xác nhận dữ liệu</Text>
-              <Text style={styles.modalHeaderSub}>
-                {isModalEditing
-                  ? 'Đang ở chế độ chỉnh sửa — Hãy nhập lại chỉ số bị lệch'
-                  : 'Chế độ xem chỉ số trích xuất — Bấm "Chỉnh sửa" nếu cần thay đổi'}
-              </Text>
-            </View>
-            <View style={{ width: 32 }} />
-          </View>
+        <SafeAreaView style={[styles.modalScreen, { backgroundColor: theme.surface }]} edges={['top', 'bottom']}>
+          <ScreenHeader
+            title={isEn ? 'Review & Confirm Data' : 'Đối chiếu & Xác nhận dữ liệu'}
+            onBack={() => {
+              setVerifyModalItem(null);
+              setIsModalEditing(false);
+            }}
+          />
 
           {verifyModalItem && verifyModalItem.analysis && (
             <KeyboardAvoidingView
@@ -2610,7 +2603,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   headerTitle: { fontSize: 15, fontWeight: '800', color: colors.navy },
-  scrollContent: { paddingHorizontal: 16, paddingTop: 16, paddingBottom: 28 },
+  scrollContent: { width: '100%', maxWidth: 640, alignSelf: 'center', paddingHorizontal: 16, paddingTop: 16, paddingBottom: 28 },
   dropZone: {
     alignItems: 'center',
     backgroundColor: colors.white,
@@ -2640,6 +2633,8 @@ const styles = StyleSheet.create({
   },
   uploadBtnRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'center',
     alignItems: 'center',
     gap: 10,
     marginTop: 16,
