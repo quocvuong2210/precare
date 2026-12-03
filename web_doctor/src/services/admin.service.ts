@@ -138,3 +138,143 @@ export const adminService = {
     if (usersRes.status === 'fulfilled') {
       const users = usersRes.value.data || [];
       totalUsers = users.length;
+      for (const u of users) {
+        if (u.role === 'doctor') {
+          userBreakdown.doctors += 1;
+          if (u.is_active) userBreakdown.activeDoctors += 1;
+        } else if (u.role === 'pregnant_woman') {
+          userBreakdown.pregnantWomen += 1;
+        } else if (u.role === 'admin') {
+          userBreakdown.admins += 1;
+        }
+        if (!u.is_active) userBreakdown.lockedUsers += 1;
+      }
+    }
+
+    const latestByProfile = new Map<string, 'green' | 'yellow' | 'red'>();
+    if (traceRes.status === 'fulfilled' && Array.isArray(traceRes.value.data)) {
+      const sorted = [...traceRes.value.data].sort(
+        (a, b) => new Date(b.analyzed_at).getTime() - new Date(a.analyzed_at).getTime(),
+      );
+      for (const row of sorted) {
+        if (!latestByProfile.has(row.pregnancy_profile_id)) {
+          latestByProfile.set(row.pregnancy_profile_id, row.warning_level);
+        }
+      }
+    }
+
+    let greenCount = 0;
+    let yellowCount = 0;
+    let redCount = 0;
+    latestByProfile.forEach((level) => {
+      if (level === 'red') redCount += 1;
+      else if (level === 'yellow') yellowCount += 1;
+      else greenCount += 1;
+    });
+
+    const recentAuditLogs: AuditLogItem[] =
+      auditRes.status === 'fulfilled' && Array.isArray(auditRes.value.data)
+        ? auditRes.value.data.map((row) => ({
+            id: row.id,
+            userId: row.user_id ?? null,
+            actorRole: row.actor_role ?? null,
+            action: row.action,
+            targetTable: row.target_table,
+            targetId: row.target_id,
+            ipAddress: row.ip_address ?? null,
+            accessedAt: row.accessed_at ?? null,
+          }))
+        : [];
+
+    return {
+      activePregnancies,
+      unassignedProfiles,
+      pendingDeletions,
+      totalUsers,
+      warningDistribution: {
+        totalProfiles: latestByProfile.size,
+        greenCount,
+        yellowCount,
+        redCount,
+      },
+      userBreakdown,
+      pregnancyBreakdown,
+      recentAuditLogs,
+    };
+  },
+
+  async getSystemHealth(): Promise<SystemServiceHealth[]> {
+    const rootUrl = getGatewayRootUrl();
+    const results: SystemServiceHealth[] = [];
+
+    const gwStart = performance.now();
+    try {
+      const res = await axios.get<{ status?: string }>(`${rootUrl}/health`, { timeout: 5000 });
+      results.push({
+        name: 'Backend API Gateway',
+        endpoint: `${rootUrl}/health`,
+        status: res.data?.status === 'healthy' ? 'healthy' : 'degraded',
+        latencyMs: Math.round(performance.now() - gwStart),
+        version: 'FastAPI',
+      });
+    } catch {
+      results.push({
+        name: 'Backend API Gateway',
+        endpoint: `${rootUrl}/health`,
+        status: 'offline',
+        latencyMs: null,
+        version: '—',
+      });
+    }
+
+    const mlStart = performance.now();
+    try {
+      const res = await api.get<{
+        status?: string;
+        model_version?: string;
+        rule_version?: string;
+      }>('/internal/analysis/health');
+      results.push({
+        name: 'Analysis & ML Service (RACA-Net)',
+        endpoint: '/api/v1/internal/analysis/health',
+        status: res.data?.status === 'healthy' || res.status === 200 ? 'healthy' : 'degraded',
+        latencyMs: Math.round(performance.now() - mlStart),
+        version: res.data?.model_version || res.data?.rule_version || 'online',
+      });
+    } catch {
+      results.push({
+        name: 'Analysis & ML Service (RACA-Net)',
+        endpoint: '/api/v1/internal/analysis/health',
+        status: 'offline',
+        latencyMs: null,
+        version: '—',
+      });
+    }
+
+    return results;
+  },
+
+  async getLmsStandards(): Promise<LmsStandardSummary[]> {
+    const standards: Array<{ key: 'intergrowth_21st' | 'hadlock'; label: string }> = [
+      { key: 'intergrowth_21st', label: 'INTERGROWTH-21st (Ưu tiên chính)' },
+      { key: 'hadlock', label: 'Hadlock 1984/1991 (Dự phòng)' },
+    ];
+
+    const settled = await Promise.allSettled(
+      standards.map((s) =>
+        api.get<BackendGrowthCurveResponse>('/growth-references/curves', {
+          params: { standard: s.key, metric: 'efw' },
+        }),
+      ),
+    );
+
+    return standards.map((s, idx) => {
+      const res = settled[idx];
+      if (res.status !== 'fulfilled') {
+        return {
+          standard: s.key,
+          label: s.label,
+          version: 'Chưa tải được',
+          pointsCount: 0,
+          gaRangeLabel: 'Không có dữ liệu từ API',
+        };
