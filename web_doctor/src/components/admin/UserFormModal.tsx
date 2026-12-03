@@ -138,3 +138,5 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({
         </form>
       </div>
     </div>
+  );
+};
