@@ -138,3 +138,13 @@ export const AdminAssignments: React.FC = () => {
           </table>
         </div>
       </div>
+
+      <AssignDoctorModal
+        assignment={editingItem}
+        doctors={doctors}
+        onClose={() => setEditingItem(null)}
+        onSave={handleAssign}
+      />
+    </div>
+  );
+};
