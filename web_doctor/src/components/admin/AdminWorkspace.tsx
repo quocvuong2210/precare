@@ -138,3 +138,85 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
               const Icon = item.icon;
               const isActive = activeTab === item.id;
               return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => navigateTab(item.id)}
+                  className={`w-full flex items-center gap-3.5 px-4 py-3 rounded-xl text-sm font-medium text-left transition-all cursor-pointer ${
+                    isActive
+                      ? 'bg-[#0F766E] text-white shadow-sm font-semibold'
+                      : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                  }`}
+                >
+                  <Icon className={`w-5 h-5 shrink-0 ${isActive ? 'text-white' : 'text-slate-500'}`} />
+                  <span>{item.label}</span>
+                </button>
+              );
+            })}
+          </nav>
+        </div>
+
+        <div className="space-y-2">
+          <div className="border border-slate-200/80 rounded-2xl p-3 bg-white flex items-center gap-3 shadow-xs">
+            <div className="w-11 h-11 rounded-full bg-teal-50 shrink-0 border border-teal-100 flex items-center justify-center text-teal-700">
+              <ShieldCheck className="w-5 h-5" />
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="text-sm font-bold text-slate-800 truncate">
+                {storedUser?.full_name || 'Quản trị viên'}
+              </div>
+              <div className="text-[11px] text-slate-500 truncate">
+                {storedUser?.email || 'admin@precare.vn'}
+              </div>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={onLogout}
+            disabled={isLoggingOut}
+            className="w-full flex items-center justify-center gap-2 py-2 text-xs font-medium text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded-xl transition-all cursor-pointer disabled:opacity-50"
+          >
+            {isLoggingOut ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin text-slate-400" />
+            ) : (
+              <LogOut className="w-3.5 h-3.5" />
+            )}
+            <span>{isLoggingOut ? 'Đang đăng xuất...' : 'Đăng xuất'}</span>
+          </button>
+        </div>
+      </aside>
+
+      <div className="flex-1 flex flex-col min-w-0">
+        <header className="bg-white/80 backdrop-blur-md border-b border-slate-200/80 px-8 py-4 sticky top-0 z-30 flex items-center justify-between gap-4">
+          <div className="min-w-0">
+            <h1 className="text-xl font-bold text-slate-800 tracking-tight truncate">
+              {currentMeta.title}
+            </h1>
+            <p className="text-xs text-slate-500 mt-0.5 truncate">{currentMeta.subtitle}</p>
+          </div>
+          <div className="flex items-center gap-3 shrink-0">
+            <NotificationBell />
+            <span className="px-3 py-1 rounded-full bg-teal-50 border border-teal-200 text-xs font-bold text-teal-800">
+              Admin Mode
+            </span>
+          </div>
+        </header>
+
+        <main className="p-8 max-w-[1440px] w-full mx-auto">
+          {activeTab === 'users' ? (
+            <AdminUsers />
+          ) : activeTab === 'assignments' ? (
+            <AdminAssignments />
+          ) : activeTab === 'deletions' ? (
+            <DeletionRequestsReview />
+          ) : activeTab === 'audit-logs' ? (
+            <AdminAuditLogs />
+          ) : (
+            <AdminOverview onNavigateTab={navigateTab} />
+          )}
+        </main>
+      </div>
+    </div>
+  );
+};
