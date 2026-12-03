@@ -558,3 +558,82 @@ export default function ChangePasswordScreen({ navigation }: Props) {
                 {infoMsg ? (
                   <View style={[styles.alertBox, { backgroundColor: theme.tealSoft, borderColor: theme.tealBorder }]}>
                     <Ionicons name="checkmark-circle-outline" size={18} color={theme.tealText} />
+                    <Text style={[fontStyle(13.5, { lineHeight: 19, min: 12.5, max: 16 }), styles.alertText, { color: theme.tealText }]}>
+                      {infoMsg}
+                    </Text>
+                  </View>
+                ) : null}
+
+                {errorMsg ? (
+                  <View style={[styles.alertBox, { backgroundColor: theme.dangerBackground, borderColor: theme.dangerBorder }]}>
+                    <Ionicons name="alert-circle-outline" size={18} color={theme.danger} />
+                    <Text style={[fontStyle(13.5, { lineHeight: 19, min: 12.5, max: 16 }), styles.alertText, { color: theme.danger }]}>
+                      {errorMsg}
+                    </Text>
+                  </View>
+                ) : null}
+
+                <TouchableOpacity
+                  activeOpacity={0.85}
+                  disabled={submitting}
+                  onPress={handleUpdatePassword}
+                  style={[styles.primaryBtn, { backgroundColor: colors.primary, opacity: submitting ? 0.65 : 1 }]}
+                >
+                  {submitting ? (
+                    <ActivityIndicator color={colors.white} />
+                  ) : (
+                    <Text style={[fontStyle(15.5, { min: 14, max: 18 }), styles.primaryBtnText]}>
+                      {copy.updateBtn}
+                    </Text>
+                  )}
+                </TouchableOpacity>
+
+                <Pressable
+                  onPress={() => {
+                    setErrorMsg('');
+                    setInfoMsg('');
+                    setStep('verify-current');
+                  }}
+                  style={styles.backLink}
+                >
+                  <Text style={[fontStyle(14, { min: 13, max: 16.5 }), { color: theme.tealText, fontWeight: '600' }]}>
+                    {copy.backStep1}
+                  </Text>
+                </Pressable>
+              </>
+            )}
+          </View>
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: { flex: 1 },
+  flex: { flex: 1 },
+  scrollContent: { width: '100%', maxWidth: 640, alignSelf: 'center', padding: 16, paddingBottom: 32, gap: 14 },
+  stepBarWrap: { gap: 6 },
+  stepTrack: { flexDirection: 'row', gap: 6 },
+  stepSegment: { flex: 1, height: 5, borderRadius: 3 },
+  card: { borderWidth: 1, borderRadius: 18, padding: 16, gap: 14 },
+  emailRow: { flexDirection: 'row', alignItems: 'center', gap: 8, borderWidth: 1, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10 },
+  emailText: { flex: 1, fontWeight: '600' },
+  fieldGroup: { gap: 6 },
+  label: { fontWeight: '600' },
+  inputBox: { flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderRadius: 12, paddingHorizontal: 12, minHeight: 48, gap: 8 },
+  input: { flex: 1, paddingVertical: 10 },
+  otpInput: { letterSpacing: 4, fontWeight: '700' },
+  resendRow: { alignItems: 'flex-end', marginTop: 2 },
+  strengthBox: { borderWidth: 1, borderRadius: 14, padding: 12, gap: 8 },
+  strengthHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  strengthBars: { flexDirection: 'row', gap: 5, marginBottom: 2 },
+  strengthSegment: { flex: 1, height: 5, borderRadius: 3 },
+  reqRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  reqText: { flex: 1 },
+  alertBox: { flexDirection: 'row', alignItems: 'center', gap: 8, borderWidth: 1, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10 },
+  alertText: { flex: 1, fontWeight: '500' },
+  primaryBtn: { minHeight: 48, borderRadius: 14, alignItems: 'center', justifyContent: 'center', marginTop: 2 },
+  primaryBtnText: { color: colors.white, fontWeight: '700' },
+  backLink: { alignItems: 'center', paddingVertical: 6 },
+});
