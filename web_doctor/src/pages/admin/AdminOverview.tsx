@@ -418,3 +418,80 @@ export const AdminOverview: React.FC<AdminOverviewProps> = ({ onNavigateTab }) =
                       ? `${stats?.unassignedProfiles} hồ sơ chưa có bác sĩ phụ trách chính`
                       : 'Tất cả hồ sơ hiện tại đã có bác sĩ phụ trách'}
                   </div>
+                  <button
+                    type="button"
+                    onClick={() => onNavigateTab('assignments')}
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-amber-800 hover:text-amber-900 cursor-pointer pt-0.5"
+                  >
+                    Điều phối bác sĩ <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+
+              <div className="p-3.5 rounded-xl bg-rose-50/70 border border-rose-200/80 flex items-start gap-3">
+                <div className="w-8 h-8 rounded-lg bg-rose-100 text-rose-700 flex items-center justify-center shrink-0">
+                  <ShieldAlert className="w-4 h-4" />
+                </div>
+                <div className="space-y-1 min-w-0 flex-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="text-sm font-bold text-slate-800">Xét duyệt yêu cầu xóa</div>
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[11px] font-bold shrink-0 ${
+                        (stats?.pendingDeletions ?? 0) > 0
+                          ? 'bg-rose-100 text-rose-700'
+                          : 'bg-emerald-100 text-emerald-700'
+                      }`}
+                    >
+                      {stats?.pendingDeletions ?? 0} chờ duyệt
+                    </span>
+                  </div>
+                  <div className="text-xs text-slate-600">
+                    {(stats?.pendingDeletions ?? 0) > 0
+                      ? `${stats?.pendingDeletions} yêu cầu xóa hồ sơ đang cần Admin phê duyệt`
+                      : 'Không có yêu cầu xóa nào đang chờ xử lý'}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onNavigateTab('deletions')}
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-rose-700 hover:text-rose-800 cursor-pointer pt-0.5"
+                  >
+                    Xem xét phê duyệt <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+
+              <div className="p-3.5 rounded-xl bg-sky-50/70 border border-sky-200/80 flex items-start gap-3">
+                <div className="w-8 h-8 rounded-lg bg-sky-100 text-sky-700 flex items-center justify-center shrink-0">
+                  <ClipboardList className="w-4 h-4" />
+                </div>
+                <div className="space-y-1 min-w-0 flex-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="text-sm font-bold text-slate-800">Kiểm tra nhật ký hệ thống</div>
+                    <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-sky-100 text-sky-700 shrink-0">
+                      Audit
+                    </span>
+                  </div>
+                  <div className="text-xs text-slate-600">
+                    Theo dõi truy cập dữ liệu và thao tác quản trị gần nhất
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onNavigateTab('audit-logs')}
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-sky-700 hover:text-sky-800 cursor-pointer pt-0.5"
+                  >
+                    Mở nhật ký kiểm toán <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="pt-3 border-t border-slate-100 flex items-center gap-2 text-xs text-slate-400">
+            <ShieldCheck className="w-4 h-4 shrink-0" />
+            <span>Truy cập dữ liệu bệnh nhân được ghi nhật ký đầy đủ.</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
