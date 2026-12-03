@@ -418,3 +418,143 @@ export default function ChangePasswordScreen({ navigation }: Props) {
                 ) : null}
 
                 <TouchableOpacity
+                  activeOpacity={0.85}
+                  disabled={submitting || !email}
+                  onPress={handleVerifyCurrentAndSendOtp}
+                  style={[
+                    styles.primaryBtn,
+                    { backgroundColor: colors.primary, opacity: submitting || !email ? 0.65 : 1 },
+                  ]}
+                >
+                  {submitting ? (
+                    <ActivityIndicator color={colors.white} />
+                  ) : (
+                    <Text style={[fontStyle(15.5, { min: 14, max: 18 }), styles.primaryBtnText]}>
+                      {copy.sendOtpBtn}
+                    </Text>
+                  )}
+                </TouchableOpacity>
+              </>
+            ) : (
+              <>
+                <View style={styles.fieldGroup}>
+                  <Text style={[fontStyle(14, { min: 13, max: 17 }), styles.label, { color: theme.text }]}>
+                    {copy.otpTitle}
+                  </Text>
+                  <Text style={[fontStyle(13, { lineHeight: 18, min: 12, max: 15.5 }), { color: theme.muted }]}>
+                    {copy.otpDesc} {email}
+                  </Text>
+                  <View style={[styles.inputBox, { backgroundColor: theme.surfaceAlt, borderColor: theme.border }]}>
+                    <TextInput
+                      style={[styles.input, styles.otpInput, fontStyle(17, { min: 15, max: 20 }), { color: theme.text }]}
+                      placeholder={copy.otpPlaceholder}
+                      placeholderTextColor={theme.muted}
+                      keyboardType="number-pad"
+                      maxLength={6}
+                      value={otpCode}
+                      onChangeText={(val) => {
+                        setOtpCode(val.replace(/\D/g, ''));
+                        if (errorMsg) setErrorMsg('');
+                      }}
+                    />
+                  </View>
+                  <View style={styles.resendRow}>
+                    <Pressable
+                      disabled={countdown > 0 || resending}
+                      onPress={handleResendOtp}
+                      hitSlop={8}
+                    >
+                      <Text
+                        style={[
+                          fontStyle(13.5, { min: 12.5, max: 16 }),
+                          {
+                            fontWeight: '600',
+                            color: countdown > 0 || resending ? theme.muted : theme.tealText,
+                          },
+                        ]}
+                      >
+                        {resending
+                          ? copy.resending
+                          : countdown > 0
+                            ? copy.resendWait(countdown)
+                            : copy.resendBtn}
+                      </Text>
+                    </Pressable>
+                  </View>
+                </View>
+
+                <View style={styles.fieldGroup}>
+                  <Text style={[fontStyle(14, { min: 13, max: 17 }), styles.label, { color: theme.text }]}>
+                    {copy.newPassLabel}
+                  </Text>
+                  <View style={[styles.inputBox, { backgroundColor: theme.surfaceAlt, borderColor: theme.border }]}>
+                    <TextInput
+                      style={[styles.input, fontStyle(15, { min: 14, max: 18 }), { color: theme.text }]}
+                      placeholder={copy.newPassPlaceholder}
+                      placeholderTextColor={theme.muted}
+                      secureTextEntry={!showNew}
+                      autoCapitalize="none"
+                      value={newPassword}
+                      onChangeText={(val) => {
+                        setNewPassword(val);
+                        if (errorMsg) setErrorMsg('');
+                      }}
+                    />
+                    <Pressable accessibilityRole="button" onPress={() => setShowNew((v) => !v)} hitSlop={8}>
+                      <Ionicons name={showNew ? 'eye-off-outline' : 'eye-outline'} size={20} color={theme.muted} />
+                    </Pressable>
+                  </View>
+                </View>
+
+                <View style={styles.fieldGroup}>
+                  <Text style={[fontStyle(14, { min: 13, max: 17 }), styles.label, { color: theme.text }]}>
+                    {copy.confirmPassLabel}
+                  </Text>
+                  <View style={[styles.inputBox, { backgroundColor: theme.surfaceAlt, borderColor: theme.border }]}>
+                    <TextInput
+                      style={[styles.input, fontStyle(15, { min: 14, max: 18 }), { color: theme.text }]}
+                      placeholder={copy.confirmPassPlaceholder}
+                      placeholderTextColor={theme.muted}
+                      secureTextEntry={!showConfirm}
+                      autoCapitalize="none"
+                      value={confirmPassword}
+                      onChangeText={(val) => {
+                        setConfirmPassword(val);
+                        if (errorMsg) setErrorMsg('');
+                      }}
+                    />
+                    <Pressable accessibilityRole="button" onPress={() => setShowConfirm((v) => !v)} hitSlop={8}>
+                      <Ionicons name={showConfirm ? 'eye-off-outline' : 'eye-outline'} size={20} color={theme.muted} />
+                    </Pressable>
+                  </View>
+                </View>
+
+                <View style={[styles.strengthBox, { backgroundColor: theme.surfaceAlt, borderColor: theme.border }]}>
+                  <View style={styles.strengthHeader}>
+                    <Text style={[fontStyle(13.5, { min: 12.5, max: 16 }), { color: theme.text, fontWeight: '700' }]}>
+                      {copy.strengthTitle}
+                    </Text>
+                    <Text style={[fontStyle(13, { min: 12, max: 15.5 }), { color: strengthColor, fontWeight: '700' }]}>
+                      {strengthLabel}
+                    </Text>
+                  </View>
+                  <View style={styles.strengthBars}>
+                    {[1, 2, 3, 4].map((idx) => (
+                      <View
+                        key={idx}
+                        style={[
+                          styles.strengthSegment,
+                          { backgroundColor: passedChecks >= idx ? strengthColor : theme.border },
+                        ]}
+                      />
+                    ))}
+                  </View>
+                  {renderRequirement(hasMinLength, copy.reqMinLength)}
+                  {renderRequirement(hasLowerUpper, copy.reqUpperLower)}
+                  {renderRequirement(hasNumber, copy.reqNumber)}
+                  {renderRequirement(hasSpecial, copy.reqSpecial)}
+                </View>
+
+                {infoMsg ? (
+                  <View style={[styles.alertBox, { backgroundColor: theme.tealSoft, borderColor: theme.tealBorder }]}>
+                    <Ionicons name="checkmark-circle-outline" size={18} color={theme.tealText} />
