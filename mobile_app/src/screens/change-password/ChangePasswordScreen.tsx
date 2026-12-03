@@ -138,3 +138,143 @@ const translations = {
 };
 
 export default function ChangePasswordScreen({ navigation }: Props) {
+  const { preferences, theme, fontStyle } = useAppSettings();
+  const isDark = preferences.darkMode;
+  const copy = translations[preferences.language];
+
+  const [email, setEmail] = useState(() => currentUserProfile?.email || '');
+  const [step, setStep] = useState<Step>('verify-current');
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [showCurrent, setShowCurrent] = useState(false);
+  const [otpCode, setOtpCode] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [showNew, setShowNew] = useState(false);
+  const [showConfirm, setShowConfirm] = useState(false);
+  const [countdown, setCountdown] = useState(0);
+  const [submitting, setSubmitting] = useState(false);
+  const [resending, setResending] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
+  const [infoMsg, setInfoMsg] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    async function loadAccountEmail() {
+      const restored = currentUserProfile || (await restoreSession());
+      const account = (await fetchCurrentUserFromDB()) || restored;
+      if (active && account?.email) {
+        setEmail(account.email.trim().toLowerCase());
+      }
+    }
+    void loadAccountEmail();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (countdown <= 0) return;
+    const timer = setInterval(() => {
+      setCountdown((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [countdown]);
+
+  const hasMinLength = newPassword.length >= 8;
+  const hasLowerUpper = /[a-z]/.test(newPassword) && /[A-Z]/.test(newPassword);
+  const hasNumber = /\d/.test(newPassword);
+  const hasSpecial = /[!@#$%^&*(),.?":{}|<>_\-+=[\]\\/;'~`]/.test(newPassword);
+  const passedChecks = [hasMinLength, hasLowerUpper, hasNumber, hasSpecial].filter(Boolean).length;
+
+  const strengthLabel =
+    passedChecks === 0
+      ? copy.strengthNone
+      : passedChecks === 1
+        ? copy.strengthWeak
+        : passedChecks === 2
+          ? copy.strengthMedium
+          : passedChecks === 3
+            ? copy.strengthStrong
+            : copy.strengthVeryStrong;
+
+  const strengthColor =
+    passedChecks <= 1
+      ? theme.danger
+      : passedChecks === 2
+        ? theme.badgeWarnText
+        : colors.primary;
+
+  const handleVerifyCurrentAndSendOtp = async () => {
+    if (submitting) return;
+    setErrorMsg('');
+    setInfoMsg('');
+
+    if (!email) {
+      setErrorMsg(copy.noEmailError);
+      return;
+    }
+    if (!currentPassword) {
+      setErrorMsg(copy.currentPassEmpty);
+      return;
+    }
+
+    try {
+      setSubmitting(true);
+      try {
+        await login(email, currentPassword);
+      } catch {
+        setErrorMsg(copy.currentPassWrong);
+        return;
+      }
+
+      await forgotPassword(email);
+      setStep('update-password');
+      setCountdown(RESEND_SECONDS);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : copy.errorTitle;
+      setErrorMsg(msg);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleResendOtp = async () => {
+    if (!email || countdown > 0 || resending) return;
+    setErrorMsg('');
+    setInfoMsg('');
+    try {
+      setResending(true);
+      await forgotPassword(email);
+      setCountdown(RESEND_SECONDS);
+      setInfoMsg(copy.resendSuccess);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : copy.errorTitle;
+      setErrorMsg(msg);
+    } finally {
+      setResending(false);
+    }
+  };
+
+  const handleUpdatePassword = async () => {
+    if (submitting) return;
+    setErrorMsg('');
+    setInfoMsg('');
+
+    const cleanOtp = otpCode.replace(/\D/g, '');
+    if (cleanOtp.length !== 6) {
+      setErrorMsg(copy.otpInvalid);
+      return;
+    }
+    if (!newPassword || !confirmPassword) {
+      setErrorMsg(copy.fillPasswords);
+      return;
+    }
+    if (!hasMinLength) {
+      setErrorMsg(copy.minLengthErr);
+      return;
+    }
+    if (newPassword === currentPassword) {
+      setErrorMsg(copy.sameAsCurrentErr);
+      return;
+    }
+    if (newPassword !== confirmPassword) {
