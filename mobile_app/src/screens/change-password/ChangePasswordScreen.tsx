@@ -278,3 +278,143 @@ export default function ChangePasswordScreen({ navigation }: Props) {
       return;
     }
     if (newPassword !== confirmPassword) {
+      setErrorMsg(copy.mismatchErr);
+      return;
+    }
+
+    try {
+      setSubmitting(true);
+      await resetPassword(email, cleanOtp, newPassword);
+      // Re-authenticate with the new password so the active session tokens stay valid.
+      try {
+        await login(email, newPassword);
+      } catch {
+        // Password change already succeeded on server; ignore silent re-login failure.
+      }
+      Alert.alert(copy.successTitle, copy.successBody, [
+        {
+          text: copy.ok,
+          onPress: () => navigation.goBack(),
+        },
+      ]);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : copy.errorTitle;
+      setErrorMsg(msg);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const renderRequirement = (met: boolean, text: string) => (
+    <View key={text} style={styles.reqRow}>
+      <Ionicons
+        name={met ? 'checkmark-circle' : 'ellipse-outline'}
+        size={17}
+        color={met ? colors.primary : theme.muted}
+      />
+      <Text
+        style={[
+          fontStyle(13.5, { lineHeight: 19, min: 12.5, max: 16 }),
+          styles.reqText,
+          { color: met ? theme.text : theme.muted },
+        ]}
+      >
+        {text}
+      </Text>
+    </View>
+  );
+
+  return (
+    <SafeAreaView style={[styles.screen, { backgroundColor: theme.surface }]} edges={['top', 'bottom']}>
+      <StatusBar style={isDark ? 'light' : 'dark'} />
+      <ScreenHeader
+        title={copy.headerTitle}
+        onBack={() => navigation.goBack()}
+      />
+
+      <KeyboardAvoidingView
+        style={styles.flex}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
+        <ScrollView
+          style={{ backgroundColor: theme.background }}
+          contentContainerStyle={styles.scrollContent}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+        >
+          <View style={styles.stepBarWrap}>
+            <View style={styles.stepTrack}>
+              <View style={[styles.stepSegment, { backgroundColor: colors.primary }]} />
+              <View
+                style={[
+                  styles.stepSegment,
+                  { backgroundColor: step === 'update-password' ? colors.primary : theme.border },
+                ]}
+              />
+            </View>
+            <Text style={[fontStyle(12.5, { min: 11.5, max: 15 }), { color: theme.muted, fontWeight: '600' }]}>
+              {step === 'verify-current' ? copy.step1Label : copy.step2Label}
+            </Text>
+          </View>
+
+          <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+            <Text style={[fontStyle(12, { min: 11, max: 14 }), { color: theme.muted, fontWeight: '600' }]}>
+              {copy.accountEmailLabel}
+            </Text>
+            <View style={[styles.emailRow, { backgroundColor: theme.tealSoft, borderColor: theme.tealBorder }]}>
+              <Ionicons name="mail-outline" size={18} color={theme.tealText} />
+              <Text
+                numberOfLines={1}
+                style={[fontStyle(14.5, { min: 13.5, max: 17 }), styles.emailText, { color: theme.tealText }]}
+              >
+                {email || copy.loadingEmail}
+              </Text>
+            </View>
+
+            {step === 'verify-current' ? (
+              <>
+                <Text style={[fontStyle(14, { lineHeight: 20, min: 13, max: 17 }), { color: theme.textSecondary }]}>
+                  {copy.step1Desc}
+                </Text>
+
+                <View style={styles.fieldGroup}>
+                  <Text style={[fontStyle(14, { min: 13, max: 17 }), styles.label, { color: theme.text }]}>
+                    {copy.currentPassLabel}
+                  </Text>
+                  <View style={[styles.inputBox, { backgroundColor: theme.surfaceAlt, borderColor: theme.border }]}>
+                    <TextInput
+                      style={[styles.input, fontStyle(15, { min: 14, max: 18 }), { color: theme.text }]}
+                      placeholder={copy.currentPassPlaceholder}
+                      placeholderTextColor={theme.muted}
+                      secureTextEntry={!showCurrent}
+                      autoCapitalize="none"
+                      value={currentPassword}
+                      onChangeText={(val) => {
+                        setCurrentPassword(val);
+                        if (errorMsg) setErrorMsg('');
+                      }}
+                    />
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() => setShowCurrent((v) => !v)}
+                      hitSlop={8}
+                    >
+                      <Ionicons
+                        name={showCurrent ? 'eye-off-outline' : 'eye-outline'}
+                        size={20}
+                        color={theme.muted}
+                      />
+                    </Pressable>
+                  </View>
+                </View>
+
+                {errorMsg ? (
+                  <View style={[styles.alertBox, { backgroundColor: theme.dangerBackground, borderColor: theme.dangerBorder }]}>
+                    <Ionicons name="alert-circle-outline" size={18} color={theme.danger} />
+                    <Text style={[fontStyle(13.5, { lineHeight: 19, min: 12.5, max: 16 }), styles.alertText, { color: theme.danger }]}>
+                      {errorMsg}
+                    </Text>
+                  </View>
+                ) : null}
+
+                <TouchableOpacity
