@@ -23,6 +23,7 @@ from app.api.internal_analysis import router as internal_analysis_router
 from app.api.records import router as records_router
 from app.models.notification import Notification
 from app.api.notifications import router as notifications_router
+from app.api.admin import router as admin_router
   
 
 # Initialize database tables
@@ -89,6 +90,9 @@ app.include_router(records_router, prefix="/api/v1/records", tags=["Records Traj
 
 # Notifications Routes
 app.include_router(notifications_router, prefix="/api/v1/notifications", tags=["Notifications"])
+
+# Admin Portal Routes
+app.include_router(admin_router, prefix="/api/v1/admin", tags=["Admin Portal"])
 
 
 @app.get("/", tags=["System"])
