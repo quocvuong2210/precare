@@ -278,3 +278,97 @@ export const adminService = {
           pointsCount: 0,
           gaRangeLabel: 'Không có dữ liệu từ API',
         };
+      }
+      const points = res.value.data.points || [];
+      const minGa = points[0]?.ga_days;
+      const maxGa = points[points.length - 1]?.ga_days;
+      return {
+        standard: s.key,
+        label: s.label,
+        version: res.value.data.version || 'v1.0',
+        pointsCount: points.length,
+        gaRangeLabel:
+          minGa !== undefined && maxGa !== undefined
+            ? `EFW: ${minGa}–${maxGa} ngày (${points.length} mốc)`
+            : 'Chưa có mốc dữ liệu',
+      };
+    });
+  },
+
+  async listUsers(): Promise<AdminUserItem[]> {
+    const res = await api.get<BackendUserItem[]>('/admin/users');
+    return (res.data || []).map(mapUser);
+  },
+
+  async listDoctors(): Promise<AdminUserItem[]> {
+    const res = await api.get<BackendUserItem[]>('/admin/doctors');
+    return (res.data || []).map(mapUser);
+  },
+
+  async createDoctorAccount(payload: CreateDoctorPayload): Promise<AdminUserItem> {
+    const res = await api.post<BackendUserItem>('/admin/doctors', {
+      full_name: payload.fullName.trim(),
+      email: payload.email.trim().toLowerCase(),
+      password: payload.password,
+      phone_number: payload.phoneNumber?.trim() || null,
+    });
+    return mapUser(res.data);
+  },
+
+  async toggleUserStatus(userId: string, nextActive: boolean): Promise<AdminUserItem> {
+    const res = await api.patch<BackendUserItem>(`/admin/users/${userId}/status`, {
+      is_active: nextActive,
+    });
+    return mapUser(res.data);
+  },
+
+  async listAssignments(): Promise<PregnancyAssignmentItem[]> {
+    const res = await api.get<BackendPregnancyListResponse>('/pregnancy-profiles', {
+      params: { page: 1, page_size: 100 },
+    });
+    const raw = res.data;
+    const items = raw.data?.items || raw.items || [];
+    return items.map((p) => ({
+      profileId: p.id,
+      patientId: p.patient_id,
+      patientName: p.patient_name || 'Thai phụ',
+      patientPhone: p.patient_phone ?? null,
+      gestationalAgeLabel: p.current_gestational_age_formatted || 'Chưa cập nhật',
+      edd: p.edd || '—',
+      status: p.status || 'active',
+      primaryDoctorName: p.primary_doctor_name ?? null,
+    }));
+  },
+
+  async assignDoctorToProfile(
+    profileId: string,
+    doctorId: string,
+  ): Promise<{ profileId: string; primaryDoctorName: string }> {
+    const res = await api.patch<{
+      profile_id: string;
+      primary_doctor_name: string;
+    }>(`/admin/pregnancy-profiles/${profileId}/assign-doctor`, {
+      doctor_id: doctorId,
+    });
+    return {
+      profileId: res.data.profile_id,
+      primaryDoctorName: res.data.primary_doctor_name,
+    };
+  },
+
+  async listAuditLogs(action?: string): Promise<AuditLogItem[]> {
+    const res = await api.get<BackendAuditLogItem[]>('/admin/audit-logs', {
+      params: action && action !== 'all' ? { action, limit: 150 } : { limit: 150 },
+    });
+    return (res.data || []).map((row) => ({
+      id: row.id,
+      userId: row.user_id ?? null,
+      actorRole: row.actor_role ?? null,
+      action: row.action,
+      targetTable: row.target_table,
+      targetId: row.target_id,
+      ipAddress: row.ip_address ?? null,
+      accessedAt: row.accessed_at ?? null,
+    }));
+  },
+};
