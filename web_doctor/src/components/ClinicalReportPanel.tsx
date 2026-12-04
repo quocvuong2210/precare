@@ -17,6 +17,7 @@ import {
 import { ReportHistoryItem } from '../types/report.types';
 import { GrowthStandard } from '../types/trajectory.types';
 import { useSettings } from '../context/SettingsContext';
+import { MedicalDisclaimerBanner } from './MedicalDisclaimerBanner';
 
 interface ClinicalReportPanelProps {
   pregnancyProfileId: string;
@@ -305,6 +306,8 @@ export const ClinicalReportPanel: React.FC<ClinicalReportPanelProps> = ({
           </div>
         </div>
       </div>
+
+      <MedicalDisclaimerBanner compact />
     </div>
   );
 };

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { AlertCircle, Loader2 } from 'lucide-react';
 import { TrajectoryChart } from './TrajectoryChart';
+import { MedicalDisclaimerBanner } from './MedicalDisclaimerBanner';
 import { useSettings } from '../context/SettingsContext';
 import { fetchPregnancyTrajectory } from '../services/trajectory.service';
 import {
@@ -193,6 +194,8 @@ export const GrowthChartsSection: React.FC<{ pregnancyProfileId: string }> = ({
           <TrajectoryChart key={`${traj.metric}-${traj.standard}`} trajectory={traj} />
         ))}
       </div>
+
+      <MedicalDisclaimerBanner compact />
     </div>
   );
 };
