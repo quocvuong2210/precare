@@ -43,6 +43,7 @@ import {
   EligiblePatient,
 } from '../services/pregnancyProfile.service';
 import { CalculationMethod } from '../types';
+import { DataTable, DataTableColumn } from '../components/ui/DataTable';
 import {
   calculatePregnancyDates,
   validateClinicalInputs,
@@ -939,252 +940,233 @@ export const PregnancyProfile: React.FC<PregnancyProfileProps> = ({ onSelectPati
         )}
 
         {/* Table Content */}
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse text-sm">
-            <thead>
-              <tr className="text-xs text-slate-500 font-semibold border-b border-slate-100 bg-slate-50/40">
-                {/* STT */}
-                <th
-                  onClick={() => handleSort('stt')}
-                  className="py-3.5 px-6 font-semibold w-20 cursor-pointer hover:bg-slate-100/70 transition-colors select-none group"
-                >
-                  <div className="flex items-center gap-1.5">
-                    <span>{isEn ? 'NO.' : 'STT'}</span>
-                    {sortField === 'stt' ? (
-                      sortOrder === 'asc' ? <ArrowUp className="w-3.5 h-3.5 text-[#275248]" /> : <ArrowDown className="w-3.5 h-3.5 text-[#275248]" />
-                    ) : (
-                      <ChevronsUpDown className="w-3.5 h-3.5 text-slate-300 group-hover:text-slate-500" />
-                    )}
-                  </div>
-                </th>
-
-                {/* HỌ VÀ TÊN THAI PHỤ */}
-                <th
-                  onClick={() => handleSort('patientName')}
-                  className="py-3.5 px-6 font-semibold cursor-pointer hover:bg-slate-100/70 transition-colors select-none group"
-                >
-                  <div className="flex items-center gap-1.5">
-                    <span>{isEn ? 'PATIENT NAME' : 'HỌ VÀ TÊN THAI PHỤ'}</span>
-                    {sortField === 'patientName' ? (
-                      sortOrder === 'asc' ? <ArrowUp className="w-3.5 h-3.5 text-[#275248]" /> : <ArrowDown className="w-3.5 h-3.5 text-[#275248]" />
-                    ) : (
-                      <ChevronsUpDown className="w-3.5 h-3.5 text-slate-300 group-hover:text-slate-500" />
-                    )}
-                  </div>
-                </th>
-
-                {/* TUỔI THAI (GT) */}
-                <th
-                  onClick={() => handleSort('gestationalAgeDays')}
-                  className="py-3.5 px-6 font-semibold cursor-pointer hover:bg-slate-100/70 transition-colors select-none group"
-                >
-                  <div className="flex items-center gap-1.5">
-                    <span>{isEn ? 'GESTATIONAL AGE' : <>TUỔI THAI (G<sub>T</sub>)</>}</span>
-                    {sortField === 'gestationalAgeDays' ? (
-                      sortOrder === 'asc' ? <ArrowUp className="w-3.5 h-3.5 text-[#275248]" /> : <ArrowDown className="w-3.5 h-3.5 text-[#275248]" />
-                    ) : (
-                      <ChevronsUpDown className="w-3.5 h-3.5 text-slate-300 group-hover:text-slate-500" />
-                    )}
-                  </div>
-                </th>
-
-                {/* NGÀY DỰ SINH (EDD) */}
-                <th
-                  onClick={() => handleSort('edd')}
-                  className="py-3.5 px-6 font-semibold cursor-pointer hover:bg-slate-100/70 transition-colors select-none group"
-                >
-                  <div className="flex items-center gap-1.5">
-                    <span>{isEn ? 'DUE DATE (EDD)' : 'NGÀY DỰ SINH (EDD)'}</span>
-                    {sortField === 'edd' ? (
-                      sortOrder === 'asc' ? <ArrowUp className="w-3.5 h-3.5 text-[#275248]" /> : <ArrowDown className="w-3.5 h-3.5 text-[#275248]" />
-                    ) : (
-                      <ChevronsUpDown className="w-3.5 h-3.5 text-slate-300 group-hover:text-slate-500" />
-                    )}
-                  </div>
-                </th>
-
-                {/* BÁC SĨ PHỤ TRÁCH */}
-                <th
-                  onClick={() => handleSort('doctorName')}
-                  className="py-3.5 px-6 font-semibold cursor-pointer hover:bg-slate-100/70 transition-colors select-none group"
-                >
-                  <div className="flex items-center gap-1.5">
-                    <span>{isEn ? 'ATTENDING PHYSICIAN' : 'BÁC SĨ PHỤ TRÁCH'}</span>
-                    {sortField === 'doctorName' ? (
-                      sortOrder === 'asc' ? <ArrowUp className="w-3.5 h-3.5 text-[#275248]" /> : <ArrowDown className="w-3.5 h-3.5 text-[#275248]" />
-                    ) : (
-                      <ChevronsUpDown className="w-3.5 h-3.5 text-slate-300 group-hover:text-slate-500" />
-                    )}
-                  </div>
-                </th>
-
-                {/* TRẠNG THÁI */}
-                <th
-                  onClick={() => handleSort('status')}
-                  className="py-3.5 px-6 font-semibold cursor-pointer hover:bg-slate-100/70 transition-colors select-none group"
-                >
-                  <div className="flex items-center gap-1.5">
-                    <span>{isEn ? 'STATUS' : 'TRẠNG THÁI'}</span>
-                    {sortField === 'status' ? (
-                      sortOrder === 'asc' ? <ArrowUp className="w-3.5 h-3.5 text-[#275248]" /> : <ArrowDown className="w-3.5 h-3.5 text-[#275248]" />
-                    ) : (
-                      <ChevronsUpDown className="w-3.5 h-3.5 text-slate-300 group-hover:text-slate-500" />
-                    )}
-                  </div>
-                </th>
-
-                <th className="py-3.5 px-6 font-semibold text-center">{isEn ? 'ACTIONS' : 'HÀNH ĐỘNG'}</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {/* LOADING SKELETON */}
-              {isLoading ? (
-                Array.from({ length: pageSize > 5 ? 5 : pageSize }).map((_, idx) => (
-                  <tr key={`skeleton-${idx}`} className="animate-pulse border-b border-slate-100">
-                    <td className="py-4 px-6"><div className="h-3 w-6 bg-slate-200 rounded"></div></td>
-                    <td className="py-4 px-6"><div className="h-3.5 w-32 bg-slate-200 rounded mb-1.5"></div><div className="h-2.5 w-20 bg-slate-100 rounded"></div></td>
-                    <td className="py-4 px-6"><div className="h-5 w-20 bg-emerald-100/60 rounded mb-1"></div><div className="h-2.5 w-16 bg-slate-100 rounded"></div></td>
-                    <td className="py-4 px-6"><div className="h-3.5 w-20 bg-slate-200 rounded mb-1"></div><div className="h-2.5 w-16 bg-slate-100 rounded"></div></td>
-                    <td className="py-4 px-6"><div className="h-3 w-28 bg-slate-200 rounded"></div></td>
-                    <td className="py-4 px-6"><div className="h-5 w-24 bg-slate-200 rounded-full"></div></td>
-                    <td className="py-4 px-6 text-center"><div className="h-7 w-24 bg-slate-200 rounded-xl mx-auto"></div></td>
-                  </tr>
-                ))
-              ) : records.length === 0 ? (
-                /* EMPTY STATE: Khi cơ sở dữ liệu chưa có hồ sơ nào */
-                <tr>
-                  <td colSpan={7} className="py-16 text-center">
-                    <div className="max-w-md mx-auto flex flex-col items-center justify-center text-center p-6">
-                      <div className="w-14 h-14 rounded-2xl bg-teal-50 flex items-center justify-center text-[#275248] mb-3 border border-teal-100 shadow-xs">
-                        <FolderOpen className="w-7 h-7" />
-                      </div>
-                      <h3 className="text-sm font-bold text-slate-800">{isEn ? 'No pregnancy profiles in database yet' : 'Chưa có hồ sơ thai kỳ nào trong cơ sở dữ liệu'}</h3>
-                      <p className="text-xs text-slate-500 mt-1 mb-4">
-                        {isEn ? 'No profiles recorded from the server yet. Click the button below to create an initial pregnancy profile.' : 'Hệ thống chưa ghi nhận hồ sơ nào từ máy chủ. Bác sĩ có thể bấm nút bên dưới để tạo hồ sơ ban đầu cho thai phụ.'}
-                      </p>
-                      <button
-                        onClick={handleOpenCreateModal}
-                        className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#275248] hover:bg-[#1f423a] text-white rounded-xl text-xs font-semibold shadow-xs transition-all cursor-pointer"
-                      >
-                        <Plus className="w-4 h-4 stroke-[2.5]" />
-                        <span>{isEn ? 'Create First Pregnancy Profile' : 'Tạo hồ sơ thai kỳ đầu tiên'}</span>
-                      </button>
-                    </div>
-                  </td>
+        <DataTable<PregnancyRecordItem>
+          data={paginatedRecords}
+          rowKey={(item) => item.id}
+          minWidthClass="min-w-full"
+          tableLayout="auto"
+          isLoading={isLoading}
+          loadingRows={
+            <>
+              {Array.from({ length: pageSize > 5 ? 5 : pageSize }).map((_, idx) => (
+                <tr key={`skeleton-${idx}`} className="animate-pulse border-b border-slate-100">
+                  <td className="py-4 px-6"><div className="h-3 w-6 bg-slate-200 rounded"></div></td>
+                  <td className="py-4 px-6"><div className="h-3.5 w-32 bg-slate-200 rounded mb-1.5"></div><div className="h-2.5 w-20 bg-slate-100 rounded"></div></td>
+                  <td className="py-4 px-6"><div className="h-5 w-20 bg-emerald-100/60 rounded mb-1"></div><div className="h-2.5 w-16 bg-slate-100 rounded"></div></td>
+                  <td className="py-4 px-6"><div className="h-3.5 w-20 bg-slate-200 rounded mb-1"></div><div className="h-2.5 w-16 bg-slate-100 rounded"></div></td>
+                  <td className="py-4 px-6"><div className="h-3 w-28 bg-slate-200 rounded"></div></td>
+                  <td className="py-4 px-6"><div className="h-5 w-24 bg-slate-200 rounded-full"></div></td>
+                  <td className="py-4 px-6 text-center"><div className="h-7 w-24 bg-slate-200 rounded-xl mx-auto"></div></td>
                 </tr>
-              ) : paginatedRecords.length === 0 ? (
-                /* EMPTY STATE: Khi tìm kiếm / lọc không ra kết quả */
-                <tr>
-                  <td colSpan={7} className="py-16 text-center">
-                    <div className="max-w-md mx-auto flex flex-col items-center justify-center text-center p-6">
-                      <div className="w-14 h-14 rounded-2xl bg-amber-50 flex items-center justify-center text-amber-600 mb-3 border border-amber-100 shadow-xs">
-                        <SearchX className="w-7 h-7" />
-                      </div>
-                      <h3 className="text-sm font-bold text-slate-800">{isEn ? 'No matching pregnancy profiles found' : 'Không tìm thấy hồ sơ thai kỳ nào phù hợp'}</h3>
-                      <p className="text-xs text-slate-500 mt-1 mb-4">
-                        {isEn ? 'No results match the current search or filters. Please adjust your criteria.' : 'Không có kết quả nào khớp với từ khóa tìm kiếm hoặc bộ lọc hiện tại. Vui lòng kiểm tra lại điều kiện lọc.'}
-                      </p>
-                      <button
-                        onClick={handleResetFilters}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-semibold transition-colors cursor-pointer"
-                      >
-                        <RotateCcw className="w-3.5 h-3.5" />
-                        <span>{isEn ? 'Clear Filters & Reset Search' : 'Xóa bộ lọc & Đặt lại tìm kiếm'}</span>
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              ) : (
-                /* DATA ROWS */
-                paginatedRecords.map((item) => (
-                  <tr
-                    key={item.id}
-                    className="hover:bg-slate-50/60 transition-colors group"
+              ))}
+            </>
+          }
+          emptyContent={
+            records.length === 0 ? (
+              <div className="py-16 text-center">
+                <div className="max-w-md mx-auto flex flex-col items-center justify-center text-center p-6">
+                  <div className="w-14 h-14 rounded-2xl bg-teal-50 flex items-center justify-center text-[#275248] mb-3 border border-teal-100 shadow-xs">
+                    <FolderOpen className="w-7 h-7" />
+                  </div>
+                  <h3 className="text-sm font-bold text-slate-800">{isEn ? 'No pregnancy profiles in database yet' : 'Chưa có hồ sơ thai kỳ nào trong cơ sở dữ liệu'}</h3>
+                  <p className="text-xs text-slate-500 mt-1 mb-4">
+                    {isEn ? 'No profiles recorded from the server yet. Click the button below to create an initial pregnancy profile.' : 'Hệ thống chưa ghi nhận hồ sơ nào từ máy chủ. Bác sĩ có thể bấm nút bên dưới để tạo hồ sơ ban đầu cho thai phụ.'}
+                  </p>
+                  <button
+                    onClick={handleOpenCreateModal}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#275248] hover:bg-[#1f423a] text-white rounded-xl text-xs font-semibold shadow-xs transition-all cursor-pointer"
                   >
-                    {/* STT */}
-                    <td className="py-4 px-6 text-slate-500 text-xs font-medium whitespace-nowrap">
-                      {item.stt}
-                    </td>
+                    <Plus className="w-4 h-4 stroke-[2.5]" />
+                    <span>{isEn ? 'Create First Pregnancy Profile' : 'Tạo hồ sơ thai kỳ đầu tiên'}</span>
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="py-16 text-center">
+                <div className="max-w-md mx-auto flex flex-col items-center justify-center text-center p-6">
+                  <div className="w-14 h-14 rounded-2xl bg-amber-50 flex items-center justify-center text-amber-600 mb-3 border border-amber-100 shadow-xs">
+                    <SearchX className="w-7 h-7" />
+                  </div>
+                  <h3 className="text-sm font-bold text-slate-800">{isEn ? 'No matching pregnancy profiles found' : 'Không tìm thấy hồ sơ thai kỳ nào phù hợp'}</h3>
+                  <p className="text-xs text-slate-500 mt-1 mb-4">
+                    {isEn ? 'No results match the current search or filters. Please adjust your criteria.' : 'Không có kết quả nào khớp với từ khóa tìm kiếm hoặc bộ lọc hiện tại. Vui lòng kiểm tra lại điều kiện lọc.'}
+                  </p>
+                  <button
+                    onClick={handleResetFilters}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-semibold transition-colors cursor-pointer"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>{isEn ? 'Clear Filters & Reset Search' : 'Xóa bộ lọc & Đặt lại tìm kiếm'}</span>
+                  </button>
+                </div>
+              </div>
+            )
+          }
+          columns={[
+            {
+              key: 'stt',
+              headerClassName: 'px-6 w-20',
+              cellClassName: 'px-6 text-slate-500 text-xs font-medium whitespace-nowrap',
+              onHeaderClick: () => handleSort('stt'),
+              header: (
+                <div className="flex items-center gap-1.5">
+                  <span>{isEn ? 'NO.' : 'STT'}</span>
+                  {sortField === 'stt' ? (
+                    sortOrder === 'asc' ? <ArrowUp className="w-3.5 h-3.5 text-[#275248]" /> : <ArrowDown className="w-3.5 h-3.5 text-[#275248]" />
+                  ) : (
+                    <ChevronsUpDown className="w-3.5 h-3.5 text-slate-300 group-hover:text-slate-500" />
+                  )}
+                </div>
+              ),
+              render: (item) => item.stt,
+            },
+            {
+              key: 'patientName',
+              headerClassName: 'px-6',
+              cellClassName: 'px-6 whitespace-nowrap',
+              onHeaderClick: () => handleSort('patientName'),
+              header: (
+                <div className="flex items-center gap-1.5">
+                  <span>{isEn ? 'PATIENT NAME' : 'HỌ VÀ TÊN THAI PHỤ'}</span>
+                  {sortField === 'patientName' ? (
+                    sortOrder === 'asc' ? <ArrowUp className="w-3.5 h-3.5 text-[#275248]" /> : <ArrowDown className="w-3.5 h-3.5 text-[#275248]" />
+                  ) : (
+                    <ChevronsUpDown className="w-3.5 h-3.5 text-slate-300 group-hover:text-slate-500" />
+                  )}
+                </div>
+              ),
+              render: (item) => (
+                <>
+                  <div className="font-bold text-slate-800 text-sm">{item.patientName}</div>
+                  <div className="text-xs text-slate-500 mt-0.5">{item.phoneNumber}</div>
+                </>
+              ),
+            },
+            {
+              key: 'gestationalAgeDays',
+              headerClassName: 'px-6',
+              cellClassName: 'px-6 whitespace-nowrap',
+              onHeaderClick: () => handleSort('gestationalAgeDays'),
+              header: (
+                <div className="flex items-center gap-1.5">
+                  <span>{isEn ? 'GESTATIONAL AGE' : <>TUỔI THAI (G<sub>T</sub>)</>}</span>
+                  {sortField === 'gestationalAgeDays' ? (
+                    sortOrder === 'asc' ? <ArrowUp className="w-3.5 h-3.5 text-[#275248]" /> : <ArrowDown className="w-3.5 h-3.5 text-[#275248]" />
+                  ) : (
+                    <ChevronsUpDown className="w-3.5 h-3.5 text-slate-300 group-hover:text-slate-500" />
+                  )}
+                </div>
+              ),
+              render: (item) => (
+                <>
+                  <span className="inline-block px-3 py-1 rounded-lg text-xs font-bold bg-[#ECFDF5] text-[#065F46] border border-teal-200/60">
+                    {item.gestationalAgeFormatted || item.gestationalAgeDisplay}
+                  </span>
+                  <div className="text-[11px] text-slate-500 mt-1">{item.trimesterDisplay}</div>
+                </>
+              ),
+            },
+            {
+              key: 'edd',
+              headerClassName: 'px-6',
+              cellClassName: 'px-6 whitespace-nowrap',
+              onHeaderClick: () => handleSort('edd'),
+              header: (
+                <div className="flex items-center gap-1.5">
+                  <span>{isEn ? 'DUE DATE (EDD)' : 'NGÀY DỰ SINH (EDD)'}</span>
+                  {sortField === 'edd' ? (
+                    sortOrder === 'asc' ? <ArrowUp className="w-3.5 h-3.5 text-[#275248]" /> : <ArrowDown className="w-3.5 h-3.5 text-[#275248]" />
+                  ) : (
+                    <ChevronsUpDown className="w-3.5 h-3.5 text-slate-300 group-hover:text-slate-500" />
+                  )}
+                </div>
+              ),
+              render: (item) => (
+                <>
+                  <div className="font-bold text-slate-800 text-xs">{item.displayEdd}</div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">
+                    {isEn ? `${item.daysUntilEdd ?? 0} days left` : `Còn ${item.daysUntilEdd ?? 0} ngày`}
+                  </div>
+                </>
+              ),
+            },
+            {
+              key: 'doctorName',
+              headerClassName: 'px-6',
+              cellClassName: 'px-6 text-slate-700 text-xs font-medium whitespace-nowrap',
+              onHeaderClick: () => handleSort('doctorName'),
+              header: (
+                <div className="flex items-center gap-1.5">
+                  <span>{isEn ? 'ATTENDING PHYSICIAN' : 'BÁC SĨ PHỤ TRÁCH'}</span>
+                  {sortField === 'doctorName' ? (
+                    sortOrder === 'asc' ? <ArrowUp className="w-3.5 h-3.5 text-[#275248]" /> : <ArrowDown className="w-3.5 h-3.5 text-[#275248]" />
+                  ) : (
+                    <ChevronsUpDown className="w-3.5 h-3.5 text-slate-300 group-hover:text-slate-500" />
+                  )}
+                </div>
+              ),
+              render: (item) => item.doctorName,
+            },
+            {
+              key: 'status',
+              headerClassName: 'px-6',
+              cellClassName: 'px-6 whitespace-nowrap',
+              onHeaderClick: () => handleSort('status'),
+              header: (
+                <div className="flex items-center gap-1.5">
+                  <span>{isEn ? 'STATUS' : 'TRẠNG THÁI'}</span>
+                  {sortField === 'status' ? (
+                    sortOrder === 'asc' ? <ArrowUp className="w-3.5 h-3.5 text-[#275248]" /> : <ArrowDown className="w-3.5 h-3.5 text-[#275248]" />
+                  ) : (
+                    <ChevronsUpDown className="w-3.5 h-3.5 text-slate-300 group-hover:text-slate-500" />
+                  )}
+                </div>
+              ),
+              render: (item) =>
+                item.status === 'completed' ? (
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-[#E0F2FE] text-[#0369A1] border border-sky-200/60">
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#0284C7]"></span>
+                    {isEn ? 'Delivered' : (item.statusLabel || 'Đã sinh')}
+                  </span>
+                ) : item.status === 'terminated' ? (
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-[#FFE4E6] text-[#BE123C] border border-rose-200/60">
+                    <span className="w-1.5 h-1.5 rounded-sm bg-[#E11D48]"></span>
+                    {isEn ? 'Terminated' : (item.statusLabel || 'Đình chỉ')}
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-[#DCFCE7] text-[#15803D] border border-emerald-200/60">
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#16A34A]"></span>
+                    {isEn ? 'Active' : (item.statusLabel || 'Đang hoạt động')}
+                  </span>
+                ),
+            },
+            {
+              key: 'actions',
+              header: isEn ? 'ACTIONS' : 'HÀNH ĐỘNG',
+              align: 'center',
+              headerClassName: 'px-6',
+              cellClassName: 'px-6 whitespace-nowrap',
+              render: (item) => (
+                <div className="flex items-center justify-center gap-2">
+                  <button
+                    onClick={() => onSelectPatient(item.id)}
+                    className="px-3.5 py-1.5 bg-[#2D6A5D] hover:bg-[#235349] text-white rounded-xl text-xs font-semibold shadow-2xs transition-colors cursor-pointer"
+                  >
+                    {isEn ? 'View Profile' : 'Xem hồ sơ'}
+                  </button>
+                  <button
+                    onClick={() => handleOpenEditModal(item)}
+                    className="p-1.5 border border-slate-200 rounded-xl text-slate-500 hover:text-slate-800 hover:bg-slate-50 transition-colors cursor-pointer"
+                    title={isEn ? 'Update EDD & Status' : 'Cập nhật EDD & Trạng thái'}
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              ),
+            },
+          ] as DataTableColumn<PregnancyRecordItem>[]}
+        />
 
-                    {/* Họ và tên thai phụ + SĐT */}
-                    <td className="py-4 px-6 whitespace-nowrap">
-                      <div className="font-bold text-slate-800 text-sm">
-                        {item.patientName}
-                      </div>
-                      <div className="text-xs text-slate-500 mt-0.5">
-                        {item.phoneNumber}
-                      </div>
-                    </td>
-
-                    {/* Tuổi thai (G_T): Badge + Quý */}
-                    <td className="py-4 px-6 whitespace-nowrap">
-                      <span className="inline-block px-3 py-1 rounded-lg text-xs font-bold bg-[#ECFDF5] text-[#065F46] border border-teal-200/60">
-                        {item.gestationalAgeFormatted || item.gestationalAgeDisplay}
-                      </span>
-                      <div className="text-[11px] text-slate-500 mt-1">
-                        {item.trimesterDisplay}
-                      </div>
-                    </td>
-
-                    {/* Ngày dự sinh (EDD) + Số ngày còn lại */}
-                    <td className="py-4 px-6 whitespace-nowrap">
-                      <div className="font-bold text-slate-800 text-xs">
-                        {item.displayEdd}
-                      </div>
-                      <div className="text-[11px] text-slate-500 mt-0.5">
-                        {isEn ? `${item.daysUntilEdd ?? 0} days left` : `Còn ${item.daysUntilEdd ?? 0} ngày`}
-                      </div>
-                    </td>
-
-                    {/* Bác sĩ phụ trách */}
-                    <td className="py-4 px-6 text-slate-700 text-xs font-medium whitespace-nowrap">
-                      {item.doctorName}
-                    </td>
-
-                    {/* Trạng thái Pill */}
-                    <td className="py-4 px-6 whitespace-nowrap">
-                      {item.status === 'completed' ? (
-                        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-[#E0F2FE] text-[#0369A1] border border-sky-200/60">
-                          <span className="w-1.5 h-1.5 rounded-full bg-[#0284C7]"></span>
-                          {isEn ? 'Delivered' : (item.statusLabel || 'Đã sinh')}
-                        </span>
-                      ) : item.status === 'terminated' ? (
-                        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-[#FFE4E6] text-[#BE123C] border border-rose-200/60">
-                          <span className="w-1.5 h-1.5 rounded-sm bg-[#E11D48]"></span>
-                          {isEn ? 'Terminated' : (item.statusLabel || 'Đình chỉ')}
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-[#DCFCE7] text-[#15803D] border border-emerald-200/60">
-                          <span className="w-1.5 h-1.5 rounded-full bg-[#16A34A]"></span>
-                          {isEn ? 'Active' : (item.statusLabel || 'Đang hoạt động')}
-                        </span>
-                      )}
-                    </td>
-
-                    {/* Hành động */}
-                    <td className="py-4 px-6 text-center whitespace-nowrap">
-                      <div className="flex items-center justify-center gap-2">
-                        <button
-                          onClick={() => onSelectPatient(item.id)}
-                          className="px-3.5 py-1.5 bg-[#2D6A5D] hover:bg-[#235349] text-white rounded-xl text-xs font-semibold shadow-2xs transition-colors cursor-pointer"
-                        >
-                          {isEn ? 'View Profile' : 'Xem hồ sơ'}
-                        </button>
-                        <button
-                          onClick={() => handleOpenEditModal(item)}
-                          className="p-1.5 border border-slate-200 rounded-xl text-slate-500 hover:text-slate-800 hover:bg-slate-50 transition-colors cursor-pointer"
-                          title={isEn ? 'Update EDD & Status' : 'Cập nhật EDD & Trạng thái'}
-                        >
-                          <Pencil className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
 
         {/* Pagination Footer */}
         <div className="p-5 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-slate-500">
