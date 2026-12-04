@@ -16,6 +16,7 @@ import { useSettings } from './context/SettingsContext';
 // ============================================================================
 import { ShieldAlert } from 'lucide-react';
 import { DeletionRequestsReview } from './components/DeletionRequestsReview';
+import { AdminWorkspace } from './components/admin/AdminWorkspace';
 import { NotificationBell } from './components/NotificationBell';
 import { useNotify } from './context/NotificationContext';
 import {
@@ -287,6 +288,16 @@ export const App: React.FC = () => {
     return (
       <ResetPassword
         onNavigateToLogin={() => navigateTo('login')}
+      />
+    );
+  }
+
+  if (storedUser?.role === 'admin') {
+    return (
+      <AdminWorkspace
+        storedUser={storedUser}
+        isLoggingOut={isLoggingOut}
+        onLogout={handleLogout}
       />
     );
   }
