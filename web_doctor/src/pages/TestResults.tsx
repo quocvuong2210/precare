@@ -459,7 +459,7 @@ export const TestResults: React.FC<TestResultsProps> = ({
   };
 
   // Callback when doctor finishes wizard in Step 3
-  const handleSaveVerifiedDoc = (savedData?: DocumentExtractionData) => {
+  const handleSaveVerifiedDoc = async (_savedData?: DocumentExtractionData) => {
     setIsWizardOpen(false);
 
     const foundInList = worklist.find((p) => p.patientId === wizardTargetPatientId);
@@ -467,7 +467,7 @@ export const TestResults: React.FC<TestResultsProps> = ({
     const savedPatientName = reviewingItem?.patientName || foundInList?.patientName || (isEn ? 'Patient' : 'Thai phụ');
 
     setReviewingItem(null);
-    loadWorklistQueue();
+    await loadWorklistQueue();
 
     setToastMessage(isEn ? 'Verified and saved electronic record successfully!' : 'Đã đối chiếu và lưu hồ sơ điện tử thành công!');
     setTimeout(() => setToastMessage(null), 3500);

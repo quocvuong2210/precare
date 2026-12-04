@@ -338,16 +338,31 @@ export const Step2Review: React.FC<Step2ReviewProps> = ({
         <div className="lg:col-span-7 xl:col-span-6 space-y-5">
           {/* 1. Visit Grouping Rules ("Ghép phiên khám / Nhóm lần khám") */}
           <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs space-y-3">
-            <div className="flex items-center justify-between pb-2 border-b border-slate-100">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
               <div className="flex items-center gap-2">
                 <Calendar className="w-4 h-4 text-[#275248]" />
                 <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wider">
                   Quy tắc ghép phiên khám (Visit Grouping)
                 </h3>
               </div>
-              <span className="text-[10px] font-bold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
-                {extractionData.visitDate ? `Mốc ngày ${formattedVisitDate}` : 'Chưa xác định ngày khám'}
-              </span>
+              <div className="flex items-center gap-2">
+                <label className="text-[11px] font-semibold text-slate-600">
+                  Ngày khám:
+                </label>
+                <input
+                  type="date"
+                  aria-label="Ngày khám thực hiện"
+                  max={new Date().toISOString().slice(0, 10)}
+                  value={extractionData.visitDate}
+                  onChange={(e) =>
+                    onUpdateExtractionData({
+                      ...extractionData,
+                      visitDate: e.target.value,
+                    })
+                  }
+                  className="px-2.5 py-1 rounded-lg border border-emerald-200 bg-emerald-50/70 text-[11px] font-bold text-emerald-900 outline-none focus:bg-white focus:border-[#275248]"
+                />
+              </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">

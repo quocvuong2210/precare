@@ -399,14 +399,16 @@ export function mapFileDetailToExtractionData(
   const admin = sections.administrative_info || {};
   const conc = sections.conclusions || {};
 
-  // Chuẩn hóa ngày DD/MM/YYYY -> YYYY-MM-DD cho <input type="date">
+  // Chuẩn hóa ngày DD/MM/YYYY, D/M/YYYY, DD-MM-YYYY, YYYY/MM/DD -> YYYY-MM-DD cho <input type="date">
   let normalizedVisitDate = '';
   if (admin.visit_date) {
-    const ddmmyyyy = admin.visit_date.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+    const rawDate = admin.visit_date.trim();
+    const ddmmyyyy = rawDate.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
+    const yyyymmdd = rawDate.match(/^(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})$/);
     if (ddmmyyyy) {
-      normalizedVisitDate = `${ddmmyyyy[3]}-${ddmmyyyy[2]}-${ddmmyyyy[1]}`;
-    } else if (/^\d{4}-\d{2}-\d{2}$/.test(admin.visit_date)) {
-      normalizedVisitDate = admin.visit_date;
+      normalizedVisitDate = `${ddmmyyyy[3]}-${ddmmyyyy[2].padStart(2, '0')}-${ddmmyyyy[1].padStart(2, '0')}`;
+    } else if (yyyymmdd) {
+      normalizedVisitDate = `${yyyymmdd[1]}-${yyyymmdd[2].padStart(2, '0')}-${yyyymmdd[3].padStart(2, '0')}`;
     }
   }
 

@@ -166,6 +166,7 @@ export const UploadVerificationWizard: React.FC<UploadVerificationWizardProps> =
     persisted?.currentPatientName ?? patientName
 
   );
+  const [selectedVisitDate, setSelectedVisitDate] = useState<string>(() => new Date().toISOString().slice(0, 10));
 
   const [files, setFiles] = useState<UploadFileItem[]>(() => {
 
@@ -214,6 +215,8 @@ export const UploadVerificationWizard: React.FC<UploadVerificationWizardProps> =
   const [apiError, setApiError] = useState<string | null>(null);
 
   const blobUrlsRef = useRef<string[]>([]);
+
+  const fetchedReviewFileIdRef = useRef<string | null>(null);
 
   const [processingStageText, setProcessingStageText] = useState<string>(
 
@@ -337,11 +340,15 @@ export const UploadVerificationWizard: React.FC<UploadVerificationWizardProps> =
 
   useEffect(() => {
 
-    if (initialReviewFile && isValidUuid(initialReviewFile.id)) {
+    const reviewFileId = initialReviewFile?.id;
+
+    if (reviewFileId && isValidUuid(reviewFileId) && fetchedReviewFileIdRef.current !== reviewFileId) {
+
+      fetchedReviewFileIdRef.current = reviewFileId;
 
       ingestService
 
-        .getFileDetail(initialReviewFile.id)
+        .getFileDetail(reviewFileId)
 
         .then((detail) => {
 
@@ -351,7 +358,7 @@ export const UploadVerificationWizard: React.FC<UploadVerificationWizardProps> =
 
             ...prev,
 
-            [initialReviewFile.id]: mapped,
+            [reviewFileId]: mapped,
 
           }));
 
@@ -359,13 +366,15 @@ export const UploadVerificationWizard: React.FC<UploadVerificationWizardProps> =
 
         .catch((err) => {
 
+          fetchedReviewFileIdRef.current = null;
+
           console.warn('[Ingest] Không thể tải chi tiết file từ API, giữ dữ liệu preview:', err);
 
         });
 
     }
 
-  }, [initialReviewFile, currentPatientName]);
+  }, [initialReviewFile?.id, currentPatientName]);
 
 
 
@@ -501,7 +510,8 @@ export const UploadVerificationWizard: React.FC<UploadVerificationWizardProps> =
 
           const detail = await ingestService.getFileDetail(uploadRes.file_id);
 
-          const mapped = mapFileDetailToExtractionData(detail, currentPatientName);
+          const rawMapped = mapFileDetailToExtractionData(detail, currentPatientName);
+          const mapped = { ...rawMapped, visitDate: rawMapped.visitDate || selectedVisitDate };
 
 
 
@@ -575,7 +585,8 @@ export const UploadVerificationWizard: React.FC<UploadVerificationWizardProps> =
 
           details.forEach((detail, i) => {
 
-            const mapped = mapFileDetailToExtractionData(detail, currentPatientName);
+            const rawMapped = mapFileDetailToExtractionData(detail, currentPatientName);
+          const mapped = { ...rawMapped, visitDate: rawMapped.visitDate || selectedVisitDate };
 
             nextMap[detail.id] = mapped;
 
@@ -887,6 +898,8 @@ export const UploadVerificationWizard: React.FC<UploadVerificationWizardProps> =
 
   const handleConfirmStep3 = async () => {
 
+    setApiError(null);
+
     if (isValidUuid(currentPatientId)) {
 
       try {
@@ -1045,9 +1058,23 @@ export const UploadVerificationWizard: React.FC<UploadVerificationWizardProps> =
 
         }
 
-      } catch (err) {
+      } catch (err: any) {
 
-        console.warn('[Checkup API] Không thể lưu checkup lên Backend, tiếp tục lưu trạng thái UI:', err);
+        const msg =
+
+          err?.response?.data?.detail ||
+
+          err?.response?.data?.message ||
+
+          err?.message ||
+
+          'Không thể lưu hồ sơ khám và cập nhật trạng thái duyệt lên Backend. Vui lòng thử lại.';
+
+        console.error('[Checkup API] Lỗi khi lưu và phê duyệt phiếu khám:', err);
+
+        setApiError(msg);
+
+        return;
 
       }
 
@@ -1075,7 +1102,19 @@ export const UploadVerificationWizard: React.FC<UploadVerificationWizardProps> =
 
             <div>
 
-              <div className="font-bold text-rose-900">Không thể trích xuất tự động từ Backend</div>
+              <div className="font-bold text-rose-900">
+
+                {currentStep === 3
+
+                  ? 'Không thể lưu & phê duyệt hồ sơ'
+
+                  : currentStep === 2
+
+                  ? 'Thao tác trên phiếu khám không thành công'
+
+                  : 'Không thể trích xuất tự động từ Backend'}
+
+              </div>
 
               <div className="mt-0.5">{apiError}</div>
 
@@ -1159,6 +1198,8 @@ export const UploadVerificationWizard: React.FC<UploadVerificationWizardProps> =
           patientName={currentPatientName}
 
           selectedPatientId={currentPatientId}
+          visitDate={selectedVisitDate}
+          onVisitDateChange={setSelectedVisitDate}
 
           onSelectPatient={(pid, pname) => {
 

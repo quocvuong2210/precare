@@ -21,7 +21,7 @@ import { getExtractionBadgeInfo } from '../../lib/extractionDisplay';
 interface Step3ApprovalProps {
   extractionData: DocumentExtractionData;
   onBackToStep2: () => void;
-  onConfirmAndSave: () => void;
+  onConfirmAndSave: () => Promise<void> | void;
   patientName?: string;
 }
 
@@ -46,12 +46,13 @@ export const Step3Approval: React.FC<Step3ApprovalProps> = ({
 
   const bioFilledCount = extractionData.biometrics.filter((b) => b.value > 0).length;
 
-  const handleSave = () => {
+  const handleSave = async () => {
     setIsSaving(true);
-    setTimeout(() => {
+    try {
+      await onConfirmAndSave();
+    } finally {
       setIsSaving(false);
-      onConfirmAndSave();
-    }, 600);
+    }
   };
 
   return (
@@ -137,7 +138,14 @@ export const Step3Approval: React.FC<Step3ApprovalProps> = ({
               </span>
             </div>
             <div className="text-xs text-slate-500 mt-0.5 truncate">
-              {extractionData.fileSizeFormatted} • BS thực hiện:{' '}
+              {extractionData.fileSizeFormatted} • Ngày khám:{' '}
+              <strong className="text-slate-700">
+                {(() => {
+                  const m = extractionData.visitDate?.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+                  return m ? `${m[3]}/${m[2]}/${m[1]}` : extractionData.visitDate || 'Hôm nay';
+                })()}
+              </strong>{' '}
+              • BS thực hiện:{' '}
               <strong className="text-slate-700">{extractionData.doctorPerformer}</strong> •{' '}
               {extractionData.department}
             </div>
@@ -159,233 +167,230 @@ export const Step3Approval: React.FC<Step3ApprovalProps> = ({
         {/* Left Column (8 cols): Read-only Summary Cards */}
         <div className="lg:col-span-8 space-y-5">
           {/* Section I: THÔNG TIN THAI PHỤ & CHỈ SỐ SINH HIỆU */}
-          <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs space-y-4">
-            <div className="flex items-center justify-between pb-2 border-b border-slate-100">
-              <h3 className="text-xs font-bold text-slate-900 tracking-wider uppercase">
-                I. THÔNG TIN THAI PHỤ &amp; CHỈ SỐ SINH HIỆU
-              </h3>
-              <span className="text-[10px] font-bold text-emerald-800 bg-emerald-50 px-2.5 py-0.5 rounded border border-emerald-200">
-                {vitalsFilledCount}/5 chỉ số đã có
-              </span>
-            </div>
+          {(() => {
+            const v = extractionData.vitals;
+            const vitalCards = [
+              v.bloodPressureSystolic > 0 && v.bloodPressureDiastolic > 0
+                ? { label: 'Huyết áp', value: `${v.bloodPressureSystolic}/${v.bloodPressureDiastolic}`, unit: 'mmHg' }
+                : null,
+              v.weightKg > 0 ? { label: 'Cân nặng', value: `${v.weightKg}`, unit: 'kg' } : null,
+              v.heartRateBpm > 0 ? { label: 'Mạch', value: `${v.heartRateBpm}`, unit: 'lần/phút' } : null,
+              v.temperatureC > 0 ? { label: 'Thân nhiệt', value: `${v.temperatureC}`, unit: '°C' } : null,
+              v.bmi > 0 ? { label: 'Chỉ số BMI', value: `${v.bmi}`, unit: 'kg/m²' } : null,
+            ].filter((item): item is { label: string; value: string; unit: string } => item !== null);
 
-            {/* 5 Vital Metric Cards Grid */}
-            <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-              {/* Card 1: Huyết áp */}
-              <div className="p-3 rounded-xl bg-slate-50/70 border border-slate-200/80 text-center">
-                <div className="text-[10px] text-slate-500 font-semibold uppercase">
-                  Huyết áp
-                </div>
-                <div className="text-base font-black text-slate-900 mt-1">
-                  {extractionData.vitals.bloodPressureSystolic}/
-                  {extractionData.vitals.bloodPressureDiastolic}
-                  <span className="text-[10px] font-normal text-slate-500 ml-1">
-                    mmHg
+            return (
+              <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs space-y-4">
+                <div className="flex items-center justify-between pb-2 border-b border-slate-100">
+                  <h3 className="text-xs font-bold text-slate-900 tracking-wider uppercase">
+                    I. THÔNG TIN THAI PHỤ &amp; CHỈ SỐ SINH HIỆU
+                  </h3>
+                  <span
+                    className={`text-[10px] font-bold px-2.5 py-0.5 rounded border ${
+                      vitalsFilledCount > 0
+                        ? 'text-emerald-800 bg-emerald-50 border-emerald-200'
+                        : 'text-slate-500 bg-slate-100 border-slate-200'
+                    }`}
+                  >
+                    {vitalsFilledCount}/5 chỉ số đã có
                   </span>
                 </div>
-              </div>
 
-              {/* Card 2: Cân nặng */}
-              <div className="p-3 rounded-xl bg-slate-50/70 border border-slate-200/80 text-center">
-                <div className="text-[10px] text-slate-500 font-semibold uppercase">
-                  Cân nặng
-                </div>
-                <div className="text-base font-black text-slate-900 mt-1">
-                  {extractionData.vitals.weightKg}
-                  <span className="text-[10px] font-normal text-slate-500 ml-1">
-                    kg
+                {vitalCards.length === 0 ? (
+                  <div className="p-4 rounded-xl bg-slate-50/70 border border-slate-200/80 text-xs text-slate-500 text-center">
+                    Không có chỉ số sinh hiệu nào được ghi nhận trên phiếu này.
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+                    {vitalCards.map((card) => (
+                      <div
+                        key={card.label}
+                        className="p-3 rounded-xl bg-slate-50/70 border border-slate-200/80 text-center"
+                      >
+                        <div className="text-[10px] text-slate-500 font-semibold uppercase">
+                          {card.label}
+                        </div>
+                        <div className="text-base font-black text-slate-900 mt-1">
+                          {card.value}
+                          <span className="text-[10px] font-normal text-slate-500 ml-1">
+                            {card.unit}
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+
+          {/* Section II: SINH TRẮC HỌC THAI NHI */}
+          {(() => {
+            const filledBiometrics = extractionData.biometrics.filter((m) => m.value > 0);
+            return (
+              <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs space-y-4">
+                <div className="flex items-center justify-between pb-2 border-b border-slate-100">
+                  <h3 className="text-xs font-bold text-slate-900 tracking-wider uppercase">
+                    II. SINH TRẮC HỌC THAI NHI (SIÊU ÂM)
+                  </h3>
+                  <span
+                    className={`text-[10px] font-bold px-2.5 py-0.5 rounded border ${
+                      bioFilledCount > 0
+                        ? 'text-emerald-800 bg-emerald-50 border-emerald-200'
+                        : 'text-slate-500 bg-slate-100 border-slate-200'
+                    }`}
+                  >
+                    {bioFilledCount}/{extractionData.biometrics.length} chỉ số đã có
                   </span>
                 </div>
+
+                {filledBiometrics.length === 0 ? (
+                  <div className="p-4 rounded-xl bg-slate-50/70 border border-slate-200/80 text-xs text-slate-500 text-center">
+                    Không có chỉ số sinh trắc học thai nhi nào được ghi nhận trên phiếu này.
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left border-collapse text-xs">
+                      <thead>
+                        <tr className="border-b border-slate-100 text-slate-500 text-[11px] font-semibold">
+                          <th className="py-2.5 px-2">CHỈ SỐ</th>
+                          <th className="py-2.5 px-2 text-center">GIÁ TRỊ TRÍCH XUẤT</th>
+                          <th className="py-2.5 px-2 text-center">KHOẢNG CHUẨN THAM CHIẾU</th>
+                          <th className="py-2.5 px-2 text-center">BÁCH PHÂN VỊ (GA)</th>
+                          <th className="py-2.5 px-2 text-right">ĐÁNH GIÁ</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {filledBiometrics.map((m) => (
+                          <tr key={m.code} className="hover:bg-slate-50/60 transition-colors">
+                            <td className="py-3 px-2 font-bold text-slate-800">
+                              {m.label}
+                            </td>
+                            <td className="py-3 px-2 text-center font-black text-slate-900">
+                              {m.code === 'EFW'
+                                ? `${m.value.toLocaleString()} ± 120 g`
+                                : `${m.value.toLocaleString()} ${m.unit}`}
+                            </td>
+                            <td className="py-3 px-2 text-center text-slate-500 text-[11px]">
+                              {m.standardRange}
+                            </td>
+                            <td className="py-3 px-2 text-center">
+                              <span className="px-2 py-0.5 rounded text-[10px] font-semibold text-slate-700 bg-slate-100">
+                                {m.percentile}
+                              </span>
+                            </td>
+                            <td className="py-3 px-2 text-right">
+                              <span className="inline-block px-2.5 py-0.5 rounded text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200">
+                                {m.assessment}
+                              </span>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
               </div>
-
-              {/* Card 3: Mạch */}
-              <div className="p-3 rounded-xl bg-slate-50/70 border border-slate-200/80 text-center">
-                <div className="text-[10px] text-slate-500 font-semibold uppercase">
-                  Mạch
-                </div>
-                <div className="text-base font-black text-slate-900 mt-1">
-                  {extractionData.vitals.heartRateBpm}
-                  <span className="text-[10px] font-normal text-slate-500 ml-1">
-                    lần/phút
-                  </span>
-                </div>
-              </div>
-
-              {/* Card 4: Thân nhiệt */}
-              <div className="p-3 rounded-xl bg-slate-50/70 border border-slate-200/80 text-center">
-                <div className="text-[10px] text-slate-500 font-semibold uppercase">
-                  Thân nhiệt
-                </div>
-                <div className="text-base font-black text-slate-900 mt-1">
-                  {extractionData.vitals.temperatureC}
-                  <span className="text-[10px] font-normal text-slate-500 ml-1">
-                    °C
-                  </span>
-                </div>
-              </div>
-
-              {/* Card 5: BMI */}
-              <div className="p-3 rounded-xl bg-slate-50/70 border border-slate-200/80 text-center">
-                <div className="text-[10px] text-slate-500 font-semibold uppercase">
-                  Chỉ số BMI
-                </div>
-                <div className="text-base font-black text-slate-900 mt-1">
-                  {extractionData.vitals.bmi}
-                  <span className="text-[10px] font-normal text-slate-500 ml-1">
-                    kg/m²
-                  </span>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Section II: SINH TRẮC HỌC THAI NHI (SIÊU ÂM 4D TUẦN 32) */}
-          <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs space-y-4">
-            <div className="flex items-center justify-between pb-2 border-b border-slate-100">
-              <h3 className="text-xs font-bold text-slate-900 tracking-wider uppercase">
-                II. SINH TRẮC HỌC THAI NHI (SIÊU ÂM)
-              </h3>
-              <span className="text-[10px] font-bold text-emerald-800 bg-emerald-50 px-2.5 py-0.5 rounded border border-emerald-200">
-                {bioFilledCount}/{extractionData.biometrics.length} chỉ số đã có
-              </span>
-            </div>
-
-            {/* Table of Biometrics */}
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse text-xs">
-                <thead>
-                  <tr className="border-b border-slate-100 text-slate-500 text-[11px] font-semibold">
-                    <th className="py-2.5 px-2">CHỈ SỐ</th>
-                    <th className="py-2.5 px-2 text-center">GIÁ TRỊ TRÍCH XUẤT</th>
-                    <th className="py-2.5 px-2 text-center">KHOẢNG CHUẨN THAM CHIẾU</th>
-                    <th className="py-2.5 px-2 text-center">BÁCH PHÂN VỊ (GA)</th>
-                    <th className="py-2.5 px-2 text-right">ĐÁNH GIÁ</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {extractionData.biometrics.map((m) => (
-                    <tr key={m.code} className="hover:bg-slate-50/60 transition-colors">
-                      <td className="py-3 px-2 font-bold text-slate-800">
-                        {m.label}
-                      </td>
-                      <td className="py-3 px-2 text-center font-black text-slate-900">
-                        {m.code === 'EFW'
-                          ? `${m.value.toLocaleString()} ± 120 g`
-                          : `${m.value.toLocaleString()} ${m.unit}`}
-                      </td>
-                      <td className="py-3 px-2 text-center text-slate-500 text-[11px]">
-                        {m.standardRange}
-                      </td>
-                      <td className="py-3 px-2 text-center">
-                        <span className="px-2 py-0.5 rounded text-[10px] font-semibold text-slate-700 bg-slate-100">
-                          {m.percentile}
-                        </span>
-                      </td>
-                      <td className="py-3 px-2 text-right">
-                        <span className="inline-block px-2.5 py-0.5 rounded text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200">
-                          {m.assessment}
-                        </span>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
+            );
+          })()}
 
           {/* Section III: XÉT NGHIỆM HUYẾT HỌC & SINH HÓA NƯỚC TIỂU */}
-          <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs space-y-4">
-            <div className="flex items-center justify-between pb-2 border-b border-slate-100">
-              <h3 className="text-xs font-bold text-slate-900 tracking-wider uppercase">
-                III. XÉT NGHIỆM HUYẾT HỌC &amp; SINH HÓA NƯỚC TIỂU
-              </h3>
-              <span className="text-[10px] font-bold text-amber-800 bg-amber-50 px-2.5 py-0.5 rounded border border-amber-200">
-                1 chỉ số cần chú ý
-              </span>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-              {/* Lab 1: Huyết sắc tố */}
-              <div className="p-3.5 rounded-xl border border-slate-200/80 bg-white space-y-1">
-                <div className="text-[10px] text-slate-500 font-semibold">
-                  Huyết sắc tố (HGB)
+          {(() => {
+            const filledLabs = extractionData.labs.filter((l) =>
+              Boolean(l.value && l.value.trim())
+            );
+            const abnormalLabsCount = filledLabs.filter((l) => l.isAbnormal).length;
+            return (
+              <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs space-y-4">
+                <div className="flex items-center justify-between pb-2 border-b border-slate-100">
+                  <h3 className="text-xs font-bold text-slate-900 tracking-wider uppercase">
+                    III. XÉT NGHIỆM HUYẾT HỌC &amp; SINH HÓA NƯỚC TIỂU
+                  </h3>
+                  {abnormalLabsCount > 0 ? (
+                    <span className="text-[10px] font-bold text-amber-800 bg-amber-50 px-2.5 py-0.5 rounded border border-amber-200">
+                      {abnormalLabsCount} chỉ số cần chú ý
+                    </span>
+                  ) : filledLabs.length > 0 ? (
+                    <span className="text-[10px] font-bold text-emerald-800 bg-emerald-50 px-2.5 py-0.5 rounded border border-emerald-200">
+                      {filledLabs.length}/{extractionData.labs.length} chỉ số đã có
+                    </span>
+                  ) : (
+                    <span className="text-[10px] font-bold text-slate-500 bg-slate-100 px-2.5 py-0.5 rounded border border-slate-200">
+                      0/{extractionData.labs.length} chỉ số đã có
+                    </span>
+                  )}
                 </div>
-                <div className="flex items-baseline justify-between">
-                  <div className="text-sm font-black text-slate-900">
-                    11.8 <span className="text-xs font-normal text-slate-500">g/dL</span>
+
+                {filledLabs.length === 0 ? (
+                  <div className="p-4 rounded-xl bg-slate-50/70 border border-slate-200/80 text-xs text-slate-500 text-center">
+                    Không có chỉ số xét nghiệm huyết học / sinh hóa nước tiểu nào được ghi nhận trên phiếu này.
                   </div>
-                  <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
-                    Ổn định
-                  </span>
-                </div>
-                <div className="text-[10px] text-slate-400">(11.0 - 14.0 g/dL)</div>
-              </div>
-
-              {/* Lab 2: Đường huyết đói */}
-              <div className="p-3.5 rounded-xl border border-slate-200/80 bg-white space-y-1">
-                <div className="text-[10px] text-slate-500 font-semibold">
-                  Đường huyết đói (Glucose)
-                </div>
-                <div className="flex items-baseline justify-between">
-                  <div className="text-sm font-black text-slate-900">
-                    5.4 <span className="text-xs font-normal text-slate-500">mmol/L</span>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                    {filledLabs.map((lab) => (
+                      <div
+                        key={lab.code}
+                        className={`p-3.5 rounded-xl border space-y-1 ${
+                          lab.isAbnormal
+                            ? 'sm:col-span-2 border-amber-300 bg-[#FFFBEB]'
+                            : 'border-slate-200/80 bg-white'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div
+                            className={`text-[10px] font-semibold ${
+                              lab.isAbnormal ? 'text-amber-950 font-bold text-[11px]' : 'text-slate-500'
+                            }`}
+                          >
+                            {lab.label}
+                            {lab.sublabel ? ` (${lab.sublabel})` : ''}
+                          </div>
+                          {lab.status && (
+                            <span
+                              className={`text-[10px] font-bold px-2 py-0.5 rounded ${
+                                lab.isAbnormal
+                                  ? 'text-amber-900 bg-amber-200'
+                                  : 'text-emerald-700 bg-emerald-50 border border-emerald-200'
+                              }`}
+                            >
+                              {lab.status}
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-baseline gap-2">
+                          <div
+                            className={`text-sm font-black ${
+                              lab.isAbnormal ? 'text-base text-amber-950' : 'text-slate-900'
+                            }`}
+                          >
+                            {lab.value}{' '}
+                            {lab.unit && (
+                              <span
+                                className={`text-xs font-normal ${
+                                  lab.isAbnormal ? 'text-amber-900' : 'text-slate-500'
+                                }`}
+                              >
+                                {lab.unit}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                        {lab.normalRange && (
+                          <div
+                            className={`text-[10px] ${
+                              lab.isAbnormal ? 'text-amber-800 font-medium' : 'text-slate-400'
+                            }`}
+                          >
+                            ({lab.normalRange})
+                          </div>
+                        )}
+                      </div>
+                    ))}
                   </div>
-                  <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
-                    Bình thường
-                  </span>
-                </div>
-                <div className="text-[10px] text-slate-400">(4.1 - 5.6 mmol/L)</div>
+                )}
               </div>
-
-              {/* Lab 3: Protein nước tiểu (Highlighted Amber Warning) */}
-              <div className="sm:col-span-2 p-3.5 rounded-xl border border-amber-300 bg-[#FFFBEB] space-y-1">
-                <div className="flex items-center justify-between">
-                  <div className="text-[11px] text-amber-950 font-bold">
-                    Protein nước tiểu (Que nhúng 10 thông số)
-                  </div>
-                  <span className="text-[10px] font-bold text-amber-900 bg-amber-200 px-2 py-0.5 rounded">
-                    Vết nhẹ - Theo dõi
-                  </span>
-                </div>
-                <div className="flex items-baseline gap-2">
-                  <div className="text-base font-black text-amber-950">
-                    0.15 <span className="text-xs font-normal text-amber-900">g/L</span>
-                  </div>
-                  <span className="text-[10px] text-amber-800 font-medium">
-                    [Ngưỡng chuẩn &lt; 0.1 g/L]
-                  </span>
-                </div>
-              </div>
-
-              {/* Lab 4: Độ pH nước tiểu */}
-              <div className="p-3.5 rounded-xl border border-slate-200/80 bg-white space-y-1">
-                <div className="text-[10px] text-slate-500 font-semibold">
-                  Độ pH nước tiểu
-                </div>
-                <div className="flex items-baseline justify-between">
-                  <div className="text-sm font-black text-slate-900">6.5</div>
-                  <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
-                    Bình thường
-                  </span>
-                </div>
-                <div className="text-[10px] text-slate-400">(5.0 - 7.5)</div>
-              </div>
-
-              {/* Lab 5: Bạch cầu niệu */}
-              <div className="p-3.5 rounded-xl border border-slate-200/80 bg-white space-y-1">
-                <div className="text-[10px] text-slate-500 font-semibold">
-                  Bạch cầu niệu (Leukocyte)
-                </div>
-                <div className="flex items-baseline justify-between">
-                  <div className="text-sm font-black text-slate-900">Âm tính (-)</div>
-                  <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
-                    Bình thường
-                  </span>
-                </div>
-                <div className="text-[10px] text-slate-400">Chuẩn: Âm tính</div>
-              </div>
-            </div>
-          </div>
+            );
+          })()}
 
           {/* Section IV: KẾT LUẬN CHUYÊN MÔN & DẶN DÒ ĐIỀU TRỊ */}
           <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs space-y-3">
@@ -398,20 +403,34 @@ export const Step3Approval: React.FC<Step3ApprovalProps> = ({
               </span>
             </div>
 
-            <div className="p-4 bg-slate-50/70 rounded-xl border border-slate-200/80 text-xs text-slate-800 space-y-2 leading-relaxed">
-              <p>
-                <strong>1. Tình trạng thai:</strong>{' '}
-                {extractionData.conclusions.fetalCondition}
-              </p>
-              <p>
-                <strong>2. Lưu ý y mẹ:</strong>{' '}
-                {extractionData.conclusions.maternalNotes}
-              </p>
-              <p>
-                <strong>3. Hẹn tái khám:</strong>{' '}
-                {extractionData.conclusions.followUpAdvice}
-              </p>
-            </div>
+            {!extractionData.conclusions.fetalCondition?.trim() &&
+            !extractionData.conclusions.maternalNotes?.trim() &&
+            !extractionData.conclusions.followUpAdvice?.trim() ? (
+              <div className="p-4 rounded-xl bg-slate-50/70 border border-slate-200/80 text-xs text-slate-500 text-center">
+                Không có kết luận chuyên môn hoặc dặn dò điều trị nào được ghi nhận trên phiếu này.
+              </div>
+            ) : (
+              <div className="p-4 bg-slate-50/70 rounded-xl border border-slate-200/80 text-xs text-slate-800 space-y-2 leading-relaxed">
+                {extractionData.conclusions.fetalCondition?.trim() && (
+                  <p>
+                    <strong>1. Tình trạng thai:</strong>{' '}
+                    {extractionData.conclusions.fetalCondition}
+                  </p>
+                )}
+                {extractionData.conclusions.maternalNotes?.trim() && (
+                  <p>
+                    <strong>2. Lưu ý y mẹ:</strong>{' '}
+                    {extractionData.conclusions.maternalNotes}
+                  </p>
+                )}
+                {extractionData.conclusions.followUpAdvice?.trim() && (
+                  <p>
+                    <strong>3. Hẹn tái khám:</strong>{' '}
+                    {extractionData.conclusions.followUpAdvice}
+                  </p>
+                )}
+              </div>
+            )}
           </div>
         </div>
 
