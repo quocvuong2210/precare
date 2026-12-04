@@ -12,14 +12,14 @@ from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
-from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+from reportlab.platypus import PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 from sqlalchemy.orm import Session
 
 from app.models.analysis_result import AnalysisResult
 from app.models.biometric_data import BiometricData
 from app.models.checkup import Checkup
 from app.models.user import User
-from app.schemas.growth_reference import GrowthStandard
+from app.schemas.growth_reference import BiometricMetric, GrowthStandard
 from app.schemas.trajectory import TrajectoryPoint, TrajectoryResponse
 from app.services.growth_reference_seeder import (
     DEFAULT_VERSION,
@@ -27,6 +27,7 @@ from app.services.growth_reference_seeder import (
     compute_value_from_lms,
     generate_reference_points,
 )
+from app.services.pdf_chart_builder import build_growth_chart_drawing
 from app.services.pregnancy_calculator import format_gestational_age
 from app.services.trajectory_service import get_pregnancy_trajectory
 
@@ -141,6 +142,16 @@ def generate_pregnancy_report_pdf(
         standard=standard,
         version=version,
     )
+    metric_trajectories: Dict[BiometricMetric, TrajectoryResponse] = {"efw": trajectory}
+    for sub_metric in ("bpd", "hc", "ac", "fl"):
+        _, sub_traj = get_pregnancy_trajectory(
+            db=db,
+            pregnancy_profile_id=pregnancy_profile_id,
+            metric=sub_metric,
+            standard=standard,
+            version=version,
+        )
+        metric_trajectories[sub_metric] = sub_traj
 
     patient: Optional[User] = db.query(User).filter(User.id == profile.patient_id).first()
     doctor: Optional[User] = (
@@ -377,10 +388,77 @@ def generate_pregnancy_report_pdf(
         )
     elements.append(Spacer(1, 6))
 
-    # 4. Biometric Trajectory & Delta Table
+    # 3. Main EFW Growth Chart (Page 1)
     elements.append(
         Paragraph(
-            _safe_text("3. BẢNG THEO DÕI SINH TRẮC & DELTA QUỸ ĐẠO TĂNG TRƯỞNG", use_unicode),
+            _safe_text("3. BIỂU ĐỒ QUỸ ĐẠO TĂNG TRƯỞNG CHÍNH (EFW)", use_unicode),
+            section_style,
+        )
+    )
+    efw_chart = build_growth_chart_drawing(
+        trajectory=metric_trajectories["efw"],
+        width=184 * mm,
+        height=78 * mm,
+        font_reg=font_reg,
+        font_bold=font_bold,
+        title="Ước tính cân nặng thai nhi — EFW (g)" if use_unicode else "Estimated Fetal Weight - EFW (g)",
+        compact=False,
+        use_unicode=use_unicode,
+    )
+    elements.append(efw_chart)
+    elements.append(PageBreak())
+
+    # 4. Detailed 4-Metric Charts Grid (Page 2)
+    elements.append(
+        Paragraph(
+            _safe_text("4. BIỂU ĐỒ CHI TIẾT 4 CHỈ SỐ SINH TRẮC VÀNG (BPD, HC, AC, FL)", use_unicode),
+            section_style,
+        )
+    )
+    sub_chart_specs = [
+        ("bpd", "Đường kính lưỡng đỉnh — BPD (mm)" if use_unicode else "Biparietal Diameter - BPD (mm)"),
+        ("hc", "Chu vi vòng đầu — HC (mm)" if use_unicode else "Head Circumference - HC (mm)"),
+        ("ac", "Chu vi vòng bụng — AC (mm)" if use_unicode else "Abdominal Circumference - AC (mm)"),
+        ("fl", "Chiều dài xương đùi — FL (mm)" if use_unicode else "Femur Length - FL (mm)"),
+    ]
+    sub_charts = [
+        build_growth_chart_drawing(
+            trajectory=metric_trajectories[m_key],
+            width=90 * mm,
+            height=76 * mm,
+            font_reg=font_reg,
+            font_bold=font_bold,
+            title=m_title,
+            compact=True,
+            use_unicode=use_unicode,
+        )
+        for m_key, m_title in sub_chart_specs
+    ]
+    charts_grid = Table(
+        [
+            [sub_charts[0], sub_charts[1]],
+            [sub_charts[2], sub_charts[3]],
+        ],
+        colWidths=[92 * mm, 92 * mm],
+    )
+    charts_grid.setStyle(
+        TableStyle(
+            [
+                ("LEFTPADDING", (0, 0), (-1, -1), 1),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 1),
+                ("TOPPADDING", (0, 0), (-1, -1), 2),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
+                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+            ]
+        )
+    )
+    elements.append(charts_grid)
+    elements.append(PageBreak())
+
+    # 5. Biometric Trajectory & Delta Table (Page 3+)
+    elements.append(
+        Paragraph(
+            _safe_text("5. BẢNG THEO DÕI SINH TRẮC & DELTA QUỸ ĐẠO TĂNG TRƯỞNG", use_unicode),
             section_style,
         )
     )
@@ -513,9 +591,83 @@ def generate_pregnancy_report_pdf(
 
     bio_table.setStyle(TableStyle(table_style_cmds))
     elements.append(bio_table)
+    elements.append(Spacer(1, 8))
+
+    # 6. Maternal Vitals & Clinical Notes per Checkup (aligned #idx across all checkups)
+    elements.append(
+        Paragraph(
+            _safe_text("6. BẢNG SINH HIỆU MẸ & GHI CHÚ LÂM SÀNG THEO LẦN KHÁM", use_unicode),
+            section_style,
+        )
+    )
+    vitals_header = [
+        _safe_text("Lần", use_unicode),
+        _safe_text("Ngày khám", use_unicode),
+        _safe_text("Tuổi thai", use_unicode),
+        _safe_text("Cân nặng (kg)", use_unicode),
+        _safe_text("Huyết áp (mmHg)", use_unicode),
+        _safe_text("Ghi chú lâm sàng", use_unicode),
+    ]
+    vitals_rows: List[List[object]] = [vitals_header]
+    for idx, chk in enumerate(checkups, start=1):
+        wt_str = _fmt_num(float(chk.weight_kg), 1) if chk.weight_kg is not None else "-"
+        bp_str = (
+            f"{chk.blood_pressure_systolic}/{chk.blood_pressure_diastolic}"
+            if chk.blood_pressure_systolic is not None and chk.blood_pressure_diastolic is not None
+            else "-"
+        )
+        notes_str = _safe_text(chk.notes, use_unicode) if chk.notes else ("—" if use_unicode else "-")
+        vitals_rows.append(
+            [
+                f"#{idx}",
+                chk.checkup_date.strftime("%d/%m/%Y"),
+                f"{chk.gestational_age_days // 7}w {chk.gestational_age_days % 7}d",
+                wt_str,
+                bp_str,
+                Paragraph(notes_str, small_cell_style),
+            ]
+        )
+
+    if len(vitals_rows) == 1:
+        vitals_rows.append(
+            [
+                "-",
+                "-",
+                "-",
+                "-",
+                "-",
+                _safe_text("Chưa có dữ liệu lần khám", use_unicode),
+            ]
+        )
+
+    vitals_table = Table(
+        vitals_rows,
+        colWidths=[10 * mm, 21 * mm, 16 * mm, 22 * mm, 27 * mm, 88 * mm],
+        repeatRows=1,
+    )
+    vitals_table.setStyle(
+        TableStyle(
+            [
+                ("FONTNAME", (0, 0), (-1, 0), font_bold),
+                ("FONTNAME", (0, 1), (-1, -1), font_reg),
+                ("FONTSIZE", (0, 0), (-1, -1), 7.2),
+                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#275248")),
+                ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+                ("BOX", (0, 0), (-1, -1), 0.5, colors.HexColor("#CBD5E1")),
+                ("INNERGRID", (0, 0), (-1, -1), 0.3, colors.HexColor("#E2E8F0")),
+                ("ALIGN", (0, 0), (4, -1), "CENTER"),
+                ("ALIGN", (5, 0), (5, 0), "CENTER"),
+                ("ALIGN", (5, 1), (5, -1), "LEFT"),
+                ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                ("TOPPADDING", (0, 0), (-1, -1), 4),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+            ]
+        )
+    )
+    elements.append(vitals_table)
     elements.append(Spacer(1, 10))
 
-    # 5. Mandatory Disclaimer & Signature
+    # 7. Mandatory Disclaimer & Signature
     disclaimer_text = (
         latest_analysis.disclaimer_text
         if latest_analysis
