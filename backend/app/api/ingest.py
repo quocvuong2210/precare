@@ -808,13 +808,13 @@ def verify_uploaded_file(
     create_notification(
         db=db,
         user_id=current_user.id,
-        title="Ph? duy?t k?t qu? OCR",
-        content=f"?? ??i chi?u v? ph? duy?t t?i li?u c?n l?m s?ng {db_file.id}.",
+        title="Phê duyệt kết quả OCR",
+        content=f"Đã đối chiếu và phê duyệt tài liệu cận lâm sàng {db_file.id}.",
         notification_type="system",
         commit=True,
     )
     return {
         "success": True,
-        "message": "?? x?c nh?n ph? duy?t t?i li?u c?n l?m s?ng.",
+        "message": "Đã xác nhận phê duyệt tài liệu cận lâm sàng.",
         "data": {"file_id": str(db_file.id), "status": db_file.status, "correction_logged": correction_logged},
     }
