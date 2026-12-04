@@ -261,6 +261,7 @@ def evaluate_and_save_biometric_rules(
     nt_mm: Optional[float] = None,
     afi_cm: Optional[float] = None,
     previous_efw_percentile: Optional[float] = None,
+    skip_if_exists: bool = False,
 ) -> Tuple[AnalysisResult, List[str]]:
     """
     Evaluate a BiometricData record using the 3-level Clinical Rule Engine,
@@ -276,6 +277,19 @@ def evaluate_and_save_biometric_rules(
     )
     if bio is None:
         raise LookupError(f"BiometricData {biometric_data_id} not found.")
+
+    if skip_if_exists:
+        existing = (
+            db.query(AnalysisResult)
+            .filter(
+                AnalysisResult.biometric_data_id == bio.id,
+                AnalysisResult.model_version == RULE_ONLY_MODEL_VERSION,
+            )
+            .order_by(AnalysisResult.analyzed_at.desc())
+            .first()
+        )
+        if existing is not None:
+            return existing, []
 
     ga_days = bio.gestational_age_days
 

@@ -6,6 +6,7 @@ import { ClinicalReportPanel } from '../components/ClinicalReportPanel';
 import { RequestDeletionModal } from '../components/RequestDeletionModal';
 import { VisitTimeline } from '../components/VisitTimeline';
 import { GrowthChartsSection } from '../components/GrowthChartsSection';
+import { PregnancyRuleOverviewPanel } from '../components/PregnancyRuleOverviewPanel';
 import { UploadVerificationWizard } from '../components/ocr-workflow';
 import {
   PregnancyRecordItem,
@@ -778,6 +779,13 @@ export const PatientDetail: React.FC<PatientDetailProps> = ({
                   </div>
                 </div>
               </div>
+
+              {currentRecord && (
+                <PregnancyRuleOverviewPanel
+                  pregnancyProfileId={currentRecord.id}
+                  onViewFullCharts={() => setActiveDetailTab('growth')}
+                />
+              )}
             </>
           )}
 
