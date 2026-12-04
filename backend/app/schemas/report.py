@@ -1,10 +1,12 @@
 from datetime import datetime
-from typing import List
+from typing import List, Literal, Optional
 from uuid import UUID
 from pydantic import BaseModel, Field
 
 from app.schemas.growth_reference import GrowthStandard
 from app.services.growth_reference_seeder import DEFAULT_VERSION
+
+ReportType = Literal["doctor", "patient"]
 
 
 class ReportExportRequest(BaseModel):
@@ -22,6 +24,10 @@ class ReportExportRequest(BaseModel):
         le=86400,
         description="Thời hạn hiệu lực của Pre-signed URL (giây, mặc định 1800s)",
     )
+    report_type: Optional[ReportType] = Field(
+        None,
+        description="Loại mẫu báo cáo ('doctor' cho bác sĩ, 'patient' cho thai phụ; mặc định theo vai trò)",
+    )
 
 
 class ReportExportResponse(BaseModel):
@@ -35,6 +41,7 @@ class ReportExportResponse(BaseModel):
     generated_at: datetime
     standard: GrowthStandard
     lms_version: str
+    report_type: ReportType = "doctor"
 
 
 class ReportHistoryItem(BaseModel):

@@ -18,6 +18,7 @@ from app.schemas.report import (
     ReportExportResponse,
     ReportHistoryItem,
     ReportHistoryListResponse,
+    ReportType,
 )
 from app.services.pdf_report_service import generate_pregnancy_report_pdf
 from app.services.storage_service import storage_service
@@ -26,6 +27,17 @@ from app.services.trajectory_service import get_pregnancy_trajectory
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
+
+
+def _resolve_report_type(current_user: User, requested_type: Optional[ReportType]) -> ReportType:
+    if current_user.role == "pregnant_woman":
+        if requested_type == "doctor":
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Thai phụ chỉ được xuất mẫu báo cáo giản lược dành cho bệnh nhân.",
+            )
+        return "patient"
+    return requested_type or "doctor"
 
 
 @router.get(
@@ -92,6 +104,7 @@ def export_record_pdf(
     current_user: User = Depends(RoleChecker(["doctor", "admin", "pregnant_woman"])),
 ):
     report_id = uuid4()
+    effective_report_type = _resolve_report_type(current_user, payload.report_type)
     try:
         pdf_bytes, trajectory = generate_pregnancy_report_pdf(
             db=db,
@@ -99,6 +112,7 @@ def export_record_pdf(
             report_id=report_id,
             standard=payload.standard,
             version=payload.version,
+            report_type=effective_report_type,
         )
     except LookupError as exc:
         raise HTTPException(
@@ -150,6 +164,7 @@ def export_record_pdf(
         generated_at=datetime.now(timezone.utc),
         standard=payload.standard,
         lms_version=payload.version,
+        report_type=effective_report_type,
     )
 
 
@@ -162,10 +177,12 @@ def download_record_pdf(
     record_id: UUID,
     standard: GrowthStandard = Query("intergrowth_21st"),
     version: str = Query(DEFAULT_VERSION),
+    report_type: Optional[ReportType] = Query(None, description="Loại mẫu báo cáo (doctor | patient)"),
     db: Session = Depends(get_db),
     current_user: User = Depends(RoleChecker(["doctor", "admin", "pregnant_woman"])),
 ):
     report_id = uuid4()
+    effective_report_type = _resolve_report_type(current_user, report_type)
     try:
         pdf_bytes, trajectory = generate_pregnancy_report_pdf(
             db=db,
@@ -173,6 +190,7 @@ def download_record_pdf(
             report_id=report_id,
             standard=standard,
             version=version,
+            report_type=effective_report_type,
         )
     except LookupError as exc:
         raise HTTPException(
