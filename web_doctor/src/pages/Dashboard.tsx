@@ -1,47 +1,62 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   Users,
-  Calendar,
   AlertTriangle,
-  FileText,
+  ScanText,
   RefreshCw,
   Loader2,
+  CheckCircle2,
+  Eye,
+  FileCheck2,
 } from 'lucide-react';
 import { useSettings } from '../context/SettingsContext';
-import {
-  fetchPregnancyProfilesApi,
-  PregnancyRecordItem,
-} from '../services/pregnancyProfile.service';
-import { ingestService } from '../services/ingest.service';
-import { fetchNotifications } from '../services/notification.service';
-import {
-  CheckupTimelineRecord,
-  fetchCheckupHistory,
-} from '../services/checkup.service';
-import { fetchPregnancyTrajectory } from '../services/trajectory.service';
-import { getTodayISO } from '../services/pregnancyCalculator';
+import { fetchDashboardSummary } from '../services/dashboard.service';
 import { DataTable, DataTableColumn } from '../components/ui/DataTable';
+import {
+  UploadVerificationWizard,
+  formatFileSize,
+} from '../components/ocr-workflow';
 
-interface DashboardVisitRow {
+interface AbnormalAlertRow {
   id: string;
   profileId: string;
   patientName: string;
   gestationalAge: string;
+  severity: 'red' | 'yellow';
+  detail: string;
   dateDisplay: string;
-  checkupDate: string;
-  reason: string;
-  ocrStatus: 'confirmed' | 'pending' | 'none';
 }
 
-interface RiskPatientItem {
+interface PendingOcrRow {
   id: string;
-  name: string;
-  detail: string;
+  profileId: string;
+  patientName: string;
+  gestationalAge: string;
+  documentTypeLabel: string;
+  fileName: string;
+  fileSize: string;
+  ocrConfidence: number;
+  doctorPerformer: string;
+  rawStatus: string;
+  receivedAtDisplay: string;
 }
 
 interface DashboardProps {
   onSelectPatient: (id: string) => void;
   onNavigate?: (tab: 'records' | 'results' | 'notifications') => void;
+}
+
+function getDocumentTypeLabel(docType: string, isEn: boolean): string {
+  switch (docType) {
+    case 'blood_test':
+      return isEn ? 'Hematology Lab' : 'Xét nghiệm máu';
+    case 'urinalysis':
+      return isEn ? 'Urinalysis' : 'Xét nghiệm nước tiểu';
+    case 'comprehensive':
+      return isEn ? 'Comprehensive Form' : 'Phiếu khám tổng quát';
+    default:
+      return isEn ? 'Ultrasound Report' : 'Phiếu siêu âm';
+  }
 }
 
 export const Dashboard: React.FC<DashboardProps> = ({
@@ -54,222 +69,165 @@ export const Dashboard: React.FC<DashboardProps> = ({
   const [isLoading, setIsLoading] = useState(true);
   const [totalPatients, setTotalPatients] = useState(0);
   const [activePatientsCount, setActivePatientsCount] = useState(0);
-  const [todayVisitsCount, setTodayVisitsCount] = useState(0);
-  const [pendingAlertsCount, setPendingAlertsCount] = useState(0);
-  const [totalNotificationsCount, setTotalNotificationsCount] = useState(0);
+  const [redAlertsCount, setRedAlertsCount] = useState(0);
+  const [yellowAlertsCount, setYellowAlertsCount] = useState(0);
   const [pendingOcrCount, setPendingOcrCount] = useState(0);
   const [verifiedOcrCount, setVerifiedOcrCount] = useState(0);
-  const [visitRows, setVisitRows] = useState<DashboardVisitRow[]>([]);
-  const [showingTodayOnly, setShowingTodayOnly] = useState(true);
 
-  const [highRiskPatients, setHighRiskPatients] = useState<RiskPatientItem[]>([]);
-  const [monitorPatients, setMonitorPatients] = useState<RiskPatientItem[]>([]);
-  const [normalPatientsCount, setNormalPatientsCount] = useState(0);
+  const [abnormalAlerts, setAbnormalAlerts] = useState<AbnormalAlertRow[]>([]);
+  const [pendingOcrQueue, setPendingOcrQueue] = useState<PendingOcrRow[]>([]);
+  const [verifyingItem, setVerifyingItem] = useState<PendingOcrRow | null>(null);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  const showToast = useCallback((message: string) => {
+    setToastMessage(message);
+    setTimeout(() => setToastMessage(null), 3500);
+  }, []);
 
   const loadDashboardData = useCallback(async () => {
     setIsLoading(true);
     try {
-      const [profilesRes, worklistRes, notificationsRes] = await Promise.allSettled([
-        fetchPregnancyProfilesApi({ page: 1, page_size: 100 }),
-        ingestService.listWorklistQueue({ page: 1, page_size: 100 }),
-        fetchNotifications({ limit: 50, offset: 0 }),
-      ]);
-
-      const profiles: PregnancyRecordItem[] =
-        profilesRes.status === 'fulfilled' ? profilesRes.value.items : [];
-      const totalProf =
-        profilesRes.status === 'fulfilled' ? profilesRes.value.pagination.total_items : 0;
-
-      const activeProfiles = profiles.filter((p) => p.status === 'active');
-      setTotalPatients(totalProf);
-      setActivePatientsCount(activeProfiles.length);
-
-      // Worklist OCR stats
-      const worklistItems =
-        worklistRes.status === 'fulfilled' ? worklistRes.value.items || [] : [];
-      const pendingOcr = worklistItems.filter(
-        (item) => item.status !== 'verified' && item.status !== 'failed'
-      ).length;
-      const verifiedOcr = worklistItems.filter(
-        (item) => item.status === 'verified'
-      ).length;
-      setPendingOcrCount(pendingOcr);
-      setVerifiedOcrCount(verifiedOcr);
-
-      // Notifications / alerts stats
-      if (notificationsRes.status === 'fulfilled') {
-        setPendingAlertsCount(notificationsRes.value.unread_count);
-        setTotalNotificationsCount(notificationsRes.value.total);
-      } else {
-        setPendingAlertsCount(0);
-        setTotalNotificationsCount(0);
-      }
-
-      // Fetch checkups & EFW trajectories for active profiles (capped to 15 for speed)
-      const targetProfiles = activeProfiles.slice(0, 15);
-      const [checkupResults, trajectoryResults] = await Promise.all([
-        Promise.allSettled(
-          targetProfiles.map((p) => fetchCheckupHistory(p.id))
-        ),
-        Promise.allSettled(
-          targetProfiles.slice(0, 10).map((p) =>
-            fetchPregnancyTrajectory(p.id, { metric: 'efw', standard: preferences.default_growth_standard })
-          )
-        ),
-      ]);
-
-      const todayIso = getTodayISO();
-      const allVisitRows: DashboardVisitRow[] = [];
-      const highRiskMap = new Map<string, RiskPatientItem>();
-      const monitorMap = new Map<string, RiskPatientItem>();
-
-      const pendingWorklistByProfile = new Set(
-        worklistItems
-          .filter((w) => w.status !== 'verified' && w.status !== 'failed')
-          .map((w) => w.pregnancy_profile_id)
-      );
-
-      targetProfiles.forEach((profile, idx) => {
-        const res = checkupResults[idx];
-        const visits: CheckupTimelineRecord[] =
-          res?.status === 'fulfilled' ? res.value : [];
-
-        // Check trajectory alerts
-        const trajRes = trajectoryResults[idx];
-        if (trajRes?.status === 'fulfilled') {
-          const traj = trajRes.value;
-          const latestPoint = traj.measurements[traj.measurements.length - 1];
-          if (
-            traj.summary.has_trajectory_drop_alert ||
-            latestPoint?.warning_level === 'red'
-          ) {
-            highRiskMap.set(profile.id, {
-              id: profile.id,
-              name: profile.patientName,
-              detail: traj.summary.has_trajectory_drop_alert
-                ? isEn
-                  ? 'EFW trajectory drop >20 %ile'
-                  : 'Tụt >20 bách phân vị EFW'
-                : isEn
-                  ? 'EFW Red Flag alert'
-                  : 'Cảnh báo Đỏ chỉ số EFW',
-            });
-          } else if (latestPoint?.warning_level === 'yellow') {
-            monitorMap.set(profile.id, {
-              id: profile.id,
-              name: profile.patientName,
-              detail: isEn
-                ? 'EFW borderline (Yellow Flag)'
-                : 'Chỉ số EFW vùng theo dõi (Vàng)',
-            });
-          }
-        }
-
-        // Check latest checkup BP status
-        if (visits.length > 0) {
-          const latestVisit = [...visits].sort((a, b) =>
-            b.checkup_date.localeCompare(a.checkup_date)
-          )[0];
-          const bpStatus = latestVisit.vitals.blood_pressure_status;
-          if (bpStatus === 'crisis' || bpStatus === 'stage1_hypertension') {
-            if (!highRiskMap.has(profile.id)) {
-              highRiskMap.set(profile.id, {
-                id: profile.id,
-                name: profile.patientName,
-                detail: isEn ? 'Hypertension alert' : 'Cảnh báo tăng huyết áp',
-              });
-            }
-          } else if (bpStatus === 'elevated') {
-            if (!highRiskMap.has(profile.id) && !monitorMap.has(profile.id)) {
-              monitorMap.set(profile.id, {
-                id: profile.id,
-                name: profile.patientName,
-                detail: isEn ? 'Elevated blood pressure' : 'Huyết áp tăng nhẹ',
-              });
-            }
-          }
-        }
-
-        visits.forEach((v) => {
-          const dateOnly = v.checkup_date.slice(0, 10);
-          const cleanNote = v.notes
-            ?.replace(/^\[DỮ LIỆU DEMO TIMELINE\]\s*/, '')
-            .trim();
-          const hasPendingOcr = pendingWorklistByProfile.has(profile.id);
-          const ocrStatus: DashboardVisitRow['ocrStatus'] =
-            v.biometric_data?.status === 'verified'
-              ? 'confirmed'
-              : hasPendingOcr || v.biometric_data
-                ? 'pending'
-                : 'none';
-
-          allVisitRows.push({
-            id: v.id,
-            profileId: profile.id,
-            patientName: profile.patientName,
-            gestationalAge:
-              v.gestational_age.formatted ||
-              profile.gestationalAgeFormatted ||
-              profile.gestationalAgeDisplay,
-            dateDisplay: dateOnly.split('-').reverse().join('/'),
-            checkupDate: dateOnly,
-            reason:
-              cleanNote ||
-              (isEn ? 'Routine prenatal checkup' : 'Khám thai định kỳ'),
-            ocrStatus,
-          });
-        });
+      const summary = await fetchDashboardSummary({
+        alerts_limit: 8,
+        queue_limit: 8,
       });
 
-      const todayRows = allVisitRows.filter((r) => r.checkupDate === todayIso);
-      setTodayVisitsCount(todayRows.length);
+      setActivePatientsCount(summary.kpis.active_pregnancies_count);
+      setTotalPatients(summary.kpis.total_pregnancies_count);
+      setRedAlertsCount(summary.kpis.red_alerts_count);
+      setYellowAlertsCount(summary.kpis.yellow_alerts_count);
+      setPendingOcrCount(summary.kpis.pending_ocr_count);
+      setVerifiedOcrCount(summary.kpis.verified_ocr_count);
 
-      if (todayRows.length > 0) {
-        setShowingTodayOnly(true);
-        setVisitRows(todayRows.slice(0, 8));
-      } else {
-        setShowingTodayOnly(false);
-        const recent = [...allVisitRows]
-          .sort((a, b) => b.checkupDate.localeCompare(a.checkupDate))
-          .slice(0, 8);
-        setVisitRows(recent);
-      }
+      const mappedAlerts: AbnormalAlertRow[] = summary.abnormal_alerts.map(
+        (alert) => ({
+          id: alert.pregnancy_profile_id,
+          profileId: alert.pregnancy_profile_id,
+          patientName: alert.patient_name,
+          gestationalAge:
+            alert.gestational_age_formatted ||
+            (isEn ? 'Monitoring' : 'Đang theo dõi'),
+          severity: alert.severity,
+          detail: isEn ? alert.detail_en : alert.detail,
+          dateDisplay: alert.alert_date
+            ? alert.alert_date.split('-').reverse().join('/')
+            : '—',
+        })
+      );
+      setAbnormalAlerts(mappedAlerts);
 
-      const highList = Array.from(highRiskMap.values());
-      const monitorList = Array.from(monitorMap.values()).filter(
-        (m) => !highRiskMap.has(m.id)
+      const mappedOcrQueue: PendingOcrRow[] = summary.pending_ocr_queue.map(
+        (item) => ({
+          id: item.id,
+          profileId: item.pregnancy_profile_id,
+          patientName: item.patient_name,
+          gestationalAge:
+            item.gestational_age_formatted ||
+            (isEn ? 'Monitoring' : 'Đang theo dõi'),
+          documentTypeLabel: getDocumentTypeLabel(item.document_type, isEn),
+          fileName: item.file_name || 'Tai_lieu_kham.pdf',
+          fileSize: item.file_size_bytes
+            ? formatFileSize(item.file_size_bytes)
+            : '—',
+          ocrConfidence:
+            item.ocr_confidence ?? (item.status === 'failed' ? 0 : 98.0),
+          doctorPerformer:
+            item.uploaded_by_name ||
+            (isEn ? 'Ingestion System' : 'Hệ thống tiếp nhận'),
+          rawStatus: item.status,
+          receivedAtDisplay: new Date(item.created_at).toLocaleString(
+            isEn ? 'en-US' : 'vi-VN',
+            {
+              day: '2-digit',
+              month: '2-digit',
+              hour: '2-digit',
+              minute: '2-digit',
+            }
+          ),
+        })
       );
-      setHighRiskPatients(highList);
-      setMonitorPatients(monitorList);
-      setNormalPatientsCount(
-        Math.max(0, activeProfiles.length - highList.length - monitorList.length)
-      );
+      setPendingOcrQueue(mappedOcrQueue);
+    } catch (error) {
+      console.error('[Dashboard] Failed to load dashboard summary:', error);
     } finally {
       setIsLoading(false);
     }
-  }, [isEn, preferences.default_growth_standard]);
+  }, [isEn]);
 
   useEffect(() => {
     void loadDashboardData();
   }, [loadDashboardData]);
 
+  // Open side-by-side OCR verification screen when doctor clicks [Verify]
+  if (verifyingItem) {
+    return (
+      <UploadVerificationWizard
+        pregnancyProfileId={verifyingItem.profileId}
+        patientName={verifyingItem.patientName}
+        gestationalAge={verifyingItem.gestationalAge}
+        initialStep={2}
+        initialReviewFile={{
+          id: verifyingItem.id,
+          name: verifyingItem.fileName,
+          sizeFormatted: verifyingItem.fileSize,
+          ocrConfidence: verifyingItem.ocrConfidence,
+          doctorPerformer: verifyingItem.doctorPerformer,
+          isManualEntry: verifyingItem.rawStatus === 'failed',
+        }}
+        onClose={() => setVerifyingItem(null)}
+        onSaveSuccess={async () => {
+          setVerifyingItem(null);
+          await loadDashboardData();
+          showToast(
+            isEn
+              ? 'Verified and saved electronic record successfully!'
+              : 'Đã đối chiếu và lưu hồ sơ điện tử thành công!'
+          );
+        }}
+        onDeleteSuccess={async () => {
+          setVerifyingItem(null);
+          await loadDashboardData();
+          showToast(
+            isEn
+              ? 'Removed paraclinical document from queue.'
+              : 'Đã xóa phiếu cận lâm sàng khỏi hàng đợi.'
+          );
+        }}
+      />
+    );
+  }
+
+  const totalAlertsCount = redAlertsCount + yellowAlertsCount;
+
   return (
     <div className="space-y-6">
-      {/* Top 4 KPI / Metric Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-        {/* Card 1: Tổng thai phụ quản lý */}
-        <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-sm flex flex-col justify-between hover:shadow-md transition-shadow">
+      {toastMessage && (
+        <div className="fixed top-6 right-6 z-50 flex items-center gap-2.5 px-4 py-3 bg-emerald-900 text-white text-xs font-semibold rounded-xl shadow-lg border border-emerald-700 animate-in fade-in slide-in-from-top-2">
+          <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+          <span>{toastMessage}</span>
+        </div>
+      )}
+
+      {/* Top 3 KPI Cards */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+        {/* KPI 1: Tổng số thai phụ đang theo dõi */}
+        <div
+          onClick={() => onNavigate?.('records')}
+          className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-sm flex flex-col justify-between hover:shadow-md hover:border-teal-200 transition-all cursor-pointer"
+        >
           <div className="flex items-start justify-between">
             <span className="text-sm font-medium text-slate-600">
-              {isEn ? 'Total Managed Patients' : 'Tổng thai phụ quản lý'}
+              {isEn
+                ? 'Active Monitored Pregnancies'
+                : 'Tổng số thai phụ đang theo dõi'}
             </span>
-            <div className="w-10 h-10 rounded-xl bg-teal-50 flex items-center justify-center text-teal-700">
+            <div className="w-10 h-10 rounded-xl bg-teal-50 flex items-center justify-center text-teal-700 shrink-0">
               <Users className="w-5 h-5" />
             </div>
           </div>
           <div className="mt-4">
             <div className="text-3xl font-bold text-slate-800 tracking-tight">
-              {isLoading ? '—' : totalPatients}
+              {isLoading ? '—' : activePatientsCount}
             </div>
             <p className="text-xs font-medium text-teal-600 mt-2">
               {isLoading
@@ -277,76 +235,93 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   ? 'Loading...'
                   : 'Đang tải...'
                 : isEn
-                  ? `${activePatientsCount} active pregnancies`
-                  : `${activePatientsCount} thai kỳ đang theo dõi`}
+                  ? `Out of ${totalPatients} total managed records`
+                  : `Trong tổng số ${totalPatients} hồ sơ quản lý`}
             </p>
           </div>
         </div>
 
-        {/* Card 2: Lượt khám hôm nay */}
-        <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-sm flex flex-col justify-between hover:shadow-md transition-shadow">
+        {/* KPI 2: Số ca có cảnh báo mức độ Cao/Trung bình (Red/Yellow Alerts) */}
+        <div
+          className={`rounded-2xl p-5 border shadow-sm flex flex-col justify-between hover:shadow-md transition-all ${
+            redAlertsCount > 0
+              ? 'bg-[#FFF5F5] border-red-100'
+              : yellowAlertsCount > 0
+                ? 'bg-[#FEFCE8] border-amber-200/80'
+                : 'bg-white border-slate-200/80'
+          }`}
+        >
           <div className="flex items-start justify-between">
-            <span className="text-sm font-medium text-slate-600">
-              {isEn ? "Today's Visits" : 'Lượt khám hôm nay'}
+            <span
+              className={`text-sm font-medium ${
+                redAlertsCount > 0
+                  ? 'text-rose-700'
+                  : yellowAlertsCount > 0
+                    ? 'text-amber-700'
+                    : 'text-slate-600'
+              }`}
+            >
+              {isEn
+                ? 'Red / Yellow Alert Cases'
+                : 'Số ca cảnh báo Cao / Trung bình'}
             </span>
-            <div className="w-10 h-10 rounded-xl bg-teal-50 flex items-center justify-center text-teal-700">
-              <Calendar className="w-5 h-5" />
-            </div>
-          </div>
-          <div className="mt-4">
-            <div className="text-3xl font-bold text-slate-800 tracking-tight">
-              {isLoading ? '—' : todayVisitsCount}
-            </div>
-            <p className="text-xs text-slate-500 mt-2">
-              {isLoading
-                ? isEn
-                  ? 'Loading...'
-                  : 'Đang tải...'
-                : todayVisitsCount > 0
-                  ? isEn
-                    ? 'Recorded today'
-                    : 'Đã ghi nhận trong ngày'
-                  : isEn
-                    ? `${visitRows.length} recent visits below`
-                    : `${visitRows.length} lượt khám gần đây bên dưới`}
-            </p>
-          </div>
-        </div>
-
-        {/* Card 3: Cảnh báo chờ xử lý */}
-        <div className="bg-[#FFF5F5] rounded-2xl p-5 border border-red-100 shadow-sm flex flex-col justify-between hover:shadow-md transition-shadow">
-          <div className="flex items-start justify-between">
-            <span className="text-sm font-medium text-rose-600">
-              {isEn ? 'Pending Alerts' : 'Cảnh báo chờ xử lý'}
-            </span>
-            <div className="w-10 h-10 rounded-xl bg-red-100/70 flex items-center justify-center text-rose-500">
+            <div
+              className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
+                redAlertsCount > 0
+                  ? 'bg-red-100/80 text-rose-600'
+                  : yellowAlertsCount > 0
+                    ? 'bg-amber-100/80 text-amber-600'
+                    : 'bg-slate-100 text-slate-500'
+              }`}
+            >
               <AlertTriangle className="w-5 h-5" />
             </div>
           </div>
           <div className="mt-4">
-            <div className="text-3xl font-bold text-rose-500 tracking-tight">
-              {isLoading ? '—' : pendingAlertsCount}
+            <div
+              className={`text-3xl font-bold tracking-tight ${
+                redAlertsCount > 0
+                  ? 'text-rose-600'
+                  : yellowAlertsCount > 0
+                    ? 'text-amber-600'
+                    : 'text-slate-800'
+              }`}
+            >
+              {isLoading ? '—' : totalAlertsCount}
             </div>
-            <p className="text-xs font-normal text-rose-500/90 mt-2">
+            <p
+              className={`text-xs font-medium mt-2 ${
+                redAlertsCount > 0
+                  ? 'text-rose-600/90'
+                  : yellowAlertsCount > 0
+                    ? 'text-amber-700/90'
+                    : 'text-slate-500'
+              }`}
+            >
               {isLoading
                 ? isEn
                   ? 'Loading...'
                   : 'Đang tải...'
                 : isEn
-                  ? `${totalNotificationsCount} total notifications`
-                  : `Tổng ${totalNotificationsCount} thông báo hệ thống`}
+                  ? `${redAlertsCount} Red (High) · ${yellowAlertsCount} Yellow (Medium)`
+                  : `${redAlertsCount} mức Cao (Đỏ) · ${yellowAlertsCount} mức Trung bình (Vàng)`}
             </p>
           </div>
         </div>
 
-        {/* Card 4: Phiếu OCR chờ xác nhận */}
-        <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-sm flex flex-col justify-between hover:shadow-md transition-shadow">
+        {/* KPI 3: Số phiếu xét nghiệm đang chờ xác nhận OCR (Pending Verification) */}
+        <div
+          onClick={() => onNavigate?.('results')}
+          className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-sm flex flex-col justify-between hover:shadow-md hover:border-teal-200 transition-all cursor-pointer"
+        >
           <div className="flex items-start justify-between">
             <span className="text-sm font-medium text-slate-600">
-              {isEn ? 'OCR Forms Pending Review' : 'Phiếu OCR chờ xác nhận'}
+              {isEn
+                ? 'Pending OCR Verification'
+                : 'Phiếu xét nghiệm chờ xác nhận OCR'}
             </span>
-            <div className="w-10 h-10 rounded-xl bg-teal-50 flex items-center justify-center text-teal-700">
-              <FileText className="w-5 h-5" />
+            <div className="w-10 h-10 rounded-xl bg-amber-50 flex items-center justify-center text-amber-600 shrink-0">
+              <ScanText className="w-5 h-5" />
             </div>
           </div>
           <div className="mt-4">
@@ -366,21 +341,29 @@ export const Dashboard: React.FC<DashboardProps> = ({
         </div>
       </div>
 
-      {/* Main Grid: Lịch khám & Bảng phân loại nguy cơ */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* Left Column: Lịch khám hôm nay / gần đây */}
-        <div className="lg:col-span-8 bg-white rounded-2xl p-6 border border-slate-200/80 shadow-sm">
-          <div className="flex items-center justify-between pb-5 border-b border-slate-100">
-            <div className="flex items-center gap-2.5">
-              <h2 className="text-base font-bold text-slate-800">
-                {showingTodayOnly
-                  ? isEn
-                    ? "Today's Appointments"
-                    : 'Lịch khám hôm nay'
-                  : isEn
-                    ? 'Recent Prenatal Visits'
-                    : 'Lịch khám gần đây'}
-              </h2>
+      {/* Actionable Queues: 2 concise tables */}
+      <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 items-start">
+        {/* Queue 1: Danh sách thai phụ có cảnh báo bất thường gần đây */}
+        <div className="bg-white rounded-2xl p-6 border border-slate-200/80 shadow-sm">
+          <div className="flex items-center justify-between pb-4 border-b border-slate-100">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-8 h-8 rounded-lg bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
+                <AlertTriangle className="w-4 h-4" />
+              </div>
+              <div className="min-w-0">
+                <h2 className="text-base font-bold text-slate-800 truncate">
+                  {isEn
+                    ? 'Recent Abnormal Alerts'
+                    : 'Thai phụ có cảnh báo bất thường gần đây'}
+                </h2>
+                <p className="text-xs text-slate-500 truncate">
+                  {isEn
+                    ? 'Prioritized Red & Yellow clinical alerts for review'
+                    : 'Ưu tiên xem xét các ca cảnh báo Đỏ và Vàng'}
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
               <button
                 type="button"
                 onClick={() => void loadDashboardData()}
@@ -388,187 +371,258 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer disabled:opacity-50"
                 title={isEn ? 'Refresh' : 'Làm mới'}
               >
-                <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
+                <RefreshCw
+                  className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`}
+                />
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate?.('records')}
+                className="text-xs font-semibold text-teal-700 hover:text-teal-800 hover:underline cursor-pointer"
+              >
+                {isEn ? 'View all' : 'Xem tất cả'}
               </button>
             </div>
-            <button
-              type="button"
-              onClick={() => onNavigate?.('records')}
-              className="text-sm font-medium text-teal-700 hover:text-teal-800 hover:underline cursor-pointer"
-            >
-              {isEn ? 'View all' : 'Xem tất cả'}
-            </button>
           </div>
 
           <div className="mt-2">
-            <DataTable<DashboardVisitRow>
-              data={visitRows}
+            <DataTable<AbnormalAlertRow>
+              data={abnormalAlerts}
               rowKey={(item) => item.id}
               minWidthClass="min-w-full"
               tableLayout="auto"
               isLoading={isLoading}
               loadingRows={
                 <tr>
-                  <td colSpan={6} className="py-12">
+                  <td colSpan={4} className="py-12">
                     <div className="flex items-center justify-center gap-2 text-xs text-slate-500">
                       <Loader2 className="w-4 h-4 animate-spin text-teal-700" />
-                      <span>{isEn ? 'Loading visit records...' : 'Đang tải dữ liệu khám...'}</span>
+                      <span>
+                        {isEn
+                          ? 'Loading alerts...'
+                          : 'Đang tải danh sách cảnh báo...'}
+                      </span>
                     </div>
                   </td>
                 </tr>
               }
               emptyMessage={
                 isEn
-                  ? 'No prenatal visits recorded in the database yet.'
-                  : 'Chưa có lượt khám nào được ghi nhận trong cơ sở dữ liệu.'
+                  ? 'No abnormal Red/Yellow alerts detected.'
+                  : 'Hiện chưa ghi nhận ca cảnh báo bất thường nào.'
               }
               columns={[
                 {
                   key: 'patientName',
-                  header: isEn ? 'Full Name' : 'Họ và tên',
-                  cellClassName: 'font-bold text-slate-800 whitespace-nowrap text-sm',
-                  render: (item) => item.patientName,
+                  header: isEn ? 'Patient' : 'Thai phụ',
+                  cellClassName: 'whitespace-nowrap',
+                  render: (item) => (
+                    <div>
+                      <div className="font-bold text-slate-800 text-sm">
+                        {item.patientName}
+                      </div>
+                      <div className="text-xs text-slate-500">
+                        {item.gestationalAge}
+                      </div>
+                    </div>
+                  ),
                 },
                 {
-                  key: 'gestationalAge',
-                  header: isEn ? 'Gestational Age' : 'Tuổi thai',
-                  cellClassName: 'text-slate-600 whitespace-nowrap text-sm',
-                  render: (item) => item.gestationalAge,
-                },
-                {
-                  key: 'dateDisplay',
-                  header: isEn ? 'Visit Date' : 'Ngày khám',
-                  cellClassName: 'text-slate-600 whitespace-nowrap font-medium text-sm',
-                  render: (item) => item.dateDisplay,
-                },
-                {
-                  key: 'ocrStatus',
-                  header: isEn ? 'OCR Status' : 'Trạng thái OCR',
+                  key: 'severity',
+                  header: isEn ? 'Level' : 'Mức độ',
                   cellClassName: 'whitespace-nowrap',
                   render: (item) =>
-                    item.ocrStatus === 'confirmed' ? (
-                      <span className="inline-flex items-center px-3 py-1 rounded-md text-xs font-semibold bg-emerald-100/70 text-emerald-700">
-                        {isEn ? 'Confirmed' : 'Đã xác nhận'}
-                      </span>
-                    ) : item.ocrStatus === 'pending' ? (
-                      <span className="inline-flex items-center px-3 py-1 rounded-md text-xs font-semibold bg-rose-100/70 text-rose-600">
-                        {isEn ? 'Pending' : 'Chờ duyệt'}
+                    item.severity === 'red' ? (
+                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold bg-rose-100/80 text-rose-700">
+                        <span className="w-1.5 h-1.5 rounded-full bg-rose-600" />
+                        {isEn ? 'High (Red)' : 'Cao (Đỏ)'}
                       </span>
                     ) : (
-                      <span className="inline-flex items-center px-3 py-1 rounded-md text-xs font-semibold bg-slate-100 text-slate-600">
-                        {isEn ? 'Direct' : 'Khám trực tiếp'}
+                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold bg-amber-100/80 text-amber-700">
+                        <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
+                        {isEn ? 'Medium (Yellow)' : 'Trung bình (Vàng)'}
+                      </span>
+                    ),
+                },
+                {
+                  key: 'detail',
+                  header: isEn ? 'Alert Detail' : 'Nội dung cảnh báo',
+                  render: (item) => (
+                    <div className="max-w-[200px]">
+                      <div
+                        className="text-xs font-medium text-slate-700 truncate"
+                        title={item.detail}
+                      >
+                        {item.detail}
+                      </div>
+                      <div className="text-[11px] text-slate-400">
+                        {item.dateDisplay}
+                      </div>
+                    </div>
+                  ),
+                },
+                {
+                  key: 'actions',
+                  header: isEn ? 'Action' : 'Thao tác',
+                  align: 'right',
+                  cellClassName: 'whitespace-nowrap',
+                  render: (item) => (
+                    <button
+                      type="button"
+                      onClick={() => onSelectPatient(item.profileId)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-white bg-[#345C59] hover:bg-[#2A4B48] transition-colors shadow-sm cursor-pointer"
+                    >
+                      <Eye className="w-3.5 h-3.5" />
+                      {isEn ? 'Review' : 'Xem hồ sơ'}
+                    </button>
+                  ),
+                },
+              ] as DataTableColumn<AbnormalAlertRow>[]}
+            />
+          </div>
+        </div>
+
+        {/* Queue 2: Hàng đợi phiếu khám mới tải lên chờ xác nhận OCR */}
+        <div className="bg-white rounded-2xl p-6 border border-slate-200/80 shadow-sm">
+          <div className="flex items-center justify-between pb-4 border-b border-slate-100">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-8 h-8 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
+                <FileCheck2 className="w-4 h-4" />
+              </div>
+              <div className="min-w-0">
+                <h2 className="text-base font-bold text-slate-800 truncate">
+                  {isEn
+                    ? 'Pending OCR Verification Queue'
+                    : 'Hàng đợi phiếu khám chờ xác nhận OCR'}
+                </h2>
+                <p className="text-xs text-slate-500 truncate">
+                  {isEn
+                    ? 'Click Verify to compare extracted data with original scan'
+                    : 'Bấm Verify để mở màn hình đối chiếu bản gốc'}
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => void loadDashboardData()}
+                disabled={isLoading}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer disabled:opacity-50"
+                title={isEn ? 'Refresh' : 'Làm mới'}
+              >
+                <RefreshCw
+                  className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`}
+                />
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate?.('results')}
+                className="text-xs font-semibold text-teal-700 hover:text-teal-800 hover:underline cursor-pointer"
+              >
+                {isEn ? 'View all' : 'Xem tất cả'}
+              </button>
+            </div>
+          </div>
+
+          <div className="mt-2">
+            <DataTable<PendingOcrRow>
+              data={pendingOcrQueue}
+              rowKey={(item) => item.id}
+              minWidthClass="min-w-full"
+              tableLayout="auto"
+              isLoading={isLoading}
+              loadingRows={
+                <tr>
+                  <td colSpan={4} className="py-12">
+                    <div className="flex items-center justify-center gap-2 text-xs text-slate-500">
+                      <Loader2 className="w-4 h-4 animate-spin text-teal-700" />
+                      <span>
+                        {isEn
+                          ? 'Loading OCR queue...'
+                          : 'Đang tải hàng đợi phiếu OCR...'}
+                      </span>
+                    </div>
+                  </td>
+                </tr>
+              }
+              emptyMessage={
+                isEn
+                  ? 'All uploaded documents have been verified.'
+                  : 'Tất cả phiếu khám tải lên đã được xác nhận.'
+              }
+              columns={[
+                {
+                  key: 'patientName',
+                  header: isEn ? 'Patient' : 'Thai phụ',
+                  cellClassName: 'whitespace-nowrap',
+                  render: (item) => (
+                    <div>
+                      <div className="font-bold text-slate-800 text-sm">
+                        {item.patientName}
+                      </div>
+                      <div className="text-xs text-slate-500">
+                        {item.gestationalAge}
+                      </div>
+                    </div>
+                  ),
+                },
+                {
+                  key: 'document',
+                  header: isEn ? 'Document' : 'Phiếu khám',
+                  render: (item) => (
+                    <div className="max-w-[180px]">
+                      <div className="text-xs font-semibold text-slate-700 truncate">
+                        {item.documentTypeLabel}
+                      </div>
+                      <div
+                        className="text-[11px] text-slate-400 truncate"
+                        title={item.fileName}
+                      >
+                        {item.fileName} · {item.receivedAtDisplay}
+                      </div>
+                    </div>
+                  ),
+                },
+                {
+                  key: 'status',
+                  header: isEn ? 'OCR Status' : 'Trạng thái',
+                  cellClassName: 'whitespace-nowrap',
+                  render: (item) =>
+                    item.rawStatus === 'failed' ? (
+                      <span className="inline-flex items-center px-2.5 py-1 rounded-md text-xs font-semibold bg-rose-100/70 text-rose-700">
+                        {isEn ? 'Manual Entry' : 'Cần nhập tay'}
+                      </span>
+                    ) : item.rawStatus === 'pending' ||
+                      item.rawStatus === 'processing' ? (
+                      <span className="inline-flex items-center px-2.5 py-1 rounded-md text-xs font-semibold bg-slate-100 text-slate-600">
+                        {isEn ? 'Processing' : 'Đang OCR...'}
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center px-2.5 py-1 rounded-md text-xs font-semibold bg-amber-100/80 text-amber-700">
+                        {isEn
+                          ? `Pending (${item.ocrConfidence.toFixed(0)}%)`
+                          : `Chờ duyệt (${item.ocrConfidence.toFixed(0)}%)`}
                       </span>
                     ),
                 },
                 {
                   key: 'actions',
-                  header: isEn ? 'Action' : 'Hành động',
-                  align: 'center',
+                  header: isEn ? 'Action' : 'Thao tác',
+                  align: 'right',
                   cellClassName: 'whitespace-nowrap',
                   render: (item) => (
                     <button
-                      onClick={() => onSelectPatient(item.profileId)}
-                      className="inline-flex items-center justify-center px-4 py-1.5 rounded-lg text-xs font-medium text-white bg-[#345C59] hover:bg-[#2A4B48] transition-colors shadow-sm cursor-pointer"
+                      type="button"
+                      onClick={() => setVerifyingItem(item)}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 transition-colors shadow-sm cursor-pointer"
                     >
-                      {isEn ? 'View Profile' : 'Xem hồ sơ'}
+                      <FileCheck2 className="w-3.5 h-3.5" />
+                      Verify
                     </button>
                   ),
                 },
-              ] as DataTableColumn<DashboardVisitRow>[]}
+              ] as DataTableColumn<PendingOcrRow>[]}
             />
-          </div>
-        </div>
-
-        {/* Right Column: Bảng phân loại nguy cơ */}
-        <div className="lg:col-span-4 bg-white rounded-2xl p-6 border border-slate-200/80 shadow-sm space-y-4">
-          <h2 className="text-base font-bold text-slate-800">
-            {isEn ? 'Risk Classification' : 'Bảng phân loại nguy cơ'}
-          </h2>
-
-          <div className="space-y-3.5 pt-1">
-            {/* 1. Nguy cơ cao */}
-            <div className="bg-[#FEF2F2] border border-rose-200/70 rounded-xl p-4 space-y-1.5">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <span className="w-2.5 h-2.5 rounded-full bg-rose-500 inline-block shrink-0"></span>
-                  <span className="text-xs font-bold text-rose-600 tracking-tight">
-                    {isEn ? 'HIGH RISK (URGENT)' : 'NGUY CƠ CAO (CẤP BÁCH)'}
-                  </span>
-                </div>
-                <span className="text-xs font-bold text-rose-600">{highRiskPatients.length}</span>
-              </div>
-              {highRiskPatients.length === 0 ? (
-                <p className="text-xs text-slate-600 leading-relaxed pl-4.5">
-                  {isEn ? 'No high-risk alerts currently.' : 'Hiện chưa có ca nguy cơ cao.'}
-                </p>
-              ) : (
-                <ul className="space-y-1 pl-4.5 pt-1">
-                  {highRiskPatients.slice(0, 3).map((p) => (
-                    <li key={p.id} className="text-xs text-slate-700">
-                      <button
-                        type="button"
-                        onClick={() => onSelectPatient(p.id)}
-                        className="font-semibold text-rose-700 hover:underline cursor-pointer"
-                      >
-                        {p.name}
-                      </button>{' '}
-                      — <span className="text-slate-600">{p.detail}</span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-
-            {/* 2. Cần theo dõi sát */}
-            <div className="bg-[#FEFCE8] border border-amber-200/70 rounded-xl p-4 space-y-1.5">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <span className="w-2.5 h-2.5 rounded-full bg-amber-500 inline-block shrink-0"></span>
-                  <span className="text-xs font-bold text-amber-600 tracking-tight">
-                    {isEn ? 'CLOSE MONITORING' : 'CẦN THEO DÕI SÁT'}
-                  </span>
-                </div>
-                <span className="text-xs font-bold text-amber-600">{monitorPatients.length}</span>
-              </div>
-              {monitorPatients.length === 0 ? (
-                <p className="text-xs text-slate-600 leading-relaxed pl-4.5">
-                  {isEn ? 'No borderline cases currently.' : 'Hiện chưa có ca cần theo dõi sát.'}
-                </p>
-              ) : (
-                <ul className="space-y-1 pl-4.5 pt-1">
-                  {monitorPatients.slice(0, 3).map((p) => (
-                    <li key={p.id} className="text-xs text-slate-700">
-                      <button
-                        type="button"
-                        onClick={() => onSelectPatient(p.id)}
-                        className="font-semibold text-amber-700 hover:underline cursor-pointer"
-                      >
-                        {p.name}
-                      </button>{' '}
-                      — <span className="text-slate-600">{p.detail}</span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-
-            {/* 3. Bình thường / Khỏe mạnh */}
-            <div className="bg-[#F0FDF4] border border-emerald-200/70 rounded-xl p-4 space-y-1.5">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 inline-block shrink-0"></span>
-                  <span className="text-xs font-bold text-emerald-600 tracking-tight">
-                    {isEn ? 'NORMAL / HEALTHY' : 'BÌNH THƯỜNG / KHỎE MẠNH'}
-                  </span>
-                </div>
-                <span className="text-xs font-bold text-emerald-600">{normalPatientsCount}</span>
-              </div>
-              <p className="text-xs text-slate-600 leading-relaxed pl-4.5">
-                {isEn
-                  ? `${normalPatientsCount} active pregnancies with stable trajectory.`
-                  : `${normalPatientsCount} thai kỳ đang phát triển ổn định.`}
-              </p>
-            </div>
           </div>
         </div>
       </div>

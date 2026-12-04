@@ -26,6 +26,7 @@ from app.api.notifications import router as notifications_router
 from app.models.user_preference import UserPreference
 from app.api.preferences import router as preferences_router
 from app.api.admin import router as admin_router
+from app.api.dashboard import router as dashboard_router
   
 
 # Initialize database tables
@@ -98,6 +99,9 @@ app.include_router(preferences_router, prefix="/api/v1/preferences", tags=["User
 
 # Admin Portal Routes
 app.include_router(admin_router, prefix="/api/v1/admin", tags=["Admin Portal"])
+
+# Doctor Dashboard Summary Routes
+app.include_router(dashboard_router, prefix="/api/v1/dashboard", tags=["Doctor Dashboard"])
 
 
 @app.get("/", tags=["System"])
