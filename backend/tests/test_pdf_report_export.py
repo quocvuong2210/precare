@@ -237,3 +237,132 @@ def test_export_record_pdf_api_minio_upload_and_idor(db_session, monkeypatch):
             current_user=doctor,
         )
     assert exc_503.value.status_code == 503
+
+
+def test_pdf_report_contains_all_5_charts_percentile_labels_and_maternal_vitals(db_session):
+    import pymupdf
+
+    doctor, patient, _, profile = _seed_clinical_record(db_session)
+
+    # Add a vitals-only checkup without BiometricData
+    vitals_only_chk = Checkup(
+        id=uuid.uuid4(),
+        pregnancy_profile_id=profile.id,
+        doctor_id=doctor.id,
+        checkup_date=date(2026, 7, 15),
+        gestational_age_days=196,
+        weight_kg=Decimal("58.5"),
+        blood_pressure_systolic=115,
+        blood_pressure_diastolic=75,
+        notes="Kham thai dinh ky - chua sieu am",
+        is_deleted=False,
+    )
+    db_session.add(vitals_only_chk)
+    db_session.commit()
+
+    pdf_bytes, _ = generate_pregnancy_report_pdf(
+        db=db_session,
+        pregnancy_profile_id=profile.id,
+        report_id=uuid.uuid4(),
+        standard="intergrowth_21st",
+        version=DEFAULT_VERSION,
+    )
+
+    doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+    try:
+        assert doc.page_count >= 3
+        full_text = "\n".join(page.get_text("text") for page in doc)
+    finally:
+        doc.close()
+
+    for token in ("EFW", "BPD", "HC", "AC", "FL", "P97", "P90", "P50", "P10", "P3"):
+        assert token in full_text
+
+    assert "58.5" in full_text
+    assert "115/75" in full_text
+    assert "Kham thai dinh ky - chua sieu am" in full_text
+    assert "#1" in full_text
+    assert "#2" in full_text
+
+
+def test_pdf_report_handles_zero_checkups_cleanly(db_session):
+    import pymupdf
+
+    doctor = User(
+        id=uuid.uuid4(),
+        email="doc.empty@precare.vn",
+        password_hash="hashed",
+        full_name="BS. Empty",
+        role="doctor",
+        is_active=True,
+    )
+    patient = User(
+        id=uuid.uuid4(),
+        email="pat.empty@precare.vn",
+        password_hash="hashed",
+        full_name="Patient Empty",
+        role="pregnant_woman",
+        is_active=True,
+    )
+    db_session.add_all([doctor, patient])
+    db_session.commit()
+
+    profile = PregnancyProfile(
+        id=uuid.uuid4(),
+        patient_id=patient.id,
+        primary_doctor_id=doctor.id,
+        lmp=date(2026, 2, 1),
+        edd=date(2026, 11, 8),
+        status="active",
+    )
+    db_session.add(profile)
+    db_session.commit()
+
+    pdf_bytes, _ = generate_pregnancy_report_pdf(
+        db=db_session,
+        pregnancy_profile_id=profile.id,
+        report_id=uuid.uuid4(),
+        standard="intergrowth_21st",
+        version=DEFAULT_VERSION,
+    )
+    doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+    try:
+        assert doc.page_count >= 3
+    finally:
+        doc.close()
+
+
+def test_pdf_report_escapes_xml_special_chars_in_notes(db_session):
+    import pymupdf
+
+    doctor, _, _, profile = _seed_clinical_record(db_session)
+    special_notes = "EFW<P10 & AFI<5cm (fetal<3rd)"
+    chk = Checkup(
+        id=uuid.uuid4(),
+        pregnancy_profile_id=profile.id,
+        doctor_id=doctor.id,
+        checkup_date=date(2026, 7, 25),
+        gestational_age_days=205,
+        weight_kg=Decimal("59.0"),
+        blood_pressure_systolic=110,
+        blood_pressure_diastolic=70,
+        notes=special_notes,
+        is_deleted=False,
+    )
+    db_session.add(chk)
+    db_session.commit()
+
+    pdf_bytes, _ = generate_pregnancy_report_pdf(
+        db=db_session,
+        pregnancy_profile_id=profile.id,
+        report_id=uuid.uuid4(),
+        standard="intergrowth_21st",
+        version=DEFAULT_VERSION,
+    )
+    doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+    try:
+        full_text = "\n".join(page.get_text("text") for page in doc)
+    finally:
+        doc.close()
+
+    assert "EFW<P10 & AFI<5cm (fetal<3rd)" in full_text
