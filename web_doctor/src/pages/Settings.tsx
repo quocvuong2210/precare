@@ -1,4 +1,9 @@
 import React, { useEffect, useState } from 'react';
+import {
+  PASSWORD_INPUT_PROPS,
+  preventPasswordSpaceKeyDown,
+  sanitizePasswordInput,
+} from '../lib/passwordInput';
 import { createPortal } from 'react-dom';
 import {
   Activity,
@@ -545,22 +550,28 @@ export const Settings: React.FC = () => {
           <input
             type="password"
             value={currentPassword}
-            onChange={(e) => setCurrentPassword(e.target.value)}
+            onKeyDown={preventPasswordSpaceKeyDown}
+            onChange={(e) => setCurrentPassword(sanitizePasswordInput(e.target.value))}
             placeholder={t('settings.account.currentPass')}
+            {...PASSWORD_INPUT_PROPS}
             className="rounded-xl border border-slate-200 px-3.5 py-2.5 text-xs text-slate-800 focus:border-[#275248] focus:outline-none"
           />
           <input
             type="password"
             value={newPassword}
-            onChange={(e) => setNewPassword(e.target.value)}
+            onKeyDown={preventPasswordSpaceKeyDown}
+            onChange={(e) => setNewPassword(sanitizePasswordInput(e.target.value))}
             placeholder={t('settings.account.newPass')}
+            {...PASSWORD_INPUT_PROPS}
             className="rounded-xl border border-slate-200 px-3.5 py-2.5 text-xs text-slate-800 focus:border-[#275248] focus:outline-none"
           />
           <input
             type="password"
             value={confirmPassword}
-            onChange={(e) => setConfirmPassword(e.target.value)}
+            onKeyDown={preventPasswordSpaceKeyDown}
+            onChange={(e) => setConfirmPassword(sanitizePasswordInput(e.target.value))}
             placeholder={t('settings.account.confirmPass')}
+            {...PASSWORD_INPUT_PROPS}
             className="rounded-xl border border-slate-200 px-3.5 py-2.5 text-xs text-slate-800 focus:border-[#275248] focus:outline-none"
           />
           <div className="sm:col-span-3 flex justify-end">
