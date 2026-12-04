@@ -42,6 +42,10 @@ class InternalAnalysisResponse(BaseModel):
     rule_version: Optional[str] = None
     model_version: Optional[str] = None
     analysis_result_id: Optional[UUID] = None
+    disclaimer_text: str = (
+        "Kết quả phân tích từ hệ thống hỗ trợ ra quyết định lâm sàng PreCare. "
+        "Bác sĩ chuyên khoa giữ quyền chẩn đoán cuối cùng."
+    )
     details: Dict[str, Any] = Field(default_factory=dict)
 
 

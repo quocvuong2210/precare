@@ -25,12 +25,16 @@ from app.models.biometric_data import BiometricData
 from app.schemas.analysis import FallbackMode, WarningLevel
 from app.services.notification_service import notify_doctors
 from app.services.clinical_rule_engine import (
-    MANDATORY_DISCLAIMER,
     RULE_ONLY_MODEL_VERSION,
     RULES_VERSION,
     _evaluate_metric_with_fallback,
     evaluate_rules_3_level,
     get_causal_previous_efw_percentile,
+)
+from app.services.safety_text_filter import (
+    MANDATORY_DISCLAIMER,
+    enforce_mandatory_disclaimer,
+    sanitize_clinical_text,
 )
 
 logger = logging.getLogger(__name__)
@@ -273,6 +277,17 @@ def fuse_and_save_analysis_result(
             "Vui lòng liên hệ cơ sở y tế theo lịch hẹn hoặc khi có dấu hiệu bất thường."
         )
 
+    doctor_exp = sanitize_clinical_text(
+        doctor_exp,
+        audience="doctor",
+        fallback_text=rule_summary.explanation_doctor,
+    ).sanitized_text
+    patient_exp = sanitize_clinical_text(
+        patient_exp,
+        audience="patient",
+        fallback_text=rule_summary.explanation_patient,
+    ).sanitized_text
+
     record = AnalysisResult(
         pregnancy_profile_id=bio.pregnancy_profile_id,
         checkup_id=bio.checkup_id,
@@ -293,7 +308,7 @@ def fuse_and_save_analysis_result(
         warning_level=fusion.final_warning_level,
         explanation_doctor=doctor_exp,
         explanation_patient=patient_exp,
-        disclaimer_text=MANDATORY_DISCLAIMER,
+        disclaimer_text=enforce_mandatory_disclaimer(),
     )
     db.add(record)
     db.commit()

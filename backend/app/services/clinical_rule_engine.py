@@ -15,13 +15,14 @@ from sqlalchemy.orm import Session
 from app.models.analysis_result import AnalysisResult
 from app.models.biometric_data import BiometricData
 from app.services.growth_reference_service import evaluate_biometric_zscore
+from app.services.safety_text_filter import (
+    MANDATORY_DISCLAIMER,
+    enforce_mandatory_disclaimer,
+    sanitize_clinical_text,
+)
 
 RULES_VERSION = "hadlock-intergrowth-v1.0"
 RULE_ONLY_MODEL_VERSION = "rule-engine-only"
-MANDATORY_DISCLAIMER = (
-    "Kết quả phân tích từ hệ thống hỗ trợ ra quyết định lâm sàng PreCare. "
-    "Bác sĩ chuyên khoa giữ quyền chẩn đoán cuối cùng."
-)
 
 _WARNING_ANOMALY_PROB: Dict[str, float] = {
     "green": 0.05,
