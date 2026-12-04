@@ -1,9 +1,12 @@
 import { GrowthStandard } from './trajectory.types';
 
+export type ReportType = 'doctor' | 'patient';
+
 export interface ReportExportRequest {
   standard: GrowthStandard;
   version?: string;
   expires_in_seconds?: number;
+  report_type?: ReportType;
 }
 
 export interface ReportExportResponse {
@@ -17,6 +20,7 @@ export interface ReportExportResponse {
   generated_at: string;
   standard: GrowthStandard;
   lms_version: string;
+  report_type?: ReportType;
 }
 
 export interface ReportHistoryItem {

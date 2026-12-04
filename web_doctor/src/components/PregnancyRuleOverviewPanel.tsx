@@ -17,6 +17,8 @@ import {
 import { fetchCheckupHistory } from '../services/checkup.service';
 import { fetchPregnancyTrajectory } from '../services/trajectory.service';
 import { TrajectoryChart } from './TrajectoryChart';
+import { MedicalDisclaimerBanner } from './MedicalDisclaimerBanner';
+import { enforceMandatoryDisclaimer, sanitizeClinicalDisplayText } from '../lib/clinicalSafety';
 import type { ClinicalRuleEvaluateResponse } from '../types/clinicalRule.types';
 import type { BiometricMetric, TrajectoryResponse } from '../types/trajectory.types';
 
@@ -425,11 +427,11 @@ export const PregnancyRuleOverviewPanel: React.FC<
               </div>
 
               <p className="text-xs font-medium leading-relaxed">
-                {latestEvaluation.explanation_doctor}
+                {sanitizeClinicalDisplayText(latestEvaluation.explanation_doctor, isEn)}
               </p>
 
               <p className="text-[11px] opacity-75 mt-2">
-                {latestEvaluation.disclaimer_text}
+                {enforceMandatoryDisclaimer(latestEvaluation.disclaimer_text, isEn)}
               </p>
             </div>
 
@@ -587,6 +589,8 @@ export const PregnancyRuleOverviewPanel: React.FC<
           />
         )}
       </div>
+
+      <MedicalDisclaimerBanner compact />
     </div>
   );
 };
