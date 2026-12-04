@@ -17,6 +17,10 @@ from app.services.safety_fusion_service import (
     normalize_warning_level,
     resolve_version_traceability,
 )
+from app.services.safety_text_filter import (
+    enforce_mandatory_disclaimer,
+    sanitize_clinical_text,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -61,6 +65,22 @@ def _parse_analysis_service_response(
         fallback_mode=fallback_mode,
     )
 
+    sanitized_details = dict(data) if isinstance(data, dict) else {}
+    if isinstance(sanitized_details.get("explanation_doctor"), str):
+        sanitized_details["explanation_doctor"] = sanitize_clinical_text(
+            sanitized_details["explanation_doctor"],
+            audience="doctor",
+            fallback_text="Các chỉ số cần được bác sĩ sản khoa đánh giá trực tiếp.",
+        ).sanitized_text
+    if isinstance(sanitized_details.get("explanation_patient"), str):
+        sanitized_details["explanation_patient"] = sanitize_clinical_text(
+            sanitized_details["explanation_patient"],
+            audience="patient",
+            fallback_text="Mẹ vui lòng trao đổi trực tiếp với bác sĩ sản khoa để được tư vấn cụ thể.",
+        ).sanitized_text
+    disclaimer = enforce_mandatory_disclaimer(sanitized_details.get("disclaimer_text"))
+    sanitized_details["disclaimer_text"] = disclaimer
+
     return InternalAnalysisResponse(
         warning_level=fusion.final_warning_level,
         rule_warning_level=fusion.rule_warning_level,
@@ -72,7 +92,8 @@ def _parse_analysis_service_response(
         diagnostic_notice=diagnostic_notice,
         rule_version=trace.rules_version,
         model_version=trace.model_version,
-        details=data,
+        disclaimer_text=disclaimer,
+        details=sanitized_details,
     )
 
 

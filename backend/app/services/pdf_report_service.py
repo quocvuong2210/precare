@@ -31,6 +31,7 @@ from app.services.growth_reference_seeder import (
 )
 from app.services.pdf_chart_builder import build_growth_chart_drawing
 from app.services.pregnancy_calculator import format_gestational_age
+from app.services.safety_text_filter import enforce_mandatory_disclaimer
 from app.services.trajectory_service import get_pregnancy_trajectory
 
 
@@ -684,10 +685,8 @@ def generate_pregnancy_report_pdf(
     elements.append(Spacer(1, 10))
 
     # 7. Mandatory Disclaimer & Signature
-    disclaimer_text = (
-        latest_analysis.disclaimer_text
-        if latest_analysis
-        else "Lưu ý y khoa: Báo cáo được tổng hợp tự động nhằm hỗ trợ quyết định lâm sàng, không thay thế thăm khám trực tiếp và chẩn đoán của bác sĩ sản khoa."
+    disclaimer_text = enforce_mandatory_disclaimer(
+        latest_analysis.disclaimer_text if latest_analysis else None
     )
     elements.append(Paragraph(_safe_para_text(disclaimer_text, use_unicode), disclaimer_style))
     elements.append(Spacer(1, 12))
@@ -1118,10 +1117,8 @@ def generate_patient_report_pdf(
     elements.append(Spacer(1, 10))
 
     # 6. Mandatory Disclaimer
-    disclaimer_text = (
-        latest_analysis.disclaimer_text
-        if latest_analysis
-        else "Lưu ý y khoa: Sổ theo dõi được tổng hợp nhằm hỗ trợ mẹ bầu theo dõi thai kỳ, không thay thế thăm khám trực tiếp và tư vấn của bác sĩ sản khoa."
+    disclaimer_text = enforce_mandatory_disclaimer(
+        latest_analysis.disclaimer_text if latest_analysis else None
     )
     elements.append(Paragraph(_safe_para_text(disclaimer_text, use_unicode), disclaimer_style))
 
