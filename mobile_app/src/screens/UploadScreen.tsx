@@ -26,6 +26,8 @@ import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
 import type { CompositeScreenProps } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 
+import ScreenHeader from '../components/ScreenHeader';
+import { useAppSettings } from '../context/AppSettingsContext';
 import { colors } from '../theme/colors';
 import type { MainTabParamList } from '../navigation/MainTabs';
 import type { UploadStackParamList } from '../navigation/UploadNavigator';
@@ -1048,6 +1050,8 @@ function isImageItem(item: UploadItem): boolean {
 }
 
 export default function UploadScreen({ navigation }: Props) {
+  const { preferences, theme, fontStyle } = useAppSettings();
+  const isEn = preferences.language === 'en';
   const [items, setItems] = useState<UploadItem[]>([]);
   const [loadingStorage, setLoadingStorage] = useState(true);
   const [savingToDb, setSavingToDb] = useState(false);
@@ -1974,70 +1978,87 @@ export default function UploadScreen({ navigation }: Props) {
     : SEVERITY_THEME.normal;
 
   return (
-    <SafeAreaView style={styles.flex} edges={['top']}>
-      <StatusBar style="dark" />
+    <SafeAreaView style={[styles.flex, { backgroundColor: theme.surface }]} edges={['top']}>
+      <StatusBar style={preferences.darkMode ? 'light' : 'dark'} />
 
-      <View style={styles.header}>
-        <Pressable style={styles.headerButton} onPress={() => navigation.navigate('Home')}>
-          <Ionicons name="arrow-back" size={18} color={colors.navy} />
-        </Pressable>
-
-        <Text style={styles.headerTitle}>Tải lên & Đối chiếu phiếu khám</Text>
-
-        <Pressable style={styles.headerButton} onPress={openChooser}>
-          <Ionicons name="add" size={20} color={colors.navy} />
-        </Pressable>
-      </View>
+      <ScreenHeader
+        title={isEn ? 'Upload & Review Scans' : 'Tải lên & Đối chiếu phiếu khám'}
+        onBack={() => navigation.navigate('Home')}
+        rightIcon="add"
+        onRightPress={openChooser}
+        rightAccessibilityLabel={isEn ? 'Upload document' : 'Tải tài liệu lên'}
+      />
 
       <ScrollView
+        style={{ backgroundColor: theme.background }}
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
       >
-        <Pressable style={styles.dropZone} onPress={openChooser}>
-          <View style={styles.cameraCircle}>
+        <Pressable
+          style={[styles.dropZone, { backgroundColor: theme.surface, borderColor: colors.primary }]}
+          onPress={openChooser}
+        >
+          <View style={[styles.cameraCircle, { backgroundColor: theme.tealSoft }]}>
             <Ionicons name="cloud-upload-outline" size={28} color={colors.primary} />
           </View>
 
-          <Text style={styles.dropTitle}>Chụp ảnh hoặc tải lên phiếu khám (PDF/Ảnh)</Text>
-          <Text style={styles.dropSub}>
-            Hỗ trợ tải đơn lẻ hoặc tải hàng loạt (Batch Upload) • Đồng bộ trực tiếp vào Database
+          <Text style={[styles.dropTitle, fontStyle(15.5, { lineHeight: 22, min: 14, max: 18.5 }), { color: theme.text }]}>
+            {isEn ? 'Take a photo or upload scan (PDF/Image)' : 'Chụp ảnh hoặc tải lên phiếu khám (PDF/Ảnh)'}
+          </Text>
+          <Text style={[styles.dropSub, fontStyle(13, { lineHeight: 19, min: 12, max: 15.5 }), { color: theme.muted }]}>
+            {isEn
+              ? 'Supports single or batch upload • Synced directly to Database'
+              : 'Hỗ trợ tải đơn lẻ hoặc tải hàng loạt (Batch Upload) • Đồng bộ trực tiếp vào Database'}
           </Text>
 
           <View style={styles.uploadBtnRow}>
             <Pressable style={styles.chooseButton} onPress={openChooser}>
-              <Ionicons name="document-attach-outline" size={15} color={colors.white} />
-              <Text style={styles.chooseText}>Tải lên đơn lẻ</Text>
+              <Ionicons name="document-attach-outline" size={16} color={colors.white} />
+              <Text style={[styles.chooseText, fontStyle(13.5, { min: 12.5, max: 16 })]}>
+                {isEn ? 'Single upload' : 'Tải lên đơn lẻ'}
+              </Text>
             </Pressable>
 
-            <Pressable style={styles.batchButton} onPress={pickAndUploadBatch}>
-              <Ionicons name="documents-outline" size={15} color={colors.primaryDark} />
-              <Text style={styles.batchButtonText}>Tải hàng loạt (Batch)</Text>
+            <Pressable
+              style={[styles.batchButton, { backgroundColor: theme.tealSoft, borderColor: colors.primary }]}
+              onPress={pickAndUploadBatch}
+            >
+              <Ionicons name="documents-outline" size={16} color={theme.tealText} />
+              <Text style={[styles.batchButtonText, fontStyle(13.5, { min: 12.5, max: 16 }), { color: theme.tealText }]}>
+                {isEn ? 'Batch upload' : 'Tải hàng loạt (Batch)'}
+              </Text>
             </Pressable>
           </View>
         </Pressable>
 
         {!!batchProgressText && (
-          <View style={styles.batchBanner}>
-            <ActivityIndicator size="small" color="#0F766E" />
-            <Text style={styles.batchBannerText}>{batchProgressText}</Text>
+          <View style={[styles.batchBanner, { backgroundColor: theme.tealSoft, borderColor: theme.tealBorder }]}>
+            <ActivityIndicator size="small" color={theme.tealText} />
+            <Text style={[styles.batchBannerText, fontStyle(13.5, { lineHeight: 19, min: 12.5, max: 16 }), { color: theme.tealText }]}>
+              {batchProgressText}
+            </Text>
           </View>
         )}
 
-        <Text style={styles.sectionTitle}>
-          Tài liệu & Kết quả đã lưu ({items.length})
+        <Text style={[styles.sectionTitle, fontStyle(16, { min: 14.5, max: 19 }), { color: theme.text }]}>
+          {isEn ? `Documents & Saved Results (${items.length})` : `Tài liệu & Kết quả đã lưu (${items.length})`}
         </Text>
 
         {loadingStorage ? (
-          <View style={styles.emptyBox}>
+          <View style={[styles.emptyBox, { backgroundColor: theme.surface, borderColor: theme.border }]}>
             <ActivityIndicator size="small" color={colors.primary} />
-            <Text style={styles.emptyText}>Đang đồng bộ danh sách tài liệu từ Database...</Text>
+            <Text style={[styles.emptyText, fontStyle(14, { lineHeight: 20, min: 13, max: 16.5 }), { color: theme.muted }]}>
+              {isEn ? 'Syncing documents from Database...' : 'Đang đồng bộ danh sách tài liệu từ Database...'}
+            </Text>
           </View>
         ) : items.length === 0 ? (
-          <View style={styles.emptyBox}>
-            <Ionicons name="document-outline" size={32} color="#94A3B8" />
-            <Text style={styles.emptyText}>
-              Chưa có phiếu khám nào. Hãy chụp ảnh phiếu khám, tải file PDF hoặc bấm "Nhập kết quả thủ công".
+          <View style={[styles.emptyBox, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+            <Ionicons name="document-outline" size={32} color={theme.muted} />
+            <Text style={[styles.emptyText, fontStyle(14, { lineHeight: 20, min: 13, max: 16.5 }), { color: theme.muted }]}>
+              {isEn
+                ? 'No scan documents yet. Capture a photo, upload a PDF, or tap "Manual result entry".'
+                : 'Chưa có phiếu khám nào. Hãy chụp ảnh phiếu khám, tải file PDF hoặc bấm "Nhập kết quả thủ công".'}
             </Text>
           </View>
         ) : (
@@ -2048,9 +2069,9 @@ export default function UploadScreen({ navigation }: Props) {
             const hasImagePreview = Boolean(previewSourceUri) && isImageItem(item);
 
             return (
-              <View key={item.id} style={styles.itemCard}>
+              <View key={item.id} style={[styles.itemCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
                 <View style={styles.itemHeaderRow}>
-                  <View style={[styles.fileIcon, isPdf && { backgroundColor: '#FEF2F2' }]}>
+                  <View style={[styles.fileIcon, { backgroundColor: isPdf ? theme.dangerBackground : theme.tealSoft }]}>
                     <Ionicons
                       name={
                         hasImagePreview
@@ -2060,41 +2081,41 @@ export default function UploadScreen({ navigation }: Props) {
                           : 'document-text-outline'
                       }
                       size={18}
-                      color={isPdf ? '#EF4444' : colors.primary}
+                      color={isPdf ? theme.danger : colors.primary}
                     />
                   </View>
 
                   <View style={styles.itemInfo}>
-                    <Text style={styles.itemName} numberOfLines={1}>
+                    <Text style={[styles.itemName, fontStyle(14.5, { min: 13.5, max: 17 }), { color: theme.text }]} numberOfLines={1}>
                       {decodeFileName(item.name)}
                     </Text>
-                    <Text style={styles.itemTime}>
+                    <Text style={[styles.itemTime, fontStyle(12.5, { min: 11.5, max: 15 }), { color: theme.muted }]}>
                       {item.time}
                       {item.taskId ? ` • Task: #${item.taskId.slice(-6)}` : ''}
                     </Text>
                   </View>
 
                   <View style={[styles.badge, { backgroundColor: s.bg }]}>
-                    <Text style={[styles.badgeText, { color: s.color }]}>{s.label}</Text>
+                    <Text style={[styles.badgeText, fontStyle(11.5, { min: 10.5, max: 14 }), { color: s.color }]}>{s.label}</Text>
                   </View>
 
                   {item.checkupId || item.status === 'done' ? null : deletingFileId === item.id ? (
-                    <ActivityIndicator size="small" color="#EF4444" style={{ marginLeft: 8 }} />
+                    <ActivityIndicator size="small" color={theme.danger} style={{ marginLeft: 8 }} />
                   ) : (
                     <Pressable
                       onPress={() => deleteItem(item)}
                       hitSlop={8}
                       style={({ pressed }) => [styles.deleteButton, pressed && { opacity: 0.6 }]}
                     >
-                      <Ionicons name="trash-outline" size={18} color="#EF4444" />
+                      <Ionicons name="trash-outline" size={18} color={theme.danger} />
                     </Pressable>
                   )}
                 </View>
 
                 {item.status === 'processing' && (
-                  <View style={styles.processingBox}>
+                  <View style={[styles.processingBox, { backgroundColor: theme.surfaceAlt }]}>
                     <ActivityIndicator size="small" color={colors.primary} />
-                    <Text style={styles.processingText}>
+                    <Text style={[styles.processingText, fontStyle(13, { lineHeight: 19, min: 12, max: 15.5 }), { color: theme.textSecondary }]}>
                       {item.stageMessage
                         ? `${item.stageMessage} (${item.progressPercentage ?? 0}%)`
                         : 'Đang phân tích trên Celery Queue...'}
@@ -2110,7 +2131,7 @@ export default function UploadScreen({ navigation }: Props) {
                         size={18}
                         color={item.isTimedOut ? '#D97706' : '#DC2626'}
                       />
-                      <Text style={[styles.failedTitle, item.isTimedOut && styles.timeoutTitle]}>
+                      <Text style={[styles.failedTitle, fontStyle(13.5, { lineHeight: 19, min: 12.5, max: 16 }), item.isTimedOut && styles.timeoutTitle]}>
                         {item.errorMessage || 'Quá trình trích xuất Celery bị gián đoạn.'}
                       </Text>
                     </View>
@@ -2120,7 +2141,7 @@ export default function UploadScreen({ navigation }: Props) {
                         onPress={() => navigation.navigate('ManualResultEntry')}
                       >
                         <Ionicons name="create-outline" size={15} color={colors.primary} />
-                        <Text style={styles.manualEntryBtnText}>Nhập tay (M6)</Text>
+                        <Text style={[styles.manualEntryBtnText, fontStyle(13, { min: 12, max: 15.5 })]}>Nhập tay (M6)</Text>
                       </Pressable>
 
                       {item.canRetry !== false && (
@@ -2129,7 +2150,7 @@ export default function UploadScreen({ navigation }: Props) {
                           onPress={() => retryFailedFile(item)}
                         >
                           <Ionicons name="refresh" size={15} color={colors.white} />
-                          <Text style={styles.retryBtnText}>Thử lại</Text>
+                          <Text style={[styles.retryBtnText, fontStyle(13, { min: 12, max: 15.5 })]}>Thử lại</Text>
                         </Pressable>
                       )}
 
@@ -2140,7 +2161,7 @@ export default function UploadScreen({ navigation }: Props) {
                           style={styles.removeFailedBtn}
                           onPress={() => deleteItem(item)}
                         >
-                          <Text style={styles.removeFailedBtnText}>Xoá</Text>
+                          <Text style={[styles.removeFailedBtnText, fontStyle(13, { min: 12, max: 15.5 })]}>Xoá</Text>
                         </Pressable>
                       )}
                     </View>
@@ -2149,11 +2170,11 @@ export default function UploadScreen({ navigation }: Props) {
 
                 {/* CHỈ HIỂN THỊ KHUNG MỞ MÀN HÌNH ĐỐI CHIẾU, KHÔNG HIỂN THỊ CÁC CHỈ SỐ Ở NGOÀI */}
                 {(item.analysis || (item.fileId && ['pending', 'submitted', 'done'].includes(item.status))) && (
-                  <View style={styles.compactVerifyBox}>
+                  <View style={[styles.compactVerifyBox, { backgroundColor: theme.surfaceAlt, borderColor: theme.border }]}>
                     <View style={styles.slipPreviewHeader}>
                       <View style={styles.slipPreviewTitleRow}>
-                        <Ionicons name="eye-outline" size={15} color={colors.primaryDark} />
-                        <Text style={styles.slipPreviewTitle}>
+                        <Ionicons name="eye-outline" size={15} color={theme.tealText} />
+                        <Text style={[styles.slipPreviewTitle, fontStyle(13.5, { min: 12.5, max: 16 }), { color: theme.tealText }]}>
                           {hasImagePreview ? 'Ảnh chụp phiếu khám gốc' : 'Tài liệu phiếu khám gốc'}
                         </Text>
                       </View>
@@ -2163,7 +2184,7 @@ export default function UploadScreen({ navigation }: Props) {
                         onPress={() => openVerificationModal(item)}
                       >
                         <Ionicons name="git-compare-outline" size={14} color={colors.white} />
-                        <Text style={styles.compareSplitBtnText}>
+                        <Text style={[styles.compareSplitBtnText, fontStyle(12.5, { min: 11.5, max: 15 })]}>
                           {openingFileId === item.id ? 'Đang mở...' : 'Mở màn hình đối chiếu'}
                         </Text>
                       </Pressable>
@@ -2178,34 +2199,34 @@ export default function UploadScreen({ navigation }: Props) {
                         />
                         <View style={styles.slipOverlayHint}>
                           <Ionicons name="expand-outline" size={14} color={colors.white} />
-                          <Text style={styles.slipOverlayHintText}>
+                          <Text style={[styles.slipOverlayHintText, fontStyle(12, { min: 11, max: 14.5 })]}>
                             Nhấn để xem cảnh báo, đối chiếu & xác nhận dữ liệu
                           </Text>
                         </View>
                       </Pressable>
                     ) : (
                       <Pressable
-                        style={styles.pdfSlipPreviewBox}
+                        style={[styles.pdfSlipPreviewBox, { backgroundColor: theme.surface, borderColor: theme.border }]}
                         onPress={() => openVerificationModal(item)}
                       >
-                        <Ionicons name="document-text" size={24} color="#EF4444" />
+                        <Ionicons name="document-text" size={24} color={theme.danger} />
                         <View style={{ flex: 1 }}>
-                          <Text style={styles.pdfSlipName} numberOfLines={1}>
+                          <Text style={[styles.pdfSlipName, fontStyle(14, { min: 13, max: 16.5 }), { color: theme.text }]} numberOfLines={1}>
                             {decodeFileName(item.name)}
                           </Text>
-                          <Text style={styles.pdfSlipSub}>
+                          <Text style={[styles.pdfSlipSub, fontStyle(12.5, { lineHeight: 18, min: 11.5, max: 15 }), { color: theme.muted }]}>
                             Nhấn vào để xem chỉ số đã phân tích, đối chiếu & xác nhận lưu Database
                           </Text>
                         </View>
-                        <Ionicons name="chevron-forward" size={18} color="#64748B" />
+                        <Ionicons name="chevron-forward" size={18} color={theme.muted} />
                       </Pressable>
                     )}
 
                     {item.analysis?.savedToProfile && (
                       <View style={styles.savedRow}>
-                        <View style={styles.savedTag}>
-                          <Ionicons name="checkmark-done" size={14} color={colors.primaryDark} />
-                          <Text style={styles.savedTagText}>
+                        <View style={[styles.savedTag, { backgroundColor: theme.tealSoft }]}>
+                          <Ionicons name="checkmark-done" size={14} color={theme.tealText} />
+                          <Text style={[styles.savedTagText, fontStyle(12.5, { min: 11.5, max: 15 }), { color: theme.tealText }]}>
                             Đã đối chiếu & lưu vào Database ({item.analysis.gestationalAge})
                           </Text>
                         </View>
@@ -2221,10 +2242,16 @@ export default function UploadScreen({ navigation }: Props) {
         <Pressable
           accessibilityRole="button"
           onPress={() => navigation.navigate('ManualResultEntry')}
-          style={({ pressed }) => [styles.manualButton, pressed && { opacity: 0.85 }]}
+          style={({ pressed }) => [
+            styles.manualButton,
+            { backgroundColor: theme.surface, borderColor: theme.border },
+            pressed && { opacity: 0.85 },
+          ]}
         >
           <Ionicons name="create-outline" size={18} color={colors.primary} />
-          <Text style={styles.manualButtonText}>Nhập kết quả thủ công</Text>
+          <Text style={[styles.manualButtonText, fontStyle(15, { min: 14, max: 18 }), { color: theme.tealText }]}>
+            {isEn ? 'Manual result entry' : 'Nhập kết quả thủ công'}
+          </Text>
         </Pressable>
       </ScrollView>
 
@@ -2237,27 +2264,14 @@ export default function UploadScreen({ navigation }: Props) {
           setIsModalEditing(false);
         }}
       >
-        <SafeAreaView style={styles.modalScreen} edges={['top', 'bottom']}>
-          <View style={styles.modalHeader}>
-            <Pressable
-              style={styles.headerButton}
-              onPress={() => {
-                setVerifyModalItem(null);
-                setIsModalEditing(false);
-              }}
-            >
-              <Ionicons name="close" size={20} color={colors.navy} />
-            </Pressable>
-            <View style={{ flex: 1, alignItems: 'center' }}>
-              <Text style={styles.modalHeaderTitle}>Đối chiếu & Xác nhận dữ liệu</Text>
-              <Text style={styles.modalHeaderSub}>
-                {isModalEditing
-                  ? 'Đang ở chế độ chỉnh sửa — Hãy nhập lại chỉ số bị lệch'
-                  : 'Chế độ xem chỉ số trích xuất — Bấm "Chỉnh sửa" nếu cần thay đổi'}
-              </Text>
-            </View>
-            <View style={{ width: 32 }} />
-          </View>
+        <SafeAreaView style={[styles.modalScreen, { backgroundColor: theme.surface }]} edges={['top', 'bottom']}>
+          <ScreenHeader
+            title={isEn ? 'Review & Confirm Data' : 'Đối chiếu & Xác nhận dữ liệu'}
+            onBack={() => {
+              setVerifyModalItem(null);
+              setIsModalEditing(false);
+            }}
+          />
 
           {verifyModalItem && verifyModalItem.analysis && (
             <KeyboardAvoidingView
@@ -2589,7 +2603,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   headerTitle: { fontSize: 15, fontWeight: '800', color: colors.navy },
-  scrollContent: { paddingHorizontal: 16, paddingTop: 16, paddingBottom: 28 },
+  scrollContent: { width: '100%', maxWidth: 640, alignSelf: 'center', paddingHorizontal: 16, paddingTop: 16, paddingBottom: 28 },
   dropZone: {
     alignItems: 'center',
     backgroundColor: colors.white,
@@ -2619,6 +2633,8 @@ const styles = StyleSheet.create({
   },
   uploadBtnRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'center',
     alignItems: 'center',
     gap: 10,
     marginTop: 16,
