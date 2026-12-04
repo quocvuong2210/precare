@@ -1,9 +1,11 @@
+import logging
 from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_db, RoleChecker
 from app.core.audit import log_audit_event
+from app.services.clinical_rule_engine import evaluate_and_save_biometric_rules
 from app.services.notification_service import create_notification
 from app.models.user import User
 from app.models.pregnancy_profile import PregnancyProfile
@@ -28,6 +30,7 @@ from app.schemas.checkup import (
 )
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
 
 
 @router.get("/pregnancy-profile/{pregnancy_profile_id}", response_model=CheckupHistoryResponse)
@@ -139,6 +142,20 @@ def create_checkup(
     days = checkup.gestational_age_days
     weeks, remaining_days = divmod(days, 7)
     bio = checkup.biometrics
+
+    if is_doctor and bio is not None:
+        try:
+            evaluate_and_save_biometric_rules(
+                db=db,
+                biometric_data_id=bio.id,
+                skip_if_exists=True,
+            )
+        except Exception as exc:
+            logger.warning(
+                "Auto clinical rule evaluation skipped for biometric_data_id=%s: %s",
+                bio.id,
+                exc,
+            )
     response = CheckupResponse(
         data=CheckupDetailData(
             id=checkup.id,
