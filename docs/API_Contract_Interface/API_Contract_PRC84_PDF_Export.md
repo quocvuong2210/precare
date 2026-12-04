@@ -19,9 +19,11 @@ Sinh báo cáo lâm sàng PDF (A4) gồm thông tin hồ sơ thai kỳ, nhận �
 {
   "standard": "intergrowth_21st",
   "version": "v1.0",
-  "expires_in_seconds": 1800
+  "expires_in_seconds": 1800,
+  "report_type": "doctor"
 }
 ```
+- `report_type` (`"doctor" | "patient"`, optional): Mặc định `"patient"` nếu người gọi là `pregnant_woman`, mặc định `"doctor"` nếu người gọi là `doctor`/`admin` (bác sĩ có thể truyền `"patient"` để xuất bản giản lược gửi thai phụ; thai phụ truyền `"doctor"` sẽ bị từ chối `403 Forbidden`).
 
 #### Response `200 OK` (`ReportExportResponse`)
 ```json
@@ -35,7 +37,8 @@ Sinh báo cáo lâm sàng PDF (A4) gồm thông tin hồ sơ thai kỳ, nhận �
   "file_size_bytes": 42815,
   "generated_at": "2026-11-30T05:55:00Z",
   "standard": "intergrowth_21st",
-  "lms_version": "v1.0"
+  "lms_version": "v1.0",
+  "report_type": "doctor"
 }
 ```
 - **Error Responses:**
@@ -48,5 +51,5 @@ Sinh báo cáo lâm sàng PDF (A4) gồm thông tin hồ sơ thai kỳ, nhận �
 ## 2. Tải trực tiếp luồng PDF (Streaming Fallback)
 ### `GET /api/v1/records/{record_id}/export-pdf/download`
 
-- **Query Params:** `standard` (`intergrowth_21st | hadlock`), `version` (default `"v1.0"`).
+- **Query Params:** `standard` (`intergrowth_21st | hadlock`), `version` (default `"v1.0"`), `report_type` (`doctor | patient`, optional — mặc định theo vai trò).
 - **Response `200 OK`:** `Content-Type: application/pdf`, `Content-Disposition: attachment; filename="precare-report-{record_id}.pdf"`.
