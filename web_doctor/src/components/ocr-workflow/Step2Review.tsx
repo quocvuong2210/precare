@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   ChevronLeft,
   ArrowRight,
@@ -337,16 +338,31 @@ export const Step2Review: React.FC<Step2ReviewProps> = ({
         <div className="lg:col-span-7 xl:col-span-6 space-y-5">
           {/* 1. Visit Grouping Rules ("Ghép phiên khám / Nhóm lần khám") */}
           <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs space-y-3">
-            <div className="flex items-center justify-between pb-2 border-b border-slate-100">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
               <div className="flex items-center gap-2">
                 <Calendar className="w-4 h-4 text-[#275248]" />
                 <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wider">
                   Quy tắc ghép phiên khám (Visit Grouping)
                 </h3>
               </div>
-              <span className="text-[10px] font-bold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
-                {extractionData.visitDate ? `Mốc ngày ${formattedVisitDate}` : 'Chưa xác định ngày khám'}
-              </span>
+              <div className="flex items-center gap-2">
+                <label className="text-[11px] font-semibold text-slate-600">
+                  Ngày khám:
+                </label>
+                <input
+                  type="date"
+                  aria-label="Ngày khám thực hiện"
+                  max={new Date().toISOString().slice(0, 10)}
+                  value={extractionData.visitDate}
+                  onChange={(e) =>
+                    onUpdateExtractionData({
+                      ...extractionData,
+                      visitDate: e.target.value,
+                    })
+                  }
+                  className="px-2.5 py-1 rounded-lg border border-emerald-200 bg-emerald-50/70 text-[11px] font-bold text-emerald-900 outline-none focus:bg-white focus:border-[#275248]"
+                />
+              </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
@@ -410,41 +426,86 @@ export const Step2Review: React.FC<Step2ReviewProps> = ({
             </div>
           </div>
 
-          {/* 2. RACA-Net Clinical Alert Card (Matching Image 3) */}
-          <div className="bg-[#FFFBEB] rounded-2xl p-5 border border-amber-300 shadow-xs space-y-3">
-            <div className="flex items-center justify-between pb-2 border-b border-amber-200">
-              <div className="flex items-center gap-2">
-                <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
-                <h3 className="text-xs font-bold text-amber-900 uppercase tracking-tight">
-                  {extractionData.racaNetAlert.levelName || 'ĐÁNH GIÁ LÂM SÀNG'}
-                </h3>
-              </div>
-              <span className="text-[10px] font-black tracking-wider px-2 py-0.5 rounded bg-amber-200 text-amber-900">
-                RACA-Net
-              </span>
-            </div>
+          {/* 2. Rule Engine Clinical Screening Card (Deterministic Hadlock/Obstetric Rules) */}
+          {(() => {
+            const getBio = (code: string) =>
+              extractionData.biometrics.find((b) => b.code === code);
+            const nt = getBio('NT')?.value || 0;
+            const afiBio = getBio('AFI');
+            const afiCm = afiBio ? (afiBio.unit === 'mm' ? afiBio.value / 10 : afiBio.value) : 0;
+            const fhr = getBio('FHR')?.value || 0;
 
-            <p className="text-xs text-slate-800 leading-relaxed font-medium">
-              {extractionData.racaNetAlert.summary}
-            </p>
+            const flags: string[] = [];
+            if (nt >= 3.0) {
+              flags.push(`Độ mờ da gáy (NT = ${nt} mm) >= 3.0 mm: Cần sàng lọc bất thường nhiễm sắc thể.`);
+            }
+            if (afiCm > 0 && afiCm < 5) {
+              flags.push(`Chỉ số ối (AFI = ${afiCm.toFixed(1)} cm) < 5 cm: Cảnh báo thiểu ối.`);
+            } else if (afiCm > 24) {
+              flags.push(`Chỉ số ối (AFI = ${afiCm.toFixed(1)} cm) > 24 cm: Cảnh báo đa ối.`);
+            }
+            if (fhr > 0 && (fhr < 110 || fhr > 160)) {
+              flags.push(`Nhịp tim thai (FHR = ${fhr} bpm) ngoài khoảng bình thường (110–160 bpm).`);
+            }
 
-            <div className="p-3 bg-amber-100/70 rounded-xl text-xs text-amber-950 space-y-1">
-              <div className="font-bold flex items-center gap-1.5">
-                <Stethoscope className="w-3.5 h-3.5 text-amber-800" />
-                <span>Đề xuất đánh giá bổ sung:</span>
-              </div>
-              <p className="leading-relaxed text-[11px]">
-                {extractionData.racaNetAlert.recommendation.replace(
-                  'Đề xuất bác sĩ đánh giá bổ sung: ',
-                  ''
+            const hasFlags = flags.length > 0;
+            const hasAnyBio = extractionData.biometrics.some((b) => b.value > 0);
+            if (!hasAnyBio && !hasFlags) return null;
+
+            return (
+              <div
+                className={`rounded-2xl p-5 border shadow-xs space-y-3 ${
+                  hasFlags
+                    ? 'bg-rose-50/80 border-rose-300'
+                    : 'bg-emerald-50/70 border-emerald-200'
+                }`}
+              >
+                <div
+                  className={`flex items-center justify-between pb-2 border-b ${
+                    hasFlags ? 'border-rose-200' : 'border-emerald-200'
+                  }`}
+                >
+                  <div className="flex items-center gap-2">
+                    {hasFlags ? (
+                      <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+                    ) : (
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                    )}
+                    <h3
+                      className={`text-xs font-bold uppercase tracking-tight ${
+                        hasFlags ? 'text-rose-900' : 'text-emerald-900'
+                      }`}
+                    >
+                      {hasFlags
+                        ? 'CẢNH BÁO RULE ENGINE LÂM SÀNG'
+                        : 'RULE ENGINE: CHỈ SỐ TRONG NGƯỠNG AN TOÀN'}
+                    </h3>
+                  </div>
+                  <span
+                    className={`text-[10px] font-black tracking-wider px-2 py-0.5 rounded ${
+                      hasFlags
+                        ? 'bg-rose-200 text-rose-900'
+                        : 'bg-emerald-200 text-emerald-900'
+                    }`}
+                  >
+                    Rule Engine
+                  </span>
+                </div>
+
+                {hasFlags ? (
+                  <ul className="space-y-1 text-xs text-rose-900 font-medium list-disc pl-4">
+                    {flags.map((f, idx) => (
+                      <li key={idx}>{f}</li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="text-xs text-emerald-900 leading-relaxed font-medium">
+                    Các chỉ số sinh trắc học hiện tại không ghi nhận cờ đỏ ngưỡng cấp tính (NT, AFI, FHR). Phân tích bách phân vị Hadlock IV &amp; RACA-Net đầy đủ sẽ được thực hiện khi xác nhận lưu ở Bước 3.
+                  </p>
                 )}
-              </p>
-            </div>
-
-            <p className="text-[10px] text-amber-900/80 italic">
-              {extractionData.racaNetAlert.disclaimer}
-            </p>
-          </div>
+              </div>
+            );
+          })()}
 
           {/* 3. Editable Verification Forms */}
           <div className="space-y-4">
@@ -700,7 +761,6 @@ export const Step2Review: React.FC<Step2ReviewProps> = ({
                           <th className="py-2.5 px-2 text-center">Giá trị hiệu chỉnh</th>
                           <th className="py-2.5 px-2 text-center">Khoảng chuẩn</th>
                           <th className="py-2.5 px-2 text-center">Bách phân vị</th>
-                          <th className="py-2.5 px-2 text-center">Tin cậy OCR</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
@@ -737,32 +797,6 @@ export const Step2Review: React.FC<Step2ReviewProps> = ({
                               <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-teal-50 text-teal-800 border border-teal-200/60">
                                 {metric.percentile}
                               </span>
-                            </td>
-                            <td className="py-3 px-2 text-center">
-                              {isFastPathExtraction(extractionData.extractionMethod) ? (
-                                metric.value <= 0 ? (
-                                  <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
-                                    Thiếu giá trị
-                                  </span>
-                                ) : (
-                                  <span className="text-[10px] font-bold text-emerald-700">
-                                    PDF Gốc
-                                  </span>
-                                )
-                              ) : (() => {
-                                const tone = getConfidenceTone(metric.confidence);
-                                const toneClass =
-                                  tone === 'low'
-                                    ? 'px-1.5 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200'
-                                    : tone === 'warning'
-                                    ? 'px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200'
-                                    : 'text-emerald-700';
-                                return (
-                                  <span className={`text-[10px] font-bold ${toneClass}`}>
-                                    {metric.confidence}%
-                                  </span>
-                                );
-                              })()}
                             </td>
                           </tr>
                         ))}
@@ -951,8 +985,9 @@ export const Step2Review: React.FC<Step2ReviewProps> = ({
       </div>
 
       {/* Delete Confirmation Modal */}
-      {isDeleteConfirmOpen && onDeleteFile && (
-        <div className="fixed inset-0 z-50 bg-slate-950/40 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in">
+      {isDeleteConfirmOpen && onDeleteFile &&
+        createPortal(
+          <div className="fixed inset-0 z-50 bg-slate-950/40 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in">
           <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4 animate-in zoom-in-95">
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-center gap-2.5">
@@ -1017,7 +1052,8 @@ export const Step2Review: React.FC<Step2ReviewProps> = ({
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* Bottom Sticky Action Bar */}

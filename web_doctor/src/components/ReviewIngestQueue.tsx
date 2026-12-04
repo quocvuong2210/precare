@@ -78,9 +78,6 @@ export const ReviewIngestQueue: React.FC<ReviewIngestQueueProps> = ({ reviewData
           <div style={{ background: '#0F172A', padding: '12px', borderRadius: '8px', fontSize: '0.85rem', fontFamily: 'monospace', color: '#CBD5E1', marginBottom: '12px' }}>
             {reviewData.ocr_raw_payload?.raw_text || (isEn ? 'Extracting OCR...' : 'Đang trích xuất OCR...')}
           </div>
-          <div style={{ fontSize: '0.8rem', color: '#94A3B8' }}>
-            <b>{isEn ? 'OCR Extraction Confidence:' : 'Độ tin cậy trích xuất OCR:'}</b> EFW: 97%, BPD: 99%, HC: 98%, AC: 96%, FL: 99%
-          </div>
         </div>
 
         {/* Right Column: Editable Verification Form */}

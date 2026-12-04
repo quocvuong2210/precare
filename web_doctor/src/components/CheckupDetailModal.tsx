@@ -243,11 +243,7 @@ export const CheckupDetailModal: React.FC<CheckupDetailModalProps> = ({
             </div>
             <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-800">
               <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
-              {documentData?.ocrConfidence
-                ? `${isEn ? 'OCR Confidence:' : 'Độ tin cậy OCR:'} ${documentData.ocrConfidence}%`
-                : isEn
-                  ? 'Record Verified'
-                  : 'Đã xác nhận hồ sơ'}
+              {isEn ? 'Record Verified' : 'Đã xác nhận hồ sơ'}
             </span>
           </div>
 

@@ -1,6 +1,7 @@
 # backend/app/schemas/auth.py
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field, field_validator
 from typing import Optional
+from app.schemas.password_rules import validate_safe_password
 
 class SendOTPRequest(BaseModel):
     email: EmailStr = Field(..., example="bacsi.nguyen@precare.vn", description="Email đăng ký của bác sĩ")
@@ -43,6 +44,11 @@ class ResetPasswordRequest(BaseModel):
     email: EmailStr = Field(..., example="user@example.com")
     otp_code: str = Field(..., min_length=6, max_length=6, example="654321", description="Mã OTP 6 chữ số")
     new_password: str = Field(..., min_length=6, example="NewPassword123@", description="Mật khẩu mới")
+
+    @field_validator("new_password")
+    @classmethod
+    def check_new_password_rules(cls, value: str) -> str:
+        return validate_safe_password(value)
 # --- Schemas phản hồi thông báo chung ---
 class StandardResponse(BaseModel):
     success: bool = True

@@ -1,7 +1,8 @@
 from datetime import datetime
 from typing import Literal, Optional
 from uuid import UUID
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+from app.schemas.password_rules import validate_safe_password
 
 
 LanguageCode = Literal["vi", "en"]
@@ -38,3 +39,8 @@ class UserPreferenceUpdate(BaseModel):
 class ChangePasswordRequest(BaseModel):
     current_password: str = Field(..., min_length=1)
     new_password: str = Field(..., min_length=8, max_length=128)
+
+    @field_validator("new_password")
+    @classmethod
+    def check_new_password_rules(cls, value: str) -> str:
+        return validate_safe_password(value)

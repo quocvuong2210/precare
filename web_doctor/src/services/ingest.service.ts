@@ -332,6 +332,9 @@ export function mapFileDetailToExtractionData(
     } else if (metric.code === 'BPD' && typeof fields.bpd_mm === 'number') {
       nextVal = fields.bpd_mm;
       nextConf = Math.round((confScores.bpd ?? 0.99) * 100);
+    } else if (metric.code === 'HC' && typeof fields.hc_mm === 'number') {
+      nextVal = fields.hc_mm;
+      nextConf = Math.round((confScores.hc ?? 0.99) * 100);
     } else if (metric.code === 'FL' && typeof fields.fl_mm === 'number') {
       nextVal = fields.fl_mm;
       nextConf = Math.round((confScores.fl ?? 0.99) * 100);
@@ -344,6 +347,12 @@ export function mapFileDetailToExtractionData(
     } else if (metric.code === 'AFI' && typeof fields.afi_cm === 'number') {
       nextVal = metric.unit === 'mm' ? Math.round(fields.afi_cm * 10) : fields.afi_cm;
       nextConf = Math.round((confScores.afi ?? 0.98) * 100);
+    } else if (metric.code === 'CRL' && typeof fields.crl_mm === 'number') {
+      nextVal = fields.crl_mm;
+      nextConf = Math.round((confScores.crl ?? 0.99) * 100);
+    } else if (metric.code === 'NT' && typeof fields.nt_mm === 'number') {
+      nextVal = fields.nt_mm;
+      nextConf = Math.round((confScores.nt ?? 0.99) * 100);
     }
 
     return {
@@ -374,8 +383,8 @@ export function mapFileDetailToExtractionData(
     let val = '';
     if (lab.code === 'HGB' && l.hgb) val = l.hgb;
     else if (lab.code === 'GLUCOSE' && l.glucose) val = l.glucose;
-    else if (lab.code === 'PROTEIN' && l.urine_protein) val = l.urine_protein;
-    else if (lab.code === 'PH' && l.urine_ph) val = l.urine_ph;
+    else if ((lab.code === 'PROTEIN' || lab.code === 'PROTEIN_URINE') && l.urine_protein) val = l.urine_protein;
+    else if ((lab.code === 'PH' || lab.code === 'PH_URINE') && l.urine_ph) val = l.urine_ph;
     else if (lab.code === 'LEUKOCYTE' && l.urine_leukocyte) val = l.urine_leukocyte;
 
     return {
@@ -390,14 +399,16 @@ export function mapFileDetailToExtractionData(
   const admin = sections.administrative_info || {};
   const conc = sections.conclusions || {};
 
-  // Chuẩn hóa ngày DD/MM/YYYY -> YYYY-MM-DD cho <input type="date">
+  // Chuẩn hóa ngày DD/MM/YYYY, D/M/YYYY, DD-MM-YYYY, YYYY/MM/DD -> YYYY-MM-DD cho <input type="date">
   let normalizedVisitDate = '';
   if (admin.visit_date) {
-    const ddmmyyyy = admin.visit_date.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+    const rawDate = admin.visit_date.trim();
+    const ddmmyyyy = rawDate.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
+    const yyyymmdd = rawDate.match(/^(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})$/);
     if (ddmmyyyy) {
-      normalizedVisitDate = `${ddmmyyyy[3]}-${ddmmyyyy[2]}-${ddmmyyyy[1]}`;
-    } else if (/^\d{4}-\d{2}-\d{2}$/.test(admin.visit_date)) {
-      normalizedVisitDate = admin.visit_date;
+      normalizedVisitDate = `${ddmmyyyy[3]}-${ddmmyyyy[2].padStart(2, '0')}-${ddmmyyyy[1].padStart(2, '0')}`;
+    } else if (yyyymmdd) {
+      normalizedVisitDate = `${yyyymmdd[1]}-${yyyymmdd[2].padStart(2, '0')}-${yyyymmdd[3].padStart(2, '0')}`;
     }
   }
 

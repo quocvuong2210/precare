@@ -606,8 +606,7 @@ export const VisitTimeline: React.FC<VisitTimelineProps> = ({
                   {isEn ? 'Original Document:' : 'Xem tài liệu gốc:'} {previewDocData.fileName}
                 </h3>
                 <p className="text-[11px] text-slate-500">
-                  {isEn ? 'Patient:' : 'Thai phụ:'} {patientName || '—'} •{' '}
-                  {isEn ? 'Extraction Confidence:' : 'Độ tin cậy trích xuất:'} {previewDocData.ocrConfidence}%
+                  {isEn ? 'Patient:' : 'Thai phụ:'} {patientName || '—'}
                 </p>
               </div>
               <button

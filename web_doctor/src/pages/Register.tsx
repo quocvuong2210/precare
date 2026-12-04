@@ -1,5 +1,10 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
+  PASSWORD_INPUT_PROPS,
+  preventPasswordSpaceKeyDown,
+  sanitizePasswordInput,
+} from '../lib/passwordInput';
+import {
   Eye,
   EyeOff,
   Check,
@@ -1072,12 +1077,14 @@ export const Register: React.FC<RegisterProps> = ({
                   <input
                     type={showPassword ? 'text' : 'password'}
                     value={password}
+                    onKeyDown={preventPasswordSpaceKeyDown}
                     onChange={(e) => {
-                      setPassword(e.target.value);
+                      setPassword(sanitizePasswordInput(e.target.value));
                       if (passwordMismatchError) setPasswordMismatchError(false);
                       if (passwordCriteriaError) setPasswordCriteriaError('');
                     }}
                     placeholder="PreCare2026@Doctor"
+                    {...PASSWORD_INPUT_PROPS}
                     className="w-full px-3.5 py-2.5 pr-10 rounded-lg border border-slate-300 text-sm text-slate-900 bg-white placeholder:text-slate-400 focus:outline-none focus:border-[#447C72] focus:ring-1 focus:ring-[#447C72]"
                   />
                   <button
@@ -1160,11 +1167,13 @@ export const Register: React.FC<RegisterProps> = ({
                   <input
                     type={showConfirmPassword ? 'text' : 'password'}
                     value={confirmPassword}
+                    onKeyDown={preventPasswordSpaceKeyDown}
                     onChange={(e) => {
-                      setConfirmPassword(e.target.value);
+                      setConfirmPassword(sanitizePasswordInput(e.target.value));
                       if (passwordMismatchError) setPasswordMismatchError(false);
                     }}
                     placeholder="PreCare2026@Doctor"
+                    {...PASSWORD_INPUT_PROPS}
                     className={`w-full px-3.5 py-2.5 pr-10 rounded-lg border text-sm text-slate-900 bg-white placeholder:text-slate-400 focus:outline-none transition-colors ${
                       passwordMismatchError
                         ? 'border-rose-500 focus:border-rose-500 focus:ring-1 focus:ring-rose-500'

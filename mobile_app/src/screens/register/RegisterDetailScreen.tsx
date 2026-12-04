@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { PASSWORD_INPUT_PROPS, sanitizePasswordInput } from '../../utils/passwordInput';
 import {
   ActivityIndicator,
   Alert,
@@ -214,10 +215,9 @@ export default function RegisterDetailsScreen({ navigation, route }: Props) {
                   placeholder={isEn ? 'At least 8 characters' : 'Ít nhất 8 ký tự'}
                   placeholderTextColor={theme.muted}
                   value={password}
-                  onChangeText={setPassword}
+                  onChangeText={(val) => setPassword(sanitizePasswordInput(val))}
                   secureTextEntry={!showPassword}
-                  autoCapitalize="none"
-                  autoCorrect={false}
+                  {...PASSWORD_INPUT_PROPS}
                   autoComplete="new-password"
                   editable={!loading}
                 />
@@ -246,10 +246,9 @@ export default function RegisterDetailsScreen({ navigation, route }: Props) {
                   placeholder={isEn ? 'Re-enter password' : 'Nhập lại mật khẩu'}
                   placeholderTextColor={theme.muted}
                   value={confirmPassword}
-                  onChangeText={setConfirmPassword}
+                  onChangeText={(val) => setConfirmPassword(sanitizePasswordInput(val))}
                   secureTextEntry={!showConfirmPassword}
-                  autoCapitalize="none"
-                  autoCorrect={false}
+                  {...PASSWORD_INPUT_PROPS}
                   autoComplete="new-password"
                   editable={!loading}
                 />

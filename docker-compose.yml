@@ -100,7 +100,10 @@ services:
       dockerfile: Dockerfile
     container_name: precare_celery_worker
     restart: always
-    command: celery -A app.workers.celery_app worker --loglevel=info
+    command: celery -A app.workers.celery_app worker --loglevel=info --concurrency=2
+    volumes:
+      - paddle_paddlex_cache:/root/.paddlex
+      - paddle_ocr_cache:/root/.paddleocr
     environment:
       - DATABASE_URL=postgresql+psycopg2://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-123456}@db:5432/${POSTGRES_DB:-precare}
       - REDIS_URL=redis://redis:6379/0
@@ -126,3 +129,5 @@ services:
 volumes:
   postgres_data:
   minio_data:
+  paddle_paddlex_cache:
+  paddle_ocr_cache:

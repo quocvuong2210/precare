@@ -11,6 +11,11 @@
 
 import React, { useState, useEffect } from 'react';
 import {
+  PASSWORD_INPUT_PROPS,
+  preventPasswordSpaceKeyDown,
+  sanitizePasswordInput,
+} from '../lib/passwordInput';
+import {
   Lock,
   Eye,
   EyeOff,
@@ -332,8 +337,10 @@ export const ResetPassword: React.FC<ResetPasswordProps> = ({ onNavigateToLogin 
                     id="rp-new"
                     type={showPassword ? 'text' : 'password'}
                     value={newPassword}
-                    onChange={(e) => { setNewPassword(e.target.value); if (criteriaError) setCriteriaError(null); if (apiError) setApiError(null); }}
+                    onKeyDown={preventPasswordSpaceKeyDown}
+                    onChange={(e) => { setNewPassword(sanitizePasswordInput(e.target.value)); if (criteriaError) setCriteriaError(null); if (apiError) setApiError(null); }}
                     autoComplete="new-password"
+                    {...PASSWORD_INPUT_PROPS}
                     style={{ flex: 1, border: 'none', outline: 'none', fontSize: '14px', color: '#0F172A', backgroundColor: 'transparent', fontFamily: 'inherit' }}
                   />
                   <button type="button" onClick={() => setShowPassword((p) => !p)}
@@ -369,8 +376,10 @@ export const ResetPassword: React.FC<ResetPasswordProps> = ({ onNavigateToLogin 
                     id="rp-confirm"
                     type={showConfirmPassword ? 'text' : 'password'}
                     value={confirmPassword}
-                    onChange={(e) => { setConfirmPassword(e.target.value); if (passwordMismatch) setPasswordMismatch(false); }}
+                    onKeyDown={preventPasswordSpaceKeyDown}
+                    onChange={(e) => { setConfirmPassword(sanitizePasswordInput(e.target.value)); if (passwordMismatch) setPasswordMismatch(false); }}
                     autoComplete="new-password"
+                    {...PASSWORD_INPUT_PROPS}
                     style={{ flex: 1, border: 'none', outline: 'none', fontSize: '14px', color: passwordMismatch ? '#EF4444' : '#0F172A', backgroundColor: 'transparent', fontFamily: 'inherit' }}
                   />
                   <button type="button" onClick={() => setShowConfirmPassword((p) => !p)}

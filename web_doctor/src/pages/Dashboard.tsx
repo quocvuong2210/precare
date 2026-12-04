@@ -20,6 +20,7 @@ import {
 } from '../services/checkup.service';
 import { fetchPregnancyTrajectory } from '../services/trajectory.service';
 import { getTodayISO } from '../services/pregnancyCalculator';
+import { DataTable, DataTableColumn } from '../components/ui/DataTable';
 
 interface DashboardVisitRow {
   id: string;
@@ -399,73 +400,82 @@ export const Dashboard: React.FC<DashboardProps> = ({
             </button>
           </div>
 
-          <div className="overflow-x-auto mt-2">
-            {isLoading ? (
-              <div className="py-12 flex items-center justify-center gap-2 text-xs text-slate-500">
-                <Loader2 className="w-4 h-4 animate-spin text-teal-700" />
-                <span>{isEn ? 'Loading visit records...' : 'Đang tải dữ liệu khám...'}</span>
-              </div>
-            ) : visitRows.length === 0 ? (
-              <div className="py-12 text-center text-xs text-slate-500">
-                {isEn
+          <div className="mt-2">
+            <DataTable<DashboardVisitRow>
+              data={visitRows}
+              rowKey={(item) => item.id}
+              minWidthClass="min-w-full"
+              tableLayout="auto"
+              isLoading={isLoading}
+              loadingRows={
+                <tr>
+                  <td colSpan={6} className="py-12">
+                    <div className="flex items-center justify-center gap-2 text-xs text-slate-500">
+                      <Loader2 className="w-4 h-4 animate-spin text-teal-700" />
+                      <span>{isEn ? 'Loading visit records...' : 'Đang tải dữ liệu khám...'}</span>
+                    </div>
+                  </td>
+                </tr>
+              }
+              emptyMessage={
+                isEn
                   ? 'No prenatal visits recorded in the database yet.'
-                  : 'Chưa có lượt khám nào được ghi nhận trong cơ sở dữ liệu.'}
-              </div>
-            ) : (
-              <table className="w-full text-left border-collapse text-sm">
-                <thead>
-                  <tr className="text-xs text-slate-500 font-semibold border-b border-slate-100">
-                    <th className="py-3.5 px-2 font-medium">{isEn ? 'Full Name' : 'Họ và tên'}</th>
-                    <th className="py-3.5 px-2 font-medium">{isEn ? 'Gestational Age' : 'Tuổi thai'}</th>
-                    <th className="py-3.5 px-2 font-medium">{isEn ? 'Visit Date' : 'Ngày khám'}</th>
-                    <th className="py-3.5 px-2 font-medium">{isEn ? 'Clinical Notes' : 'Ghi chú khám'}</th>
-                    <th className="py-3.5 px-2 font-medium">{isEn ? 'OCR Status' : 'Trạng thái OCR'}</th>
-                    <th className="py-3.5 px-2 font-medium text-center">{isEn ? 'Action' : 'Hành động'}</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {visitRows.map((item) => (
-                    <tr key={item.id} className="hover:bg-slate-50/60 transition-colors">
-                      <td className="py-4 px-2 font-bold text-slate-800 whitespace-nowrap">
-                        {item.patientName}
-                      </td>
-                      <td className="py-4 px-2 text-slate-600 whitespace-nowrap">
-                        {item.gestationalAge}
-                      </td>
-                      <td className="py-4 px-2 text-slate-600 whitespace-nowrap font-medium">
-                        {item.dateDisplay}
-                      </td>
-                      <td className="py-4 px-2 text-slate-600 max-w-[200px] truncate" title={item.reason}>
-                        {item.reason}
-                      </td>
-                      <td className="py-4 px-2 whitespace-nowrap">
-                        {item.ocrStatus === 'confirmed' ? (
-                          <span className="inline-flex items-center px-3 py-1 rounded-md text-xs font-semibold bg-emerald-100/70 text-emerald-700">
-                            {isEn ? 'Confirmed' : 'Đã xác nhận'}
-                          </span>
-                        ) : item.ocrStatus === 'pending' ? (
-                          <span className="inline-flex items-center px-3 py-1 rounded-md text-xs font-semibold bg-rose-100/70 text-rose-600">
-                            {isEn ? 'Pending' : 'Chờ duyệt'}
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center px-3 py-1 rounded-md text-xs font-semibold bg-slate-100 text-slate-600">
-                            {isEn ? 'Direct' : 'Khám trực tiếp'}
-                          </span>
-                        )}
-                      </td>
-                      <td className="py-4 px-2 text-center whitespace-nowrap">
-                        <button
-                          onClick={() => onSelectPatient(item.profileId)}
-                          className="inline-flex items-center justify-center px-4 py-1.5 rounded-lg text-xs font-medium text-white bg-[#345C59] hover:bg-[#2A4B48] transition-colors shadow-sm cursor-pointer"
-                        >
-                          {isEn ? 'View Profile' : 'Xem hồ sơ'}
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
+                  : 'Chưa có lượt khám nào được ghi nhận trong cơ sở dữ liệu.'
+              }
+              columns={[
+                {
+                  key: 'patientName',
+                  header: isEn ? 'Full Name' : 'Họ và tên',
+                  cellClassName: 'font-bold text-slate-800 whitespace-nowrap text-sm',
+                  render: (item) => item.patientName,
+                },
+                {
+                  key: 'gestationalAge',
+                  header: isEn ? 'Gestational Age' : 'Tuổi thai',
+                  cellClassName: 'text-slate-600 whitespace-nowrap text-sm',
+                  render: (item) => item.gestationalAge,
+                },
+                {
+                  key: 'dateDisplay',
+                  header: isEn ? 'Visit Date' : 'Ngày khám',
+                  cellClassName: 'text-slate-600 whitespace-nowrap font-medium text-sm',
+                  render: (item) => item.dateDisplay,
+                },
+                {
+                  key: 'ocrStatus',
+                  header: isEn ? 'OCR Status' : 'Trạng thái OCR',
+                  cellClassName: 'whitespace-nowrap',
+                  render: (item) =>
+                    item.ocrStatus === 'confirmed' ? (
+                      <span className="inline-flex items-center px-3 py-1 rounded-md text-xs font-semibold bg-emerald-100/70 text-emerald-700">
+                        {isEn ? 'Confirmed' : 'Đã xác nhận'}
+                      </span>
+                    ) : item.ocrStatus === 'pending' ? (
+                      <span className="inline-flex items-center px-3 py-1 rounded-md text-xs font-semibold bg-rose-100/70 text-rose-600">
+                        {isEn ? 'Pending' : 'Chờ duyệt'}
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center px-3 py-1 rounded-md text-xs font-semibold bg-slate-100 text-slate-600">
+                        {isEn ? 'Direct' : 'Khám trực tiếp'}
+                      </span>
+                    ),
+                },
+                {
+                  key: 'actions',
+                  header: isEn ? 'Action' : 'Hành động',
+                  align: 'center',
+                  cellClassName: 'whitespace-nowrap',
+                  render: (item) => (
+                    <button
+                      onClick={() => onSelectPatient(item.profileId)}
+                      className="inline-flex items-center justify-center px-4 py-1.5 rounded-lg text-xs font-medium text-white bg-[#345C59] hover:bg-[#2A4B48] transition-colors shadow-sm cursor-pointer"
+                    >
+                      {isEn ? 'View Profile' : 'Xem hồ sơ'}
+                    </button>
+                  ),
+                },
+              ] as DataTableColumn<DashboardVisitRow>[]}
+            />
           </div>
         </div>
 

@@ -1,5 +1,10 @@
 import React, { useState, useRef, useEffect } from 'react';
 import {
+  PASSWORD_INPUT_PROPS,
+  preventPasswordSpaceKeyDown,
+  sanitizePasswordInput,
+} from '../lib/passwordInput';
+import {
   Eye,
   EyeOff,
   QrCode,
@@ -403,8 +408,9 @@ export const Login: React.FC<LoginProps> = ({
                   <input
                     type={showPassword ? 'text' : 'password'}
                     value={password}
+                    onKeyDown={preventPasswordSpaceKeyDown}
                     onChange={(e) => {
-                      setPassword(e.target.value);
+                      setPassword(sanitizePasswordInput(e.target.value));
                       if (passwordError) setPasswordError(null);
                       if (loginError) setLoginError(null);
                     }}
@@ -415,6 +421,7 @@ export const Login: React.FC<LoginProps> = ({
                     }`}
                     placeholder="Nhập mật khẩu"
                     autoComplete="current-password"
+                    {...PASSWORD_INPUT_PROPS}
                   />
                   <button
                     type="button"
