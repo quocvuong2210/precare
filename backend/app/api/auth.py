@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_db, get_current_user
 from app.core import security
 from app.schemas.user_preference import ChangePasswordRequest
+from app.schemas.password_rules import validate_safe_password
 from app.core.config import settings
 from app.core.audit import log_audit_event
 from app.models.user import User
@@ -92,6 +93,13 @@ def login_access_token(
     db: Session = Depends(get_db),
     form_data: OAuth2PasswordRequestForm = Depends()
 ) -> Any:
+    try:
+        validate_safe_password(form_data.password)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+        )
     user = db.query(User).filter(User.email == form_data.username).first()
     if not user or not security.verify_password(form_data.password, user.password_hash):
         raise HTTPException(
