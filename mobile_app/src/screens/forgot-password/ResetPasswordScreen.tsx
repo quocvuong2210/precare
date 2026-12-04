@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { PASSWORD_INPUT_PROPS, sanitizePasswordInput } from '../../utils/passwordInput';
 import {
   ActivityIndicator,
   Alert,
@@ -252,12 +253,11 @@ export default function ResetPasswordScreen({ navigation, route }: any) {
                 placeholderTextColor={theme.muted}
                 value={newPassword}
                 onChangeText={(value) => {
-                  setNewPassword(value);
+                  setNewPassword(sanitizePasswordInput(value));
                   setSubmitted(false);
                 }}
                 secureTextEntry={!showPassword}
-                autoCapitalize="none"
-                autoCorrect={false}
+                {...PASSWORD_INPUT_PROPS}
                 editable={!loading}
                 returnKeyType="next"
               />
@@ -295,10 +295,9 @@ export default function ResetPasswordScreen({ navigation, route }: any) {
                 placeholder={copy.confirmPasswordPlaceholder}
                 placeholderTextColor={theme.muted}
                 value={confirmPassword}
-                onChangeText={setConfirmPassword}
+                onChangeText={(value) => setConfirmPassword(sanitizePasswordInput(value))}
                 secureTextEntry={!showConfirmPassword}
-                autoCapitalize="none"
-                autoCorrect={false}
+                {...PASSWORD_INPUT_PROPS}
                 editable={!loading}
                 returnKeyType="done"
                 onSubmitEditing={handleResetPassword}

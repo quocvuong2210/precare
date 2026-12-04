@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { PASSWORD_INPUT_PROPS, sanitizePasswordInput } from '../../utils/passwordInput';
 import {
   ActivityIndicator,
   Alert,
@@ -387,10 +388,10 @@ export default function ChangePasswordScreen({ navigation }: Props) {
                       placeholder={copy.currentPassPlaceholder}
                       placeholderTextColor={theme.muted}
                       secureTextEntry={!showCurrent}
-                      autoCapitalize="none"
+                      {...PASSWORD_INPUT_PROPS}
                       value={currentPassword}
                       onChangeText={(val) => {
-                        setCurrentPassword(val);
+                        setCurrentPassword(sanitizePasswordInput(val));
                         if (errorMsg) setErrorMsg('');
                       }}
                     />
@@ -493,10 +494,10 @@ export default function ChangePasswordScreen({ navigation }: Props) {
                       placeholder={copy.newPassPlaceholder}
                       placeholderTextColor={theme.muted}
                       secureTextEntry={!showNew}
-                      autoCapitalize="none"
+                      {...PASSWORD_INPUT_PROPS}
                       value={newPassword}
                       onChangeText={(val) => {
-                        setNewPassword(val);
+                        setNewPassword(sanitizePasswordInput(val));
                         if (errorMsg) setErrorMsg('');
                       }}
                     />
@@ -516,10 +517,10 @@ export default function ChangePasswordScreen({ navigation }: Props) {
                       placeholder={copy.confirmPassPlaceholder}
                       placeholderTextColor={theme.muted}
                       secureTextEntry={!showConfirm}
-                      autoCapitalize="none"
+                      {...PASSWORD_INPUT_PROPS}
                       value={confirmPassword}
                       onChangeText={(val) => {
-                        setConfirmPassword(val);
+                        setConfirmPassword(sanitizePasswordInput(val));
                         if (errorMsg) setErrorMsg('');
                       }}
                     />

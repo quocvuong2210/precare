@@ -1,5 +1,6 @@
 
 import React, { useEffect, useState } from 'react';
+import { PASSWORD_INPUT_PROPS, sanitizePasswordInput } from '../utils/passwordInput';
 import {
   ActivityIndicator,
   Alert,
@@ -243,10 +244,9 @@ export default function LoginScreen({ navigation, route }: Props) {
               placeholder={isEn ? 'Enter password' : 'Nhập mật khẩu'}
               placeholderTextColor={theme.muted}
               secureTextEntry={!showPassword}
-              autoCapitalize="none"
-              autoCorrect={false}
+              {...PASSWORD_INPUT_PROPS}
               value={password}
-              onChangeText={setPassword}
+              onChangeText={(val) => setPassword(sanitizePasswordInput(val))}
               editable={!isBusy}
               onSubmitEditing={handleLogin}
               returnKeyType="done"
