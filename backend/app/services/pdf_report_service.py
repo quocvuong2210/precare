@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 from uuid import UUID
+from xml.sax.saxutils import escape as xml_escape
 
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
@@ -116,6 +117,10 @@ def _safe_text(value: Optional[str], use_unicode: bool) -> str:
     if use_unicode:
         return value
     return value.encode("ascii", "ignore").decode("ascii") or "-"
+
+
+def _safe_para_text(value: Optional[str], use_unicode: bool) -> str:
+    return xml_escape(_safe_text(value, use_unicode))
 
 
 def _fmt_num(val: Optional[float], decimals: int = 1) -> str:
@@ -291,7 +296,7 @@ def generate_pregnancy_report_pdf(
     profile_rows = [
         [
             _safe_text("Thai phụ:", use_unicode),
-            Paragraph(_safe_text(patient.full_name if patient else str(profile.patient_id), use_unicode), body_style),
+            Paragraph(_safe_para_text(patient.full_name if patient else str(profile.patient_id), use_unicode), body_style),
             _safe_text("Mã hồ sơ:", use_unicode),
             Paragraph(str(profile.id), small_cell_style),
         ],
@@ -303,7 +308,7 @@ def generate_pregnancy_report_pdf(
         ],
         [
             _safe_text("Bác sĩ phụ trách:", use_unicode),
-            Paragraph(_safe_text(doctor.full_name if doctor else "Chưa phân công", use_unicode), body_style),
+            Paragraph(_safe_para_text(doctor.full_name if doctor else "Chưa phân công", use_unicode), body_style),
             _safe_text("Trạng thái:", use_unicode),
             profile.status.upper(),
         ],
@@ -356,7 +361,7 @@ def generate_pregnancy_report_pdf(
             ],
             [
                 _safe_text("Nhận định chuyên môn:", use_unicode),
-                Paragraph(_safe_text(latest_analysis.explanation_doctor, use_unicode), body_style),
+                Paragraph(_safe_para_text(latest_analysis.explanation_doctor, use_unicode), body_style),
             ],
         ]
         analysis_table = Table(analysis_rows, colWidths=[42 * mm, 142 * mm])
@@ -616,7 +621,7 @@ def generate_pregnancy_report_pdf(
             if chk.blood_pressure_systolic is not None and chk.blood_pressure_diastolic is not None
             else "-"
         )
-        notes_str = _safe_text(chk.notes, use_unicode) if chk.notes else ("—" if use_unicode else "-")
+        notes_str = _safe_para_text(chk.notes, use_unicode) if chk.notes else ("—" if use_unicode else "-")
         vitals_rows.append(
             [
                 f"#{idx}",
@@ -673,7 +678,7 @@ def generate_pregnancy_report_pdf(
         if latest_analysis
         else "Lưu ý y khoa: Báo cáo được tổng hợp tự động nhằm hỗ trợ quyết định lâm sàng, không thay thế thăm khám trực tiếp và chẩn đoán của bác sĩ sản khoa."
     )
-    elements.append(Paragraph(_safe_text(disclaimer_text, use_unicode), disclaimer_style))
+    elements.append(Paragraph(_safe_para_text(disclaimer_text, use_unicode), disclaimer_style))
     elements.append(Spacer(1, 12))
 
     sig_table = Table(

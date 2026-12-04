@@ -330,3 +330,39 @@ def test_pdf_report_handles_zero_checkups_cleanly(db_session):
         assert doc.page_count >= 3
     finally:
         doc.close()
+
+
+def test_pdf_report_escapes_xml_special_chars_in_notes(db_session):
+    import pymupdf
+
+    doctor, _, _, profile = _seed_clinical_record(db_session)
+    special_notes = "EFW<P10 & AFI<5cm (fetal<3rd)"
+    chk = Checkup(
+        id=uuid.uuid4(),
+        pregnancy_profile_id=profile.id,
+        doctor_id=doctor.id,
+        checkup_date=date(2026, 7, 25),
+        gestational_age_days=205,
+        weight_kg=Decimal("59.0"),
+        blood_pressure_systolic=110,
+        blood_pressure_diastolic=70,
+        notes=special_notes,
+        is_deleted=False,
+    )
+    db_session.add(chk)
+    db_session.commit()
+
+    pdf_bytes, _ = generate_pregnancy_report_pdf(
+        db=db_session,
+        pregnancy_profile_id=profile.id,
+        report_id=uuid.uuid4(),
+        standard="intergrowth_21st",
+        version=DEFAULT_VERSION,
+    )
+    doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+    try:
+        full_text = "\n".join(page.get_text("text") for page in doc)
+    finally:
+        doc.close()
+
+    assert "EFW<P10 & AFI<5cm (fetal<3rd)" in full_text
