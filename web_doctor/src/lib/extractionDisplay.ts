@@ -56,8 +56,8 @@ export function getExtractionBadgeInfo(
   const conf = typeof ocrConfidence === 'number' ? Math.round(ocrConfidence * 10) / 10 : 0;
   return {
     mode: 'slow_path',
-    label: `OCR • ${conf}%`,
-    shortLabel: `OCR • ${conf}%`,
+    label: 'OCR',
+    shortLabel: 'OCR',
     tone: getConfidenceTone(conf),
   };
 }

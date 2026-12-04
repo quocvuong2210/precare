@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   ChevronLeft,
   ArrowRight,
@@ -745,7 +746,6 @@ export const Step2Review: React.FC<Step2ReviewProps> = ({
                           <th className="py-2.5 px-2 text-center">Giá trị hiệu chỉnh</th>
                           <th className="py-2.5 px-2 text-center">Khoảng chuẩn</th>
                           <th className="py-2.5 px-2 text-center">Bách phân vị</th>
-                          <th className="py-2.5 px-2 text-center">Tin cậy OCR</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
@@ -782,32 +782,6 @@ export const Step2Review: React.FC<Step2ReviewProps> = ({
                               <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-teal-50 text-teal-800 border border-teal-200/60">
                                 {metric.percentile}
                               </span>
-                            </td>
-                            <td className="py-3 px-2 text-center">
-                              {isFastPathExtraction(extractionData.extractionMethod) ? (
-                                metric.value <= 0 ? (
-                                  <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
-                                    Thiếu giá trị
-                                  </span>
-                                ) : (
-                                  <span className="text-[10px] font-bold text-emerald-700">
-                                    PDF Gốc
-                                  </span>
-                                )
-                              ) : (() => {
-                                const tone = getConfidenceTone(metric.confidence);
-                                const toneClass =
-                                  tone === 'low'
-                                    ? 'px-1.5 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200'
-                                    : tone === 'warning'
-                                    ? 'px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200'
-                                    : 'text-emerald-700';
-                                return (
-                                  <span className={`text-[10px] font-bold ${toneClass}`}>
-                                    {metric.confidence}%
-                                  </span>
-                                );
-                              })()}
                             </td>
                           </tr>
                         ))}
@@ -996,8 +970,9 @@ export const Step2Review: React.FC<Step2ReviewProps> = ({
       </div>
 
       {/* Delete Confirmation Modal */}
-      {isDeleteConfirmOpen && onDeleteFile && (
-        <div className="fixed inset-0 z-50 bg-slate-950/40 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in">
+      {isDeleteConfirmOpen && onDeleteFile &&
+        createPortal(
+          <div className="fixed inset-0 z-50 bg-slate-950/40 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in">
           <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4 animate-in zoom-in-95">
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-center gap-2.5">
@@ -1062,7 +1037,8 @@ export const Step2Review: React.FC<Step2ReviewProps> = ({
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* Bottom Sticky Action Bar */}

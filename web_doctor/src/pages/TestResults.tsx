@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { useNotify } from '../context/NotificationContext';
 import { useSettings } from '../context/SettingsContext';
 import {
@@ -307,11 +308,8 @@ export const TestResults: React.FC<TestResultsProps> = ({
     const total = worklist.length;
     const pending = worklist.filter((i) => i.status === 'pending_review').length;
     const verified = worklist.filter((i) => i.status === 'verified').length;
-    const avgConfidence = (
-      worklist.reduce((acc, i) => acc + i.ocrConfidence, 0) / (total || 1)
-    ).toFixed(1);
-    const fastPathCount = worklist.filter((i) => isFastPathExtraction(i.extractionMethod)).length;
-    return { total, pending, verified, fastPathCount, avgConfidence };
+    const warningCount = worklist.filter((i) => i.hasWarning).length;
+    return { total, pending, verified, warningCount };
   }, [worklist]);
 
   // Filtered list
@@ -341,6 +339,11 @@ export const TestResults: React.FC<TestResultsProps> = ({
 
   // Action: Open new upload
   const handleOpenNewUpload = (patientId?: string) => {
+    try {
+      sessionStorage.removeItem('precare_upload_wizard_state');
+    } catch {
+      // ignore storage errors
+    }
     setWizardTargetPatientId(patientId || initialPatientId || '');
     setReviewingItem(null);
     setIsWizardOpen(true);
@@ -549,16 +552,33 @@ export const TestResults: React.FC<TestResultsProps> = ({
         <div className="bg-[#FFFBEB] rounded-2xl p-5 border border-amber-200 shadow-sm flex flex-col justify-between hover:shadow-md transition-shadow">
           <div className="flex items-start justify-between">
             <span className="text-sm font-medium text-amber-800">
-              {isEn ? 'Pending OCR Review' : 'Chờ bác sĩ duyệt OCR'}
+              {isEn ? 'Pending Review' : 'Chờ bác sĩ duyệt'}
             </span>
             <div className="w-10 h-10 rounded-xl bg-amber-100/80 flex items-center justify-center text-amber-600 shrink-0">
-              <AlertTriangle className="w-5 h-5" />
+              <Clock className="w-5 h-5" />
             </div>
           </div>
           <div className="mt-4">
             <div className="text-3xl font-bold text-amber-900 tracking-tight">
               {stats.pending.toString().padStart(2, '0')}{' '}
               <span className="text-xs font-normal text-amber-700">{isEn ? 'forms' : 'phiếu'}</span>
+            </div>
+          </div>
+        </div>
+
+        <div className="bg-[#FFF5F5] rounded-2xl p-5 border border-red-100 shadow-sm flex flex-col justify-between hover:shadow-md transition-shadow">
+          <div className="flex items-start justify-between">
+            <span className="text-sm font-medium text-rose-800">
+              {isEn ? 'Clinical Warnings' : 'Cảnh báo lâm sàng'}
+            </span>
+            <div className="w-10 h-10 rounded-xl bg-red-100/70 flex items-center justify-center text-rose-600 shrink-0">
+              <AlertTriangle className="w-5 h-5" />
+            </div>
+          </div>
+          <div className="mt-4">
+            <div className="text-3xl font-bold text-rose-900 tracking-tight">
+              {stats.warningCount.toString().padStart(2, '0')}{' '}
+              <span className="text-xs font-normal text-rose-700">{isEn ? 'forms' : 'phiếu'}</span>
             </div>
           </div>
         </div>
@@ -576,22 +596,6 @@ export const TestResults: React.FC<TestResultsProps> = ({
             <div className="text-3xl font-bold text-slate-800 tracking-tight">
               {stats.verified.toString().padStart(2, '0')}{' '}
               <span className="text-xs font-normal text-slate-500">{isEn ? 'records' : 'hồ sơ'}</span>
-            </div>
-          </div>
-        </div>
-
-        <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-sm flex flex-col justify-between hover:shadow-md transition-shadow">
-          <div className="flex items-start justify-between">
-            <span className="text-sm font-medium text-slate-600">
-              {isEn ? 'Extraction Quality' : 'Chất lượng trích xuất'}
-            </span>
-            <div className="w-10 h-10 rounded-xl bg-teal-50 flex items-center justify-center text-teal-700 shrink-0">
-              <Sparkles className="w-5 h-5" />
-            </div>
-          </div>
-          <div className="mt-4">
-            <div className="text-3xl font-bold text-[#275248] tracking-tight">
-              {stats.fastPathCount > 0 ? `${stats.fastPathCount} ${isEn ? 'Native PDF' : 'PDF gốc'}` : `${stats.avgConfidence}%`}
             </div>
           </div>
         </div>
@@ -616,10 +620,10 @@ export const TestResults: React.FC<TestResultsProps> = ({
             </button>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            {/* Search & Document Type Dropdown */}
-            <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-[280px]">
-              <div className="relative w-full sm:w-72">
+          <div className="space-y-3">
+            {/* Row 1: Search & Document Type Dropdown */}
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+              <div className="relative flex-1">
                 <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
                   type="text"
@@ -633,7 +637,7 @@ export const TestResults: React.FC<TestResultsProps> = ({
               <select
                 value={typeFilter}
                 onChange={(e) => setTypeFilter(e.target.value)}
-                className="h-9 px-3 rounded-xl border border-slate-200 bg-slate-50/70 text-xs font-semibold text-slate-700 outline-none focus:bg-white focus:border-[#275248] cursor-pointer"
+                className="h-9 px-3 sm:min-w-[200px] rounded-xl border border-slate-200 bg-slate-50/70 text-xs font-semibold text-slate-700 outline-none focus:bg-white focus:border-[#275248] cursor-pointer"
               >
                 <option value="all">{isEn ? 'All Document Types' : 'Tất cả loại tài liệu'}</option>
                 <option value="ultrasound_4d">{isEn ? '4D Fetal Ultrasound' : 'Siêu âm thai 4D'}</option>
@@ -642,8 +646,8 @@ export const TestResults: React.FC<TestResultsProps> = ({
               </select>
             </div>
 
-            {/* Scope & Status Segmented Controls */}
-            <div className="flex flex-wrap items-center gap-2.5">
+            {/* Row 2: Scope (left) & Status (right) Segmented Controls */}
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
               <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl text-xs h-9">
                 <button
                   type="button"
@@ -690,7 +694,7 @@ export const TestResults: React.FC<TestResultsProps> = ({
                       : 'text-amber-800 hover:bg-amber-100/50'
                   }`}
                 >
-                  <span>{isEn ? 'Pending OCR' : 'Chờ duyệt OCR'}</span>
+                  <span>{isEn ? 'Pending' : 'Chờ duyệt'}</span>
                   <span
                     className={`px-1.5 py-0.2 rounded text-[10px] ${
                       statusFilter === 'pending_review'
@@ -727,27 +731,18 @@ export const TestResults: React.FC<TestResultsProps> = ({
               widthClass: 'w-[22%]',
               align: 'left',
               render: (item) => (
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="w-8 h-8 rounded-full bg-teal-50 text-[#275248] font-bold text-xs flex items-center justify-center shrink-0 border border-teal-200">
-                    {item.patientName
-                      .split(' ')
-                      .map((w) => w[0])
-                      .slice(-2)
-                      .join('')}
+                <div className="min-w-0">
+                  <div className="font-bold text-slate-900 truncate">
+                    {item.patientName}
                   </div>
-                  <div className="min-w-0">
-                    <div className="font-bold text-slate-900 truncate">
-                      {item.patientName}
-                    </div>
-                    <div className="text-[10px] text-slate-400 truncate">
-                      {isEn ? 'GA:' : 'Tuổi thai:'} <strong>{item.gestationalAge}</strong> • {item.patientPhone}
-                    </div>
-                    {item.primaryDoctorName && item.primaryDoctorId !== currentDoctorId && (
-                      <div className="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-100 text-[10px] font-semibold text-slate-600 max-w-full truncate">
-                        {isEn ? 'Attending:' : 'BS phụ trách:'} {item.primaryDoctorName}
-                      </div>
-                    )}
+                  <div className="text-[10px] text-slate-400 truncate">
+                    {isEn ? 'GA:' : 'Tuổi thai:'} <strong>{item.gestationalAge}</strong> • {item.patientPhone}
                   </div>
+                  {item.primaryDoctorName && item.primaryDoctorId !== currentDoctorId && (
+                    <div className="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-100 text-[10px] font-semibold text-slate-600 max-w-full truncate">
+                      {isEn ? 'Attending:' : 'BS phụ trách:'} {item.primaryDoctorName}
+                    </div>
+                  )}
                 </div>
               ),
             },
@@ -791,32 +786,9 @@ export const TestResults: React.FC<TestResultsProps> = ({
               ),
             },
             {
-              key: 'confidence',
-              header: isEn ? 'SOURCE & CONFIDENCE' : 'NGUỒN & ĐỘ TIN CẬY',
-              widthClass: 'w-[11%]',
-              align: 'center',
-              render: (item) => (
-                <span
-                  title={getExtractionBadgeInfo(item.extractionMethod, item.ocrConfidence, item.status).label}
-                  className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold border whitespace-nowrap ${
-                    (() => {
-                      const b = getExtractionBadgeInfo(item.extractionMethod, item.ocrConfidence, item.status);
-                      if (b.mode === 'failed' || b.tone === 'low') return 'bg-rose-50 text-rose-700 border-rose-200';
-                      if (b.mode === 'fast_path') return 'bg-emerald-50 text-emerald-800 border-emerald-200';
-                      if (b.tone === 'warning') return 'bg-amber-50 text-amber-800 border-amber-200';
-                      return 'bg-teal-50 text-[#275248] border-teal-200/80';
-                    })()
-                  }`}
-                >
-
-                  {getExtractionBadgeInfo(item.extractionMethod, item.ocrConfidence, item.status).shortLabel}
-                </span>
-              ),
-            },
-            {
               key: 'status',
               header: isEn ? 'STATUS' : 'TRẠNG THÁI',
-              widthClass: 'w-[12%]',
+              widthClass: 'w-[14%]',
               align: 'center',
               render: (item) =>
                 item.status === 'failed' ? (
@@ -827,7 +799,7 @@ export const TestResults: React.FC<TestResultsProps> = ({
                 ) : item.status === 'pending_review' ? (
                   <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-300 whitespace-nowrap">
                     <Clock className="w-3 h-3 text-amber-600" />
-                    {isEn ? 'Pending OCR' : 'Chờ duyệt OCR'}
+                    {isEn ? 'Pending' : 'Chờ duyệt'}
                   </span>
                 ) : (
                   <div className="space-y-1">
@@ -936,8 +908,9 @@ export const TestResults: React.FC<TestResultsProps> = ({
       </div>
 
       {/* Delete Pending Worklist Item Modal */}
-      {pendingDeleteItem && (
-        <div className="fixed inset-0 z-50 bg-slate-950/40 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in">
+      {pendingDeleteItem &&
+        createPortal(
+          <div className="fixed inset-0 z-50 bg-slate-950/40 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in">
           <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4 animate-in zoom-in-95">
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-center gap-2.5">
@@ -1020,7 +993,8 @@ export const TestResults: React.FC<TestResultsProps> = ({
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* Checkup Detail Modal */}
@@ -1040,8 +1014,9 @@ export const TestResults: React.FC<TestResultsProps> = ({
       )}
 
       {/* Modal Thông Báo Phê Duyệt Thành Công (Theo luồng thống nhất) */}
-      {successSavedModal?.isOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-950/40 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in">
+      {successSavedModal?.isOpen &&
+        createPortal(
+          <div className="fixed inset-0 z-50 bg-slate-950/40 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in">
           <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 text-center space-y-5 animate-in zoom-in-95">
             <div className="w-14 h-14 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center mx-auto border border-emerald-200">
               <CheckCircle2 className="w-8 h-8" />
@@ -1080,7 +1055,8 @@ export const TestResults: React.FC<TestResultsProps> = ({
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );
