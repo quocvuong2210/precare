@@ -227,6 +227,9 @@ def seed_growth_references(db: Session, version: str = DEFAULT_VERSION) -> int:
 
     db.bulk_save_objects(to_insert)
     db.commit()
+    from app.services.growth_reference_service import clear_reference_cache
+
+    clear_reference_cache()
     logger.info("Seeded %d growth reference rows (version=%s).", len(to_insert), version)
     return len(to_insert)
 

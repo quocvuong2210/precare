@@ -6,6 +6,7 @@ Sub-task 4.2.2 (Worker): Xây dựng pipeline OCR (PaddleOCR) xử lý ảnh ch�
 
 import io
 import logging
+import threading
 import time
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple, Union
@@ -29,6 +30,7 @@ class OcrPipelineExtractor:
     def __init__(self):
         self._engine = None
         self._custom_engine = None
+        self._engine_lock = threading.Lock()
 
     def set_ocr_engine(self, engine: Any) -> None:
         """Cho phép inject mock engine trong môi trường kiểm thử (Testing/CI)"""
@@ -43,52 +45,57 @@ class OcrPipelineExtractor:
             return self._custom_engine
 
         if self._engine is None:
+            with self._engine_lock:
+                if self._engine is None:
+                    self._init_paddle_engine()
+
+        return self._engine
+
+    def _init_paddle_engine(self) -> None:
+        try:
+            import os
+            os.environ["FLAGS_use_mkldnn"] = "0"
+            os.environ["PADDLE_PDX_ENABLE_MKLDNN_BYDEFAULT"] = "0"
+            import importlib
+            paddle_mod = importlib.import_module("paddleocr")
+            paddle_ocr_class = getattr(paddle_mod, "PaddleOCR")
+            logger.info(
+                f"[OCR Engine] Đang khởi tạo PaddleOCR (lang={settings.OCR_LANG})..."
+            )
             try:
-                import os
-                os.environ["FLAGS_use_mkldnn"] = "0"
-                os.environ["PADDLE_PDX_ENABLE_MKLDNN_BYDEFAULT"] = "0"
-                import importlib
-                paddle_mod = importlib.import_module("paddleocr")
-                paddle_ocr_class = getattr(paddle_mod, "PaddleOCR")
-                logger.info(
-                    f"[OCR Engine] Đang khởi tạo PaddleOCR (lang={settings.OCR_LANG})..."
+                self._engine = paddle_ocr_class(
+                    lang=settings.OCR_LANG,
+                    enable_mkldnn=False,
+                    use_doc_orientation_classify=False,
+                    use_doc_unwarping=False,
+                    use_textline_orientation=False,
                 )
+            except Exception:
                 try:
                     self._engine = paddle_ocr_class(
                         lang=settings.OCR_LANG,
                         enable_mkldnn=False,
-                        use_doc_orientation_classify=False,
-                        use_doc_unwarping=False,
-                        use_textline_orientation=False,
                     )
                 except Exception:
                     try:
                         self._engine = paddle_ocr_class(
+                            use_angle_cls=settings.OCR_USE_ANGLE_CLS,
                             lang=settings.OCR_LANG,
-                            enable_mkldnn=False,
+                            use_gpu=settings.OCR_USE_GPU,
+                            show_log=False,
                         )
                     except Exception:
-                        try:
-                            self._engine = paddle_ocr_class(
-                                use_angle_cls=settings.OCR_USE_ANGLE_CLS,
-                                lang=settings.OCR_LANG,
-                                use_gpu=settings.OCR_USE_GPU,
-                                show_log=False,
-                            )
-                        except Exception:
-                            self._engine = paddle_ocr_class(lang=settings.OCR_LANG)
-                logger.info("[OCR Engine] Khởi tạo PaddleOCR thành công.")
-            except (ImportError, ModuleNotFoundError) as err:
-                logger.warning(
-                    f"[OCR Engine] Không thể nạp module PaddleOCR ({err}). "
-                    "Hệ thống sẽ chạy ở chế độ dự phòng."
-                )
-                self._engine = None
-            except Exception as e:
-                logger.error(f"[OCR Engine] Lỗi khi nạp trọng số mô hình PaddleOCR: {e}", exc_info=True)
-                self._engine = None
-
-        return self._engine
+                        self._engine = paddle_ocr_class(lang=settings.OCR_LANG)
+            logger.info("[OCR Engine] Khởi tạo PaddleOCR thành công.")
+        except (ImportError, ModuleNotFoundError) as err:
+            logger.warning(
+                f"[OCR Engine] Không thể nạp module PaddleOCR ({err}). "
+                "Hệ thống sẽ chạy ở chế độ dự phòng."
+            )
+            self._engine = None
+        except Exception as e:
+            logger.error(f"[OCR Engine] Lỗi khi nạp trọng số mô hình PaddleOCR: {e}", exc_info=True)
+            self._engine = None
 
     def preprocess_image(self, image_input: Union[bytes, Image.Image]) -> Image.Image:
         """
@@ -124,20 +131,22 @@ class OcrPipelineExtractor:
             new_height = int(height * scale)
             resample_filter = getattr(Image.Resampling, "LANCZOS", Image.LANCZOS)
             image = image.resize((new_width, new_height), resample=resample_filter)
-        # Downscale nếu ảnh quá khổ để tránh nghẽn bộ nhớ RAM
-        elif max_dim > 2000:
-            scale = 2000.0 / max_dim
+        # Downscale nếu ảnh quá khổ (> 1600px) để tối ưu tốc độ PaddleOCR (< 30s) và RAM
+        elif max_dim > 1600:
+            scale = 1600.0 / max_dim
             new_width = int(width * scale)
             new_height = int(height * scale)
-            resample_filter = getattr(Image.Resampling, "LANCZOS", Image.LANCZOS)
+            resample_filter = getattr(Image.Resampling, "BILINEAR", Image.BILINEAR)
             image = image.resize((new_width, new_height), resample=resample_filter)
 
         return image
 
-    def extract_images_from_scanned_pdf(self, pdf_bytes: bytes) -> List[Image.Image]:
+    def extract_images_from_scanned_pdf(
+        self, pdf_bytes: bytes, max_pages: int = 10
+    ) -> List[Image.Image]:
         """
-        Render toàn bộ các trang của tài liệu PDF scan thành ảnh RGB sắc nét (180 DPI) bằng PyMuPDF (fitz).
-        Tránh bỏ sót ảnh ghép nhiều mảnh hoặc chữ vector, không phụ thuộc poppler/pdftoppm.
+        Render các trang của tài liệu PDF scan thành ảnh RGB (140 DPI, tối đa `max_pages` trang)
+        bằng PyMuPDF (fitz) để đảm bảo OCR hoàn tất dưới ngưỡng 30 giây.
         """
         extracted_images: List[Image.Image] = []
         if not pdf_bytes:
@@ -147,8 +156,14 @@ class OcrPipelineExtractor:
             doc = fitz.open(stream=pdf_bytes, filetype="pdf")
             try:
                 for page_idx, page in enumerate(doc):
+                    if page_idx >= max_pages:
+                        logger.info(
+                            "[OCR Extractor] Đã đạt giới hạn %d trang PDF scan.",
+                            max_pages,
+                        )
+                        break
                     try:
-                        pix = page.get_pixmap(dpi=150, alpha=False)
+                        pix = page.get_pixmap(dpi=140, alpha=False)
                         img = Image.frombytes("RGB", [pix.width, pix.height], pix.samples)
                         extracted_images.append(img)
                     except Exception as err:
@@ -330,11 +345,19 @@ class OcrPipelineExtractor:
 
         page_texts: List[str] = []
         page_confs: List[float] = []
+        preprocess_ms = 0
+        ocr_ms = 0
 
         # Xử lý OCR tuần tự cho từng trang/ảnh
         for idx, raw_img in enumerate(images_to_process):
+            t_pre = time.perf_counter()
             processed_img = self.preprocess_image(raw_img)
+            preprocess_ms += int((time.perf_counter() - t_pre) * 1000)
+
+            t_ocr = time.perf_counter()
             ocr_boxes = self._execute_ocr_on_pil(processed_img)
+            ocr_ms += int((time.perf_counter() - t_ocr) * 1000)
+
             text, avg_conf = self.sort_and_reconstruct_text(ocr_boxes)
             if text:
                 page_texts.append(text)
@@ -371,6 +394,8 @@ class OcrPipelineExtractor:
                 "char_count": len(combined_raw_text),
                 "is_digital_pdf": False,
                 "processing_time_ms": duration_ms,
+                "preprocess_ms": preprocess_ms,
+                "ocr_ms": ocr_ms,
                 "extracted_at": datetime.utcnow().isoformat() + "Z",
                 "ocr_engine": "PaddleOCR",
                 "pages_processed": len(images_to_process),

@@ -5,14 +5,61 @@ Pure-Python implementation (no SciPy/NumPy/ML dependencies inside `backend/`).
 """
 
 import math
+import threading
 from typing import Dict, List, Optional, Tuple
 
 from sqlalchemy.orm import Session
 
 from app.models.growth_reference import GrowthReference
+from app.schemas.growth_reference import GrowthReferenceItemResponse
 from app.services.growth_reference_seeder import DEFAULT_VERSION
 
 _SQRT_2 = math.sqrt(2.0)
+_CACHE_LOCK = threading.Lock()
+_CURVE_CACHE: Dict[Tuple[str, str, str], List[GrowthReferenceItemResponse]] = {}
+_CURVE_BY_GA_CACHE: Dict[Tuple[str, str, str], Dict[int, GrowthReferenceItemResponse]] = {}
+
+
+def clear_reference_cache() -> None:
+    """Clear the in-memory LMS reference curve cache (useful after reseeding/tests)."""
+    with _CACHE_LOCK:
+        _CURVE_CACHE.clear()
+        _CURVE_BY_GA_CACHE.clear()
+
+
+def _load_cached_curve(
+    db: Session,
+    standard: str,
+    metric: str,
+    version: str,
+) -> Tuple[List[GrowthReferenceItemResponse], Dict[int, GrowthReferenceItemResponse]]:
+    key = (standard, metric, version)
+    with _CACHE_LOCK:
+        cached_list = _CURVE_CACHE.get(key)
+        cached_map = _CURVE_BY_GA_CACHE.get(key)
+        if cached_list is not None and cached_map is not None:
+            return cached_list, cached_map
+
+    rows = (
+        db.query(GrowthReference)
+        .filter(
+            GrowthReference.standard == standard,
+            GrowthReference.metric == metric,
+            GrowthReference.version == version,
+            GrowthReference.is_deleted.is_(False),
+        )
+        .order_by(GrowthReference.ga_days.asc())
+        .all()
+    )
+    items = [GrowthReferenceItemResponse.model_validate(r) for r in rows]
+    by_ga = {item.ga_days: item for item in items}
+
+    if items:
+        with _CACHE_LOCK:
+            _CURVE_CACHE[key] = items
+            _CURVE_BY_GA_CACHE[key] = by_ga
+
+    return items, by_ga
 
 
 def normal_cdf(z_score: float) -> float:
@@ -72,19 +119,10 @@ def get_reference_point(
     metric: str,
     ga_days: int,
     version: str = DEFAULT_VERSION,
-) -> Optional[GrowthReference]:
-    """Fetch a single LMS reference point for (standard, metric, ga_days)."""
-    return (
-        db.query(GrowthReference)
-        .filter(
-            GrowthReference.standard == standard,
-            GrowthReference.metric == metric,
-            GrowthReference.ga_days == ga_days,
-            GrowthReference.version == version,
-            GrowthReference.is_deleted.is_(False),
-        )
-        .first()
-    )
+) -> Optional[GrowthReferenceItemResponse]:
+    """Fetch a single LMS reference point for (standard, metric, ga_days) via O(1) cache."""
+    _, by_ga = _load_cached_curve(db, standard, metric, version)
+    return by_ga.get(ga_days)
 
 
 def list_reference_curve(
@@ -94,20 +132,17 @@ def list_reference_curve(
     min_ga_days: Optional[int] = None,
     max_ga_days: Optional[int] = None,
     version: str = DEFAULT_VERSION,
-) -> List[GrowthReference]:
-    """Fetch ordered LMS reference curve points for (standard, metric)."""
-    query = db.query(GrowthReference).filter(
-        GrowthReference.standard == standard,
-        GrowthReference.metric == metric,
-        GrowthReference.version == version,
-        GrowthReference.is_deleted.is_(False),
-    )
-    if min_ga_days is not None:
-        query = query.filter(GrowthReference.ga_days >= min_ga_days)
-    if max_ga_days is not None:
-        query = query.filter(GrowthReference.ga_days <= max_ga_days)
-
-    return query.order_by(GrowthReference.ga_days.asc()).all()
+) -> List[GrowthReferenceItemResponse]:
+    """Fetch ordered LMS reference curve points for (standard, metric) via cache."""
+    items, _ = _load_cached_curve(db, standard, metric, version)
+    if min_ga_days is None and max_ga_days is None:
+        return items
+    return [
+        item
+        for item in items
+        if (min_ga_days is None or item.ga_days >= min_ga_days)
+        and (max_ga_days is None or item.ga_days <= max_ga_days)
+    ]
 
 
 def evaluate_biometric_zscore(

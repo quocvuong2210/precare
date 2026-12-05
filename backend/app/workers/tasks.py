@@ -117,21 +117,10 @@ def process_ocr_task(self, uploaded_file_id_str: str):
                 self,
                 state="PROCESSING",
                 meta={
-                    "progress_percentage": 35,
-                    "current_stage": "preprocessing_image",
-                    "stage_message": "Đang tiền xử lý ảnh và chuẩn hóa định dạng ảnh chụp/scan...",
-                    "estimated_seconds_remaining": 6,
-                },
-            )
-
-            _safe_update_state(
-                self,
-                state="PROCESSING",
-                meta={
-                    "progress_percentage": 65,
+                    "progress_percentage": 60,
                     "current_stage": "running_ocr",
-                    "stage_message": "Đang nhận dạng ký tự quang học qua PaddleOCR Engine (Slow Path)...",
-                    "estimated_seconds_remaining": 3,
+                    "stage_message": "Đang tiền xử lý và nhận dạng ký tự quang học qua PaddleOCR Engine (Slow Path)...",
+                    "estimated_seconds_remaining": 4,
                 },
             )
 
