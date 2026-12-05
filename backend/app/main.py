@@ -1,8 +1,9 @@
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import settings
 from app.core.exceptions import RecordAccessError, handle_record_access_error
+from app.core.security_headers import add_security_headers
 from app.api.auth import router as auth_router
 from app.core.database import Base, SessionLocal, engine
 from app.services.growth_reference_seeder import seed_growth_references
@@ -55,13 +56,17 @@ app = FastAPI(
 app.add_exception_handler(RecordAccessError, handle_record_access_error)
 
 # CORS Configuration
+cors_origins = settings.get_cors_origins()
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
+    allow_origins=cors_origins,
+    allow_credentials=(cors_origins != ["*"]),
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+app.middleware("http")(add_security_headers)
 
 # Authentication & RBAC Routes
 app.include_router(auth_router, prefix="/api/v1/auth", tags=["Authentication & RBAC"])
