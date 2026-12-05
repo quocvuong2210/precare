@@ -1,0 +1,21 @@
+{
+    email {$ACME_EMAIL}
+}
+
+{$DOMAIN} {
+    encode gzip
+
+    handle /api/* {
+        reverse_proxy backend:8000
+    }
+
+    handle {
+        reverse_proxy web_doctor:3000
+    }
+}
+
+storage.{$DOMAIN} {
+    reverse_proxy minio:9000 {
+        header_up Host {http.request.host}
+    }
+}
