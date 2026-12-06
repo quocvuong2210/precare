@@ -371,3 +371,99 @@ def test_ws_ping_and_send_message_ack_and_realtime_delivery(client, db_session):
         msgs = db_session.query(ConsultationMessage).filter(ConsultationMessage.thread_id == uuid.UUID(thread_id)).all()
         assert len(msgs) == 1
         assert msgs[0].content == "Em gui bac si cau hoi qua WS."
+
+
+def test_messages_before_id_pagination_has_more_true(client, db_session):
+    patient = _create_user(db_session, "pregnant_woman", "Thai phu A")
+    doctor = _create_user(db_session, "doctor", "BS. Nguyen A")
+
+    thread_id = client.post(
+        "/api/v1/consultations/threads",
+        json={"subject": "Pagination"},
+        headers=_auth_header(patient),
+    ).json()["id"]
+    client.post(
+        f"/api/v1/consultations/threads/{thread_id}/claim",
+        headers=_auth_header(doctor),
+    )
+
+    msg_ids = []
+    for i in range(3):
+        resp = client.post(
+            f"/api/v1/consultations/threads/{thread_id}/messages",
+            json={"message_type": "text", "content": f"Msg {i}"},
+            headers=_auth_header(patient),
+        )
+        assert resp.status_code == 201
+        msg_ids.append(resp.json()["id"])
+
+    # Fetch 1 message before the latest message -> should return msg 1 and has_more=True (msg 0 remains)
+    page = client.get(
+        f"/api/v1/consultations/threads/{thread_id}/messages?limit=1&before_id={msg_ids[2]}",
+        headers=_auth_header(doctor),
+    )
+    assert page.status_code == 200
+    data = page.json()
+    assert data["total"] == 3
+    assert data["has_more"] is True
+    assert len(data["items"]) == 1
+    assert data["items"][0]["id"] == msg_ids[1]
+
+
+def test_ws_malformed_json_typing_and_mark_read(client, db_session):
+    patient = _create_user(db_session, "pregnant_woman", "Thai phu A")
+    doctor = _create_user(db_session, "doctor", "BS. Nguyen A")
+
+    thread_id = client.post(
+        "/api/v1/consultations/threads",
+        json={"subject": "WS events"},
+        headers=_auth_header(patient),
+    ).json()["id"]
+    client.post(
+        f"/api/v1/consultations/threads/{thread_id}/claim",
+        headers=_auth_header(doctor),
+    )
+    # Patient sends 1 message via REST so doctor has 1 unread message
+    client.post(
+        f"/api/v1/consultations/threads/{thread_id}/messages",
+        json={"message_type": "text", "content": "Cau hoi"},
+        headers=_auth_header(patient),
+    )
+
+    patient_token = _make_token(patient)
+    doctor_token = _make_token(doctor)
+
+    with (
+        client.websocket_connect(f"/api/v1/ws/consultations?token={patient_token}") as ws_patient,
+        client.websocket_connect(f"/api/v1/ws/consultations?token={doctor_token}") as ws_doctor,
+    ):
+        # 1. Malformed non-JSON frame -> receives INVALID_EVENT error without closing loop
+        ws_patient.send_text("not-valid-json{{{")
+        err_frame = ws_patient.receive_json()
+        assert err_frame["event"] == "error"
+        assert err_frame["payload"]["code"] == "INVALID_EVENT"
+
+        # 2. Patient sends typing -> doctor receives typing
+        ws_patient.send_json(
+            {"event": "typing", "payload": {"thread_id": thread_id, "is_typing": True}}
+        )
+        typing_evt = ws_doctor.receive_json()
+        assert typing_evt["event"] == "typing"
+        assert typing_evt["payload"]["thread_id"] == thread_id
+        assert typing_evt["payload"]["role"] == "patient"
+        assert typing_evt["payload"]["is_typing"] is True
+
+        # 3. Doctor sends mark_read -> patient receives messages_read and unread count resets
+        ws_doctor.send_json({"event": "mark_read", "payload": {"thread_id": thread_id}})
+        read_evt = ws_patient.receive_json()
+        assert read_evt["event"] == "messages_read"
+        assert read_evt["payload"]["thread_id"] == thread_id
+        assert read_evt["payload"]["reader_role"] == "doctor"
+        assert read_evt["payload"]["marked_count"] == 1
+
+        thread_row = (
+            db_session.query(ConsultationThread)
+            .filter(ConsultationThread.id == uuid.UUID(thread_id))
+            .first()
+        )
+        assert thread_row.doctor_unread_count == 0

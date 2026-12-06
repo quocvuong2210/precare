@@ -93,9 +93,10 @@ def doctor_b(db_session) -> User:
 
 
 def test_get_or_create_thread_without_pregnancy_profile_goes_to_queue(db_session, patient):
-    thread = get_or_create_patient_thread(
+    thread, created = get_or_create_patient_thread(
         db_session, patient_id=patient.id, subject="Hoi ve dau bung"
     )
+    assert created is True
     assert thread.id is not None
     assert thread.patient_id == patient.id
     assert thread.pregnancy_profile_id is None
@@ -104,7 +105,8 @@ def test_get_or_create_thread_without_pregnancy_profile_goes_to_queue(db_session
     assert thread.subject == "Hoi ve dau bung"
 
     # Calling again returns the same open thread (idempotent get-or-create)
-    same_thread = get_or_create_patient_thread(db_session, patient_id=patient.id)
+    same_thread, created_again = get_or_create_patient_thread(db_session, patient_id=patient.id)
+    assert created_again is False
     assert same_thread.id == thread.id
 
 
@@ -119,9 +121,10 @@ def test_get_or_create_thread_with_primary_doctor_is_active(db_session, patient,
     db_session.add(profile)
     db_session.commit()
 
-    thread = get_or_create_patient_thread(
+    thread, created = get_or_create_patient_thread(
         db_session, patient_id=patient.id, subject="Tu van tuan 32"
     )
+    assert created is True
     assert thread.pregnancy_profile_id == profile.id
     assert thread.assigned_doctor_id == doctor_a.id
     assert thread.status == "active"
@@ -138,7 +141,7 @@ def test_claim_thread_race_condition_returns_conflict(db_session, patient, docto
     db_session.add(profile)
     db_session.commit()
 
-    thread = get_or_create_patient_thread(db_session, patient_id=patient.id)
+    thread, _ = get_or_create_patient_thread(db_session, patient_id=patient.id)
     assert thread.status == "waiting"
 
     claimed = claim_thread(db_session, thread_id=thread.id, doctor=doctor_a)
@@ -153,8 +156,8 @@ def test_claim_thread_race_condition_returns_conflict(db_session, patient, docto
 
 
 def test_doctor_cannot_send_message_to_unclaimed_waiting_thread(db_session, patient, doctor_a):
-    thread = get_or_create_patient_thread(db_session, patient_id=patient.id)
-    patient_msg = create_message(
+    thread, _ = get_or_create_patient_thread(db_session, patient_id=patient.id)
+    patient_msg, _ = create_message(
         db_session,
         thread_id=thread.id,
         sender=patient,
@@ -163,8 +166,9 @@ def test_doctor_cannot_send_message_to_unclaimed_waiting_thread(db_session, pati
     assert patient_msg.id is not None
 
     # Doctor can preview (read-only) a waiting thread
-    items, total = list_messages(db_session, thread_id=thread.id, user=doctor_a)
+    items, total, has_more = list_messages(db_session, thread_id=thread.id, user=doctor_a)
     assert total == 1
+    assert has_more is False
     assert items[0].id == patient_msg.id
 
     # Doctor cannot send a message until claiming the thread
@@ -188,8 +192,8 @@ def test_create_message_increments_unread_and_creates_notification(db_session, p
     db_session.add(profile)
     db_session.commit()
 
-    thread = get_or_create_patient_thread(db_session, patient_id=patient.id)
-    msg = create_message(
+    thread, _ = get_or_create_patient_thread(db_session, patient_id=patient.id)
+    msg, thread = create_message(
         db_session,
         thread_id=thread.id,
         sender=patient,
@@ -222,7 +226,7 @@ def test_create_message_increments_unread_and_creates_notification(db_session, p
 
 
 def test_release_close_mark_read_and_presigned_url(db_session, patient, doctor_a):
-    thread = get_or_create_patient_thread(db_session, patient_id=patient.id)
+    thread, _ = get_or_create_patient_thread(db_session, patient_id=patient.id)
     claim_thread(db_session, thread_id=thread.id, doctor=doctor_a)
 
     create_message(
@@ -235,7 +239,7 @@ def test_release_close_mark_read_and_presigned_url(db_session, patient, doctor_a
         ),
     )
 
-    items, total = list_messages(db_session, thread_id=thread.id, user=doctor_a)
+    items, total, _ = list_messages(db_session, thread_id=thread.id, user=doctor_a)
     assert total == 1
     with patch(
         "app.services.consultation_service.storage_service.generate_presigned_view_url",
@@ -245,7 +249,7 @@ def test_release_close_mark_read_and_presigned_url(db_session, patient, doctor_a
         assert resp.attachment_url == "https://minio.local/signed-url"
         mock_presign.assert_called_once_with(items[0].attachment_object_key)
 
-    marked = mark_thread_read(db_session, thread_id=thread.id, user=doctor_a)
+    marked, _ = mark_thread_read(db_session, thread_id=thread.id, user=doctor_a)
     assert marked == 1
     db_session.refresh(thread)
     assert thread.doctor_unread_count == 0
@@ -263,7 +267,7 @@ def test_release_close_mark_read_and_presigned_url(db_session, patient, doctor_a
 
 
 def test_create_message_rejects_invalid_or_cross_thread_attachment_key(db_session, patient):
-    thread = get_or_create_patient_thread(db_session, patient_id=patient.id)
+    thread, _ = get_or_create_patient_thread(db_session, patient_id=patient.id)
     other_thread_id = uuid.uuid4()
 
     # Cross-thread object key (IDOR)
@@ -305,7 +309,7 @@ def test_create_message_rejects_invalid_or_cross_thread_attachment_key(db_sessio
 
 
 def test_upload_thread_attachment_valid_and_closed_thread(db_session, patient, doctor_a):
-    thread = get_or_create_patient_thread(db_session, patient_id=patient.id)
+    thread, _ = get_or_create_patient_thread(db_session, patient_id=patient.id)
 
     with patch("app.services.consultation_service.storage_service") as mock_storage:
         mock_storage.bucket_name = "test-bucket"
@@ -338,7 +342,7 @@ def test_upload_thread_attachment_valid_and_closed_thread(db_session, patient, d
 
 
 def test_create_message_on_closed_thread_returns_conflict(db_session, patient):
-    thread = get_or_create_patient_thread(db_session, patient_id=patient.id)
+    thread, _ = get_or_create_patient_thread(db_session, patient_id=patient.id)
     close_thread(db_session, thread_id=thread.id, user=patient)
 
     with pytest.raises(ConsultationConflictError):
@@ -351,7 +355,7 @@ def test_create_message_on_closed_thread_returns_conflict(db_session, patient):
 
 
 def test_list_messages_before_id_pagination_and_tie_break(db_session, patient):
-    thread = get_or_create_patient_thread(db_session, patient_id=patient.id)
+    thread, _ = get_or_create_patient_thread(db_session, patient_id=patient.id)
     same_ts = datetime(2026, 12, 6, 9, 0, 0)
     ids = sorted([uuid.uuid4(), uuid.uuid4(), uuid.uuid4()])
 
@@ -371,22 +375,25 @@ def test_list_messages_before_id_pagination_and_tie_break(db_session, patient):
     db_session.commit()
 
     # Latest 2 messages (ids[1], ids[2]) in chronological ASC order
-    latest, total = list_messages(db_session, thread_id=thread.id, user=patient, limit=2)
+    latest, total, has_more_latest = list_messages(db_session, thread_id=thread.id, user=patient, limit=2)
     assert total == 3
+    assert has_more_latest is True
     assert [m.id for m in latest] == [ids[1], ids[2]]
 
     # Cursor before ids[2] returns [ids[0], ids[1]]
-    older, total_older = list_messages(
+    older, total_older, has_more_older = list_messages(
         db_session, thread_id=thread.id, user=patient, limit=2, before_id=ids[2]
     )
     assert total_older == 3
+    assert has_more_older is False
     assert [m.id for m in older] == [ids[0], ids[1]]
 
     # Non-existent before_id returns empty list instead of latest messages
-    missing, total_missing = list_messages(
+    missing, total_missing, has_more_missing = list_messages(
         db_session, thread_id=thread.id, user=patient, limit=2, before_id=uuid.uuid4()
     )
     assert total_missing == 3
+    assert has_more_missing is False
     assert missing == []
 
 
@@ -394,8 +401,8 @@ def test_list_threads_for_user_filters(db_session, doctor_a):
     p1 = _create_user(db_session, "pregnant_woman", "Nguyen Thi Lan")
     p2 = _create_user(db_session, "pregnant_woman", "Tran Thi Mai")
 
-    t1 = get_or_create_patient_thread(db_session, patient_id=p1.id)
-    t2 = get_or_create_patient_thread(db_session, patient_id=p2.id)
+    t1, _ = get_or_create_patient_thread(db_session, patient_id=p1.id)
+    t2, _ = get_or_create_patient_thread(db_session, patient_id=p2.id)
     claim_thread(db_session, thread_id=t1.id, doctor=doctor_a)
 
     mine_items, mine_total = list_threads_for_user(db_session, user=doctor_a, scope="mine")
@@ -428,8 +435,8 @@ def test_build_thread_responses_batch_fetches_latest_message(db_session, doctor_
 
     p1 = _create_user(db_session, "pregnant_woman", "Patient One")
     p2 = _create_user(db_session, "pregnant_woman", "Patient Two")
-    t1 = get_or_create_patient_thread(db_session, patient_id=p1.id)
-    t2 = get_or_create_patient_thread(db_session, patient_id=p2.id)
+    t1, _ = get_or_create_patient_thread(db_session, patient_id=p1.id)
+    t2, _ = get_or_create_patient_thread(db_session, patient_id=p2.id)
 
     create_message(
         db_session,

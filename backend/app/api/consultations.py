@@ -1,7 +1,9 @@
+import json
 import logging
 import uuid
+from contextlib import contextmanager
 from datetime import datetime
-from typing import Literal, Optional
+from typing import Awaitable, Callable, Iterator, Literal, Optional
 from uuid import UUID
 
 from fastapi import (
@@ -23,7 +25,8 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, get_db
 from app.core.config import settings
-from app.models.consultation import ConsultationMessage, ConsultationThread
+from app.core.database import SessionLocal
+from app.models.consultation import ConsultationThread
 from app.models.user import User
 from app.schemas.consultation import (
     AttachmentUploadResponse,
@@ -36,11 +39,13 @@ from app.schemas.consultation import (
     ConsultationThreadResponse,
 )
 from app.services.consultation_service import (
+    MAX_ATTACHMENT_BYTES,
     ConsultationConflictError,
     ConsultationError,
     ConsultationForbiddenError,
     ConsultationNotFoundError,
     ConsultationValidationError,
+    authorize_typing_targets,
     build_message_response,
     build_thread_response,
     build_thread_responses,
@@ -49,6 +54,7 @@ from app.services.consultation_service import (
     create_message,
     get_or_create_patient_thread,
     get_thread_list_counts,
+    get_user_by_id,
     list_messages,
     list_threads_for_user,
     mark_thread_read,
@@ -70,7 +76,33 @@ def _ws_role_for_user(user: User) -> str:
     return "patient" if user.role == "pregnant_woman" else "doctor"
 
 
-def _authenticate_ws_token(token: Optional[str], db: Session) -> tuple[Optional[User], Optional[int]]:
+@contextmanager
+def _ws_db_session(websocket: WebSocket) -> Iterator[Session]:
+    """Open a short-lived DB session respecting FastAPI dependency_overrides."""
+    override = websocket.app.dependency_overrides.get(get_db)
+    if override is not None:
+        gen = override()
+        db = next(gen)
+        try:
+            yield db
+        finally:
+            try:
+                next(gen)
+            except StopIteration:
+                pass
+            finally:
+                gen.close()
+    else:
+        db = SessionLocal()
+        try:
+            yield db
+        finally:
+            db.close()
+
+
+def _authenticate_ws_token(
+    token: Optional[str], db: Session
+) -> tuple[Optional[User], Optional[int]]:
     """Validate JWT query token and return (user, close_code_if_rejected)."""
     if not token:
         return None, 4001
@@ -87,7 +119,7 @@ def _authenticate_ws_token(token: Optional[str], db: Session) -> tuple[Optional[
     except (JWTError, ValueError):
         return None, 4001
 
-    user = db.query(User).filter(User.id == user_id).first()
+    user = get_user_by_id(db, user_id)
     if user is None or not user.is_active:
         return None, 4001
     if user.role not in ("pregnant_woman", "doctor"):
@@ -95,7 +127,7 @@ def _authenticate_ws_token(token: Optional[str], db: Session) -> tuple[Optional[
     return user, None
 
 
-async def _publish_new_message_events(
+async def _publish_message_events(
     db: Session,
     thread: ConsultationThread,
     msg_resp: ConsultationMessageResponse,
@@ -162,7 +194,7 @@ async def _publish_new_message_events(
     )
 
 
-async def _publish_messages_read_event(
+async def _publish_mark_read_event(
     thread: ConsultationThread,
     reader: User,
     marked_count: int,
@@ -188,6 +220,43 @@ async def _publish_messages_read_event(
             "read_at": read_at.isoformat(),
             "marked_count": marked_count,
         },
+    )
+
+
+async def _create_and_broadcast_message(
+    db: Session,
+    thread_id: UUID,
+    sender: User,
+    payload: ConsultationMessageCreate,
+    before_broadcast: Optional[
+        Callable[[ConsultationMessageResponse], Awaitable[None]]
+    ] = None,
+) -> tuple[ConsultationMessageResponse, ConsultationThread]:
+    msg, thread = create_message(
+        db=db,
+        thread_id=thread_id,
+        sender=sender,
+        payload=payload,
+    )
+    msg_resp = build_message_response(msg, sender_name=sender.full_name)
+    if before_broadcast is not None:
+        await before_broadcast(msg_resp)
+    await _publish_message_events(db, thread, msg_resp)
+    return msg_resp, thread
+
+
+async def _mark_read_and_broadcast(
+    db: Session,
+    thread_id: UUID,
+    reader: User,
+) -> ConsultationMarkReadResponse:
+    marked_count, thread = mark_thread_read(db=db, thread_id=thread_id, user=reader)
+    read_at = thread.updated_at
+    await _publish_mark_read_event(thread, reader, marked_count, read_at)
+    return ConsultationMarkReadResponse(
+        thread_id=thread_id,
+        marked_count=marked_count,
+        read_at=read_at,
     )
 
 
@@ -239,23 +308,15 @@ async def create_or_get_consultation_thread(
             detail="Chỉ thai phụ mới có thể khởi tạo luồng tư vấn.",
         )
 
-    existing = (
-        db.query(ConsultationThread.id)
-        .filter(
-            ConsultationThread.patient_id == current_user.id,
-            ConsultationThread.status.in_(["waiting", "active"]),
-        )
-        .first()
-    )
     subject = payload.subject if payload else None
-    thread = get_or_create_patient_thread(
+    thread, created = get_or_create_patient_thread(
         db=db,
         patient_id=current_user.id,
         subject=subject,
     )
     thread_resp = build_thread_response(db, thread)
 
-    if existing is not None:
+    if not created:
         response.status_code = status.HTTP_200_OK
     else:
         response.status_code = status.HTTP_201_CREATED
@@ -356,7 +417,7 @@ def get_consultation_messages(
     current_user: User = Depends(get_current_user),
 ):
     try:
-        rows, total = list_messages(
+        rows, total, has_more = list_messages(
             db=db,
             thread_id=thread_id,
             user=current_user,
@@ -366,24 +427,6 @@ def get_consultation_messages(
         )
     except ConsultationError as exc:
         _raise_http_error(exc)
-
-    if before_id is not None and rows:
-        oldest = rows[0]
-        has_more = (
-            db.query(ConsultationMessage.id)
-            .filter(
-                ConsultationMessage.thread_id == thread_id,
-                (ConsultationMessage.created_at < oldest.created_at)
-                | (
-                    (ConsultationMessage.created_at == oldest.created_at)
-                    & (ConsultationMessage.id < oldest.id)
-                ),
-            )
-            .first()
-            is not None
-        )
-    else:
-        has_more = (offset + len(rows)) < total
 
     items = [build_message_response(m) for m in rows]
     return ConsultationMessageListResponse(items=items, total=total, has_more=has_more)
@@ -401,24 +444,15 @@ async def post_consultation_message(
     current_user: User = Depends(get_current_user),
 ):
     try:
-        msg = create_message(
+        msg_resp, _ = await _create_and_broadcast_message(
             db=db,
             thread_id=thread_id,
             sender=current_user,
             payload=payload,
         )
+        return msg_resp
     except ConsultationError as exc:
         _raise_http_error(exc)
-
-    thread = (
-        db.query(ConsultationThread)
-        .filter(ConsultationThread.id == thread_id)
-        .first()
-    )
-    msg_resp = build_message_response(msg, sender_name=current_user.full_name)
-    if thread is not None:
-        await _publish_new_message_events(db, thread, msg_resp)
-    return msg_resp
 
 
 @router.post(
@@ -432,7 +466,7 @@ async def upload_consultation_attachment(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    file_bytes = await file.read()
+    file_bytes = await file.read(MAX_ATTACHMENT_BYTES + 1)
     try:
         return upload_thread_attachment(
             db=db,
@@ -456,24 +490,13 @@ async def mark_consultation_thread_read(
     current_user: User = Depends(get_current_user),
 ):
     try:
-        marked_count = mark_thread_read(db=db, thread_id=thread_id, user=current_user)
+        return await _mark_read_and_broadcast(
+            db=db,
+            thread_id=thread_id,
+            reader=current_user,
+        )
     except ConsultationError as exc:
         _raise_http_error(exc)
-
-    thread = (
-        db.query(ConsultationThread)
-        .filter(ConsultationThread.id == thread_id)
-        .first()
-    )
-    read_at = thread.updated_at if thread is not None else datetime.utcnow()
-    if thread is not None:
-        await _publish_messages_read_event(thread, current_user, marked_count, read_at)
-
-    return ConsultationMarkReadResponse(
-        thread_id=thread_id,
-        marked_count=marked_count,
-        read_at=read_at,
-    )
 
 
 async def _send_ws_error(
@@ -510,22 +533,37 @@ def _map_ws_error_code(exc: ConsultationError) -> str:
 async def consultations_websocket(
     websocket: WebSocket,
     token: Optional[str] = Query(default=None),
-    db: Session = Depends(get_db),
 ):
-    user, close_code = _authenticate_ws_token(token, db)
-    if user is None or close_code is not None:
-        logger.warning("WebSocket auth rejected close_code=%s", close_code or 4001)
-        await websocket.close(code=close_code or 4001)
-        return
+    with _ws_db_session(websocket) as db:
+        user, close_code = _authenticate_ws_token(token, db)
+        if user is None or close_code is not None:
+            logger.warning("WebSocket auth rejected close_code=%s", close_code or 4001)
+            await websocket.close(code=close_code or 4001)
+            return
+        user_id = user.id
+        ws_role = _ws_role_for_user(user)
 
-    ws_role = _ws_role_for_user(user)
-    await ws_manager.connect(websocket, str(user.id), ws_role)
+    await ws_manager.connect(websocket, str(user_id), ws_role)
 
     try:
         while True:
-            raw_frame = await websocket.receive_json()
+            raw_text = await websocket.receive_text()
+            try:
+                raw_frame = json.loads(raw_text)
+            except (json.JSONDecodeError, ValueError):
+                await _send_ws_error(
+                    websocket,
+                    "INVALID_EVENT",
+                    "Định dạng JSON không hợp lệ.",
+                )
+                continue
+
             if not isinstance(raw_frame, dict):
-                await _send_ws_error(websocket, "INVALID_EVENT", "Định dạng gói tin không hợp lệ.")
+                await _send_ws_error(
+                    websocket,
+                    "INVALID_EVENT",
+                    "Định dạng gói tin không hợp lệ.",
+                )
                 continue
 
             event_name = raw_frame.get("event") or raw_frame.get("type")
@@ -556,79 +594,75 @@ async def consultations_websocket(
                     )
                     continue
 
-                try:
-                    msg = create_message(
-                        db=db,
-                        thread_id=thread_id,
-                        sender=user,
-                        payload=msg_create,
+                async def _send_ack(created_msg: ConsultationMessageResponse) -> None:
+                    await websocket.send_json(
+                        {
+                            "event": "message_ack",
+                            "payload": {
+                                "client_msg_id": client_msg_id,
+                                "message_id": str(created_msg.id),
+                                "thread_id": str(created_msg.thread_id),
+                                "created_at": created_msg.created_at.isoformat(),
+                            },
+                        }
                     )
-                except ConsultationError as exc:
-                    await _send_ws_error(
-                        websocket,
-                        _map_ws_error_code(exc),
-                        exc.detail,
-                        client_msg_id=client_msg_id,
-                    )
-                    continue
 
-                await websocket.send_json(
-                    {
-                        "event": "message_ack",
-                        "payload": {
-                            "client_msg_id": client_msg_id,
-                            "message_id": str(msg.id),
-                            "thread_id": str(msg.thread_id),
-                            "created_at": msg.created_at.isoformat(),
-                        },
-                    }
-                )
-
-                thread = (
-                    db.query(ConsultationThread)
-                    .filter(ConsultationThread.id == thread_id)
-                    .first()
-                )
-                if thread is not None:
-                    msg_resp = build_message_response(msg, sender_name=user.full_name)
-                    await _publish_new_message_events(db, thread, msg_resp)
+                with _ws_db_session(websocket) as db:
+                    sender = get_user_by_id(db, user_id)
+                    if sender is None or not sender.is_active:
+                        await _send_ws_error(
+                            websocket,
+                            "FORBIDDEN",
+                            "Tài khoản không còn hoạt động.",
+                            client_msg_id=client_msg_id,
+                        )
+                        continue
+                    try:
+                        await _create_and_broadcast_message(
+                            db=db,
+                            thread_id=thread_id,
+                            sender=sender,
+                            payload=msg_create,
+                            before_broadcast=_send_ack,
+                        )
+                    except ConsultationError as exc:
+                        await _send_ws_error(
+                            websocket,
+                            _map_ws_error_code(exc),
+                            exc.detail,
+                            client_msg_id=client_msg_id,
+                        )
+                        continue
 
             elif event_name == "typing":
                 try:
                     thread_id = UUID(str(payload.get("thread_id")))
                 except ValueError:
-                    await _send_ws_error(websocket, "VALIDATION_ERROR", "thread_id không hợp lệ.")
+                    await _send_ws_error(
+                        websocket, "VALIDATION_ERROR", "thread_id không hợp lệ."
+                    )
                     continue
 
-                thread = (
-                    db.query(ConsultationThread)
-                    .filter(ConsultationThread.id == thread_id)
-                    .first()
-                )
-                if thread is None:
-                    await _send_ws_error(websocket, "THREAD_NOT_FOUND", "Không tìm thấy luồng tư vấn.")
-                    continue
+                with _ws_db_session(websocket) as db:
+                    actor = get_user_by_id(db, user_id)
+                    if actor is None or not actor.is_active:
+                        await _send_ws_error(
+                            websocket, "FORBIDDEN", "Tài khoản không còn hoạt động."
+                        )
+                        continue
+                    try:
+                        target_user_ids = authorize_typing_targets(db, thread_id, actor)
+                    except ConsultationError as exc:
+                        await _send_ws_error(websocket, _map_ws_error_code(exc), exc.detail)
+                        continue
 
-                is_participant = (
-                    (ws_role == "patient" and thread.patient_id == user.id)
-                    or (ws_role == "doctor" and thread.assigned_doctor_id == user.id)
-                )
-                if not is_participant:
-                    await _send_ws_error(websocket, "FORBIDDEN", "Bạn không có quyền trong luồng này.")
-                    continue
-
-                target_user_ids = (
-                    [str(thread.assigned_doctor_id)]
-                    if ws_role == "patient" and thread.assigned_doctor_id is not None
-                    else ([str(thread.patient_id)] if ws_role == "doctor" else [])
-                )
                 if target_user_ids:
                     await ws_manager.publish_event(
                         event_type="typing",
                         target_user_ids=target_user_ids,
                         payload={
-                            "thread_id": str(thread.id),
-                            "user_id": str(user.id),
+                            "thread_id": str(thread_id),
+                            "user_id": str(user_id),
                             "role": ws_role,
                             "is_typing": bool(payload.get("is_typing", False)),
                         },
@@ -638,27 +672,27 @@ async def consultations_websocket(
                 try:
                     thread_id = UUID(str(payload.get("thread_id")))
                 except ValueError:
-                    await _send_ws_error(websocket, "VALIDATION_ERROR", "thread_id không hợp lệ.")
-                    continue
-
-                try:
-                    marked_count = mark_thread_read(db=db, thread_id=thread_id, user=user)
-                except ConsultationError as exc:
-                    await _send_ws_error(websocket, _map_ws_error_code(exc), exc.detail)
-                    continue
-
-                thread = (
-                    db.query(ConsultationThread)
-                    .filter(ConsultationThread.id == thread_id)
-                    .first()
-                )
-                if thread is not None:
-                    await _publish_messages_read_event(
-                        thread=thread,
-                        reader=user,
-                        marked_count=marked_count,
-                        read_at=thread.updated_at,
+                    await _send_ws_error(
+                        websocket, "VALIDATION_ERROR", "thread_id không hợp lệ."
                     )
+                    continue
+
+                with _ws_db_session(websocket) as db:
+                    reader = get_user_by_id(db, user_id)
+                    if reader is None or not reader.is_active:
+                        await _send_ws_error(
+                            websocket, "FORBIDDEN", "Tài khoản không còn hoạt động."
+                        )
+                        continue
+                    try:
+                        await _mark_read_and_broadcast(
+                            db=db,
+                            thread_id=thread_id,
+                            reader=reader,
+                        )
+                    except ConsultationError as exc:
+                        await _send_ws_error(websocket, _map_ws_error_code(exc), exc.detail)
+                        continue
 
             else:
                 await _send_ws_error(
@@ -670,4 +704,4 @@ async def consultations_websocket(
     except WebSocketDisconnect:
         pass
     finally:
-        ws_manager.disconnect(websocket, str(user.id))
+        ws_manager.disconnect(websocket, str(user_id))

@@ -70,6 +70,11 @@ def _to_sender_role(user: User) -> str:
     raise ConsultationForbiddenError("Role không được phép truy cập tư vấn.")
 
 
+def get_user_by_id(db: Session, user_id: UUID) -> Optional[User]:
+    """Fetch a user by UUID."""
+    return db.query(User).filter(User.id == user_id).first()
+
+
 def _get_thread_or_404(db: Session, thread_id: UUID) -> ConsultationThread:
     thread = (
         db.query(ConsultationThread)
@@ -81,12 +86,22 @@ def _get_thread_or_404(db: Session, thread_id: UUID) -> ConsultationThread:
     return thread
 
 
+def authorize_typing_targets(db: Session, thread_id: UUID, user: User) -> List[str]:
+    """Verify user is a participant in the thread and return target user IDs for typing events."""
+    thread = _get_thread_or_404(db, thread_id)
+    if user.role == "pregnant_woman" and thread.patient_id == user.id:
+        return [str(thread.assigned_doctor_id)] if thread.assigned_doctor_id is not None else []
+    if user.role == "doctor" and thread.assigned_doctor_id == user.id:
+        return [str(thread.patient_id)]
+    raise ConsultationForbiddenError("Bạn không có quyền trong luồng này.")
+
+
 def get_or_create_patient_thread(
     db: Session,
     patient_id: UUID,
     subject: Optional[str] = None,
-) -> ConsultationThread:
-    """Return existing open thread ('waiting'|'active') for patient, or create a new one."""
+) -> Tuple[ConsultationThread, bool]:
+    """Return (thread, created) for patient's open thread ('waiting'|'active'), creating if needed."""
     existing = (
         db.query(ConsultationThread)
         .filter(
@@ -96,7 +111,7 @@ def get_or_create_patient_thread(
         .first()
     )
     if existing:
-        return existing
+        return existing, False
 
     profile = (
         db.query(PregnancyProfile)
@@ -136,7 +151,7 @@ def get_or_create_patient_thread(
             .first()
         )
         if existing_after_race:
-            return existing_after_race
+            return existing_after_race, False
         raise
 
     db.refresh(thread)
@@ -146,7 +161,7 @@ def get_or_create_patient_thread(
         patient_id,
         thread.status,
     )
-    return thread
+    return thread, True
 
 
 def list_threads_for_user(
@@ -322,7 +337,7 @@ def create_message(
     thread_id: UUID,
     sender: User,
     payload: ConsultationMessageCreate,
-) -> ConsultationMessage:
+) -> Tuple[ConsultationMessage, ConsultationThread]:
     """Create a consultation message, update unread counters, and emit notifications."""
     sender_role = _to_sender_role(sender)
     thread = _get_thread_or_404(db, thread_id)
@@ -404,13 +419,14 @@ def create_message(
 
     db.commit()
     db.refresh(msg)
+    db.refresh(thread)
     logger.info(
         "Created message_id=%s thread_id=%s sender_role=%s",
         msg.id,
         thread.id,
         sender_role,
     )
-    return msg
+    return msg, thread
 
 
 def list_messages(
@@ -420,8 +436,8 @@ def list_messages(
     limit: int = 50,
     offset: int = 0,
     before_id: Optional[UUID] = None,
-) -> Tuple[List[ConsultationMessage], int]:
-    """List messages in a thread. Doctors may read-only preview waiting threads."""
+) -> Tuple[List[ConsultationMessage], int, bool]:
+    """List messages in a thread with has_more flag. Doctors may read-only preview waiting threads."""
     thread = _get_thread_or_404(db, thread_id)
 
     if user.role == "pregnant_woman":
@@ -444,7 +460,7 @@ def list_messages(
     if before_id is not None:
         ref_msg = base_query.filter(ConsultationMessage.id == before_id).first()
         if ref_msg is None:
-            return [], total
+            return [], total, False
         filtered_query = filtered_query.filter(
             or_(
                 ConsultationMessage.created_at < ref_msg.created_at,
@@ -474,10 +490,28 @@ def list_messages(
         )
 
     rows.reverse()
-    return rows, total
+    if before_id is not None and rows:
+        oldest = rows[0]
+        has_more = (
+            base_query.filter(
+                or_(
+                    ConsultationMessage.created_at < oldest.created_at,
+                    and_(
+                        ConsultationMessage.created_at == oldest.created_at,
+                        ConsultationMessage.id < oldest.id,
+                    ),
+                )
+            ).first()
+            is not None
+        )
+    else:
+        has_more = (offset + len(rows)) < total
+    return rows, total, has_more
 
 
-def mark_thread_read(db: Session, thread_id: UUID, user: User) -> int:
+def mark_thread_read(
+    db: Session, thread_id: UUID, user: User
+) -> Tuple[int, ConsultationThread]:
     """Mark all unread messages from the opposite party as read and reset unread count."""
     thread = _get_thread_or_404(db, thread_id)
 
@@ -508,7 +542,8 @@ def mark_thread_read(db: Session, thread_id: UUID, user: User) -> int:
     )
     thread.updated_at = now
     db.commit()
-    return int(marked_count)
+    db.refresh(thread)
+    return int(marked_count), thread
 
 
 def upload_thread_attachment(
