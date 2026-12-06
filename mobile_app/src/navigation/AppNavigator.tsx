@@ -15,6 +15,7 @@ import RegisterOtpVerificationScreen from '../screens/register/RegisterOtpVerifi
 import RegisterDetailsScreen from '../screens/register/RegisterDetailScreen';
 
 import AppointmentsScreen from '../screens/AppointmentsScreen';
+import ConsultationScreen from '../screens/ConsultationScreen';
 import MainTabs from './MainTabs';
 
 import ForgotPasswordScreen from '../screens/forgot-password/ForgotPasswordScreen';
@@ -40,6 +41,7 @@ export type RootStackParamList = {
   Main: undefined;
   PregnancySetup: undefined;
   Appointments: undefined;
+  Consultation: undefined;
   ForgotPassword: undefined;
   HistoryResults: undefined;
   OtpVerification: {
@@ -206,6 +208,8 @@ export default function AppNavigator() {
         />
 
         <Stack.Screen name="Appointments" component={AppointmentsScreen} />
+
+        <Stack.Screen name="Consultation" component={ConsultationScreen} />
 
         <Stack.Screen name="ForgotPassword" component={ForgotPasswordScreen} />
 
