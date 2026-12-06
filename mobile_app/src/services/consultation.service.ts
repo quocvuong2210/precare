@@ -115,13 +115,14 @@ export const consultationApi = {
     threadId: string,
     params?: GetConsultationMessagesParams
   ): Promise<ConsultationMessageListResponse> {
+    const encodedThreadId = encodeURIComponent(threadId);
     const qs = buildQueryString({
       limit: params?.limit ?? 50,
       before_id: params?.before_id ?? undefined,
       offset: params?.offset ?? 0,
     });
     return requestJson<ConsultationMessageListResponse>(
-      `/consultations/threads/${threadId}/messages${qs}`,
+      `/consultations/threads/${encodedThreadId}/messages${qs}`,
       { method: 'GET' }
     );
   },
@@ -130,8 +131,9 @@ export const consultationApi = {
     threadId: string,
     payload: ConsultationMessageCreate
   ): Promise<ConsultationMessageResponse> {
+    const encodedThreadId = encodeURIComponent(threadId);
     return requestJson<ConsultationMessageResponse>(
-      `/consultations/threads/${threadId}/messages`,
+      `/consultations/threads/${encodedThreadId}/messages`,
       {
         method: 'POST',
         body: JSON.stringify(payload),
@@ -143,6 +145,7 @@ export const consultationApi = {
     threadId: string,
     file: ConsultationAttachmentFile
   ): Promise<AttachmentUploadResponse> {
+    const encodedThreadId = encodeURIComponent(threadId);
     const token = await getConsultationAccessToken();
     const formData = new FormData();
     formData.append('file', {
@@ -152,22 +155,24 @@ export const consultationApi = {
     } as unknown as Blob);
 
     return uploadMultipartViaXHR<AttachmentUploadResponse>(
-      `${API_BASE_URL}/consultations/threads/${threadId}/attachments`,
+      `${API_BASE_URL}/consultations/threads/${encodedThreadId}/attachments`,
       formData,
       token ?? undefined
     );
   },
 
   async markRead(threadId: string): Promise<ConsultationMarkReadResponse> {
+    const encodedThreadId = encodeURIComponent(threadId);
     return requestJson<ConsultationMarkReadResponse>(
-      `/consultations/threads/${threadId}/read`,
+      `/consultations/threads/${encodedThreadId}/read`,
       { method: 'PATCH' }
     );
   },
 
   async closeThread(threadId: string): Promise<ConsultationThreadResponse> {
+    const encodedThreadId = encodeURIComponent(threadId);
     return requestJson<ConsultationThreadResponse>(
-      `/consultations/threads/${threadId}/close`,
+      `/consultations/threads/${encodedThreadId}/close`,
       { method: 'POST' }
     );
   },

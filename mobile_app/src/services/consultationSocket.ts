@@ -23,8 +23,10 @@ export class ConsultationSocketClient {
   private shouldReconnect = false;
   private isConnecting = false;
   private connected = false;
+  private connectionEpoch = 0;
 
   async connect(tokenProvider: TokenProvider): Promise<void> {
+    this.clearTimers();
     this.tokenProvider = tokenProvider;
     this.shouldReconnect = true;
     this.reconnectAttempts = 0;
@@ -33,6 +35,7 @@ export class ConsultationSocketClient {
   }
 
   disconnect(): void {
+    this.connectionEpoch += 1;
     this.shouldReconnect = false;
     this.isConnecting = false;
     this.clearTimers();
@@ -94,9 +97,15 @@ export class ConsultationSocketClient {
     }
 
     this.isConnecting = true;
+    const epoch = this.connectionEpoch;
     try {
       const token = await this.tokenProvider();
-      if (!token || !this.shouldReconnect) {
+      if (
+        !token ||
+        !this.shouldReconnect ||
+        epoch !== this.connectionEpoch ||
+        AppState.currentState === 'background'
+      ) {
         this.isConnecting = false;
         return;
       }
@@ -188,6 +197,7 @@ export class ConsultationSocketClient {
     }
 
     if (nextState === 'background') {
+      this.connectionEpoch += 1;
       this.clearTimers();
       this.isConnecting = false;
       if (this.ws) {
