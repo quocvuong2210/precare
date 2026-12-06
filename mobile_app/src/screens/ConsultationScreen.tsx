@@ -270,11 +270,13 @@ export default function ConsultationScreen() {
 
         if (incoming.sender_role === 'doctor') {
           setDoctorTyping(false);
-          void consultationApi.markRead(activeThread.id).catch(() => undefined);
-          consultationSocket.send({
+          const markedViaWs = consultationSocket.send({
             event: 'mark_read',
             payload: { thread_id: activeThread.id },
           });
+          if (!markedViaWs) {
+            void consultationApi.markRead(activeThread.id).catch(() => undefined);
+          }
         }
         break;
       }
@@ -1132,7 +1134,7 @@ export default function ConsultationScreen() {
         >
           <FlatList
             data={messages}
-            keyExtractor={(item) => item.id}
+            keyExtractor={(item) => item.clientMsgId ?? item.id}
             renderItem={renderMessage}
             inverted
             contentContainerStyle={styles.listContent}
