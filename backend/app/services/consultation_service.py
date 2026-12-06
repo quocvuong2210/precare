@@ -601,11 +601,10 @@ def build_message_response(
     )
 
 
-def build_thread_response(
-    db: Session,
+def _serialize_thread(
     thread: ConsultationThread,
+    last_msg: Optional[ConsultationMessage],
 ) -> ConsultationThreadResponse:
-    """Serialize ConsultationThread ORM model with patient/doctor names, GA, and preview."""
     patient_name = thread.patient.full_name if thread.patient else None
     doctor_name = thread.assigned_doctor.full_name if thread.assigned_doctor else None
 
@@ -614,12 +613,6 @@ def build_thread_response(
         days_until = (thread.pregnancy_profile.edd - date.today()).days
         current_ga_days = max(0, min(315, 280 - days_until))
 
-    last_msg = (
-        db.query(ConsultationMessage)
-        .filter(ConsultationMessage.thread_id == thread.id)
-        .order_by(ConsultationMessage.created_at.desc())
-        .first()
-    )
     last_preview: Optional[str] = None
     if last_msg is not None:
         if last_msg.content:
@@ -646,3 +639,49 @@ def build_thread_response(
         created_at=thread.created_at,
         updated_at=thread.updated_at,
     )
+
+
+def build_thread_responses(
+    db: Session,
+    threads: List[ConsultationThread],
+) -> List[ConsultationThreadResponse]:
+    """Batch-serialize consultation threads without N+1 last-message queries."""
+    if not threads:
+        return []
+
+    thread_ids = [t.id for t in threads]
+    ranked = (
+        db.query(
+            ConsultationMessage.id.label("msg_id"),
+            func.row_number()
+            .over(
+                partition_by=ConsultationMessage.thread_id,
+                order_by=(
+                    ConsultationMessage.created_at.desc(),
+                    ConsultationMessage.id.desc(),
+                ),
+            )
+            .label("rn"),
+        )
+        .filter(ConsultationMessage.thread_id.in_(thread_ids))
+        .subquery()
+    )
+    latest_messages = (
+        db.query(ConsultationMessage)
+        .join(ranked, ConsultationMessage.id == ranked.c.msg_id)
+        .filter(ranked.c.rn == 1)
+        .all()
+    )
+    last_msg_by_thread = {msg.thread_id: msg for msg in latest_messages}
+    return [_serialize_thread(t, last_msg_by_thread.get(t.id)) for t in threads]
+
+
+def build_thread_response(
+    db: Session,
+    thread: ConsultationThread,
+    last_msg: Optional[ConsultationMessage] = None,
+) -> ConsultationThreadResponse:
+    """Serialize ConsultationThread ORM model with patient/doctor names, GA, and preview."""
+    if last_msg is not None:
+        return _serialize_thread(thread, last_msg)
+    return build_thread_responses(db, [thread])[0]

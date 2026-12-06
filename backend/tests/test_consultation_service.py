@@ -22,6 +22,8 @@ from app.services.consultation_service import (
     ConsultationForbiddenError,
     ConsultationValidationError,
     build_message_response,
+    build_thread_response,
+    build_thread_responses,
     claim_thread,
     close_thread,
     create_message,
@@ -419,3 +421,34 @@ def test_list_threads_for_user_filters(db_session, doctor_a):
     )
     assert active_total == 1
     assert active_items[0].id == t1.id
+
+
+def test_build_thread_responses_batch_fetches_latest_message(db_session, doctor_a):
+    assert build_thread_responses(db_session, []) == []
+
+    p1 = _create_user(db_session, "pregnant_woman", "Patient One")
+    p2 = _create_user(db_session, "pregnant_woman", "Patient Two")
+    t1 = get_or_create_patient_thread(db_session, patient_id=p1.id)
+    t2 = get_or_create_patient_thread(db_session, patient_id=p2.id)
+
+    create_message(
+        db_session,
+        thread_id=t1.id,
+        sender=p1,
+        payload=ConsultationMessageCreate(message_type="text", content="First message"),
+    )
+    create_message(
+        db_session,
+        thread_id=t1.id,
+        sender=p1,
+        payload=ConsultationMessageCreate(message_type="text", content="Latest message"),
+    )
+
+    items, _ = list_threads_for_user(db_session, user=doctor_a, scope="queue")
+    responses = build_thread_responses(db_session, items)
+    by_id = {r.id: r for r in responses}
+    assert by_id[t1.id].last_message_preview == "Latest message"
+    assert by_id[t2.id].last_message_preview is None
+
+    single = build_thread_response(db_session, t1)
+    assert single.last_message_preview == "Latest message"
