@@ -15,6 +15,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 
 import type { RootStackParamList } from "../../navigation/AppNavigator";
+import PreCareLogo from "../../components/PreCareLogo";
 import ScreenHeader from "../../components/ScreenHeader";
 import { useAppSettings } from "../../context/AppSettingsContext";
 import { sendOtp, verifyOtp } from "../../services/api";
@@ -192,17 +193,7 @@ export default function RegisterOtpVerification({ navigation, route }: Props) {
         >
           <View>
             <View style={styles.brand}>
-              <View style={styles.logo}>
-                <Ionicons name="heart-outline" size={31} color="#FFFFFF" />
-
-                <View style={styles.pulse}>
-                  <Ionicons name="pulse" size={22} color="#FFFFFF" />
-                </View>
-              </View>
-
-              <Text style={[styles.appName, fontStyle(20, { min: 18, max: 23 }), { color: theme.tealText }]}>
-                PreCare
-              </Text>
+              <PreCareLogo />
             </View>
 
             <View style={[styles.mailIcon, { backgroundColor: theme.tealSoft }]}>
@@ -456,23 +447,6 @@ const styles = StyleSheet.create({
     alignItems: "center",
     marginTop: 4,
     marginBottom: 28,
-  },
-  logo: {
-    width: 44,
-    height: 44,
-    borderRadius: 12,
-    backgroundColor: PRIMARY,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  pulse: {
-    position: "absolute",
-  },
-  appName: {
-    marginTop: 10,
-    fontSize: 20,
-    fontWeight: "700",
-    color: "#00847C",
   },
   mailIcon: {
     width: 72,

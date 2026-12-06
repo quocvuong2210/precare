@@ -14,6 +14,7 @@ import { Ionicons } from "@expo/vector-icons";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 
 import type { RootStackParamList } from "../../navigation/AppNavigator";
+import PreCareLogo from "../../components/PreCareLogo";
 import ScreenHeader from "../../components/ScreenHeader";
 import { useAppSettings } from "../../context/AppSettingsContext";
 import { sendOtp } from "../../services/api";
@@ -87,14 +88,7 @@ export default function RegisterScreen({ navigation }: Props) {
       >
         <View style={styles.main}>
           <View style={styles.brand}>
-            <View style={styles.logo}>
-              <Ionicons name="heart-outline" size={31} color="#FFFFFF" />
-              <View style={styles.pulse}>
-                <Ionicons name="pulse" size={22} color="#FFFFFF" />
-              </View>
-            </View>
-
-            <Text style={[styles.appName, fontStyle(19, { min: 17.5, max: 22 }), { color: theme.tealText }]}>PreCare</Text>
+            <PreCareLogo />
           </View>
 
           <Text style={[styles.title, fontStyle(22, { lineHeight: 29, min: 20, max: 26 }), { color: theme.text }]}>
@@ -239,28 +233,6 @@ const styles = StyleSheet.create({
   brand: {
     alignItems: "center",
     marginBottom: 30,
-  },
-
-  logo: {
-    width: 44,
-    height: 44,
-    borderRadius: 12,
-    backgroundColor: PRIMARY,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-
-  pulse: {
-    position: "absolute",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-
-  appName: {
-    marginTop: 10,
-    fontSize: 19,
-    fontWeight: "700",
-    color: "#00847C",
   },
 
   title: {

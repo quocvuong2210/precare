@@ -19,6 +19,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 
+import PreCareLogo from '../components/PreCareLogo';
 import PrimaryButton from '../components/PrimaryButton';
 import ScreenHeader from '../components/ScreenHeader';
 import { useAppSettings } from '../context/AppSettingsContext';
@@ -193,15 +194,7 @@ export default function LoginScreen({ navigation, route }: Props) {
           showsVerticalScrollIndicator={false}
         >
           <View style={styles.brand}>
-            <View style={[styles.logo, { borderColor: theme.border }]}>
-              <Ionicons
-                name="heart"
-                size={36}
-                color={colors.white}
-              />
-            </View>
-
-            <Text style={[styles.appName, fontStyle(25, { lineHeight: 30, min: 23, max: 29 }), { color: theme.tealText }]}>PreCare</Text>
+            <PreCareLogo />
 
             <Text style={[styles.tagline, fontStyle(12, { lineHeight: 17, min: 11, max: 14 }), { color: theme.muted }]}>
               {isEn ? 'TRACK YOUR PREGNANCY JOURNEY' : 'THEO DÕI THAI KỲ CỦA BẠN'}
@@ -363,34 +356,6 @@ const styles = StyleSheet.create({
   brand: {
     alignItems: 'center',
     marginBottom: 28,
-  },
-
-  logo: {
-    width: 56,
-    height: 56,
-    borderRadius: 15,
-    backgroundColor: colors.primary,
-    borderWidth: 1.5,
-    borderColor: colors.navy,
-    alignItems: 'center',
-    justifyContent: 'center',
-    shadowColor: '#0F172A',
-    shadowOpacity: 0.1,
-    shadowRadius: 7,
-    shadowOffset: {
-      width: 0,
-      height: 4,
-    },
-    elevation: 4,
-  },
-
-  appName: {
-    marginTop: 12,
-    fontSize: 25,
-    lineHeight: 30,
-    fontWeight: '800',
-    color: colors.primaryDark,
-    textAlign: 'center',
   },
 
   tagline: {
