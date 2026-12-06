@@ -8,7 +8,7 @@ from uuid import UUID
 
 from sqlalchemy import and_, func, or_
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from app.models.consultation import ConsultationMessage, ConsultationThread
 from app.models.pregnancy_profile import PregnancyProfile
@@ -199,7 +199,12 @@ def list_threads_for_user(
 
     total = query.count()
     items = (
-        query.order_by(ConsultationThread.last_message_at.desc())
+        query.options(
+            joinedload(ConsultationThread.patient),
+            joinedload(ConsultationThread.assigned_doctor),
+            joinedload(ConsultationThread.pregnancy_profile),
+        )
+        .order_by(ConsultationThread.last_message_at.desc())
         .offset(offset)
         .limit(limit)
         .all()
@@ -334,6 +339,17 @@ def create_message(
     if thread.status == "closed":
         raise ConsultationConflictError("Luồng tư vấn đã đóng, không thể gửi tin nhắn.")
 
+    if payload.attachment_object_key is not None:
+        expected_prefix = f"consultations/{thread_id}/"
+        if (
+            payload.message_type != "image"
+            or not payload.attachment_object_key.startswith(expected_prefix)
+            or ".." in payload.attachment_object_key
+        ):
+            raise ConsultationValidationError(
+                "attachment_object_key không hợp lệ hoặc không thuộc luồng tư vấn này."
+            )
+
     now = datetime.utcnow()
     snapshot_dict = (
         payload.biometric_snapshot.model_dump(mode="json")
@@ -427,24 +443,31 @@ def list_messages(
     filtered_query = base_query
     if before_id is not None:
         ref_msg = base_query.filter(ConsultationMessage.id == before_id).first()
-        if ref_msg is not None:
-            filtered_query = filtered_query.filter(
-                or_(
-                    ConsultationMessage.created_at < ref_msg.created_at,
-                    and_(
-                        ConsultationMessage.created_at == ref_msg.created_at,
-                        ConsultationMessage.id != ref_msg.id,
-                    ),
-                )
+        if ref_msg is None:
+            return [], total
+        filtered_query = filtered_query.filter(
+            or_(
+                ConsultationMessage.created_at < ref_msg.created_at,
+                and_(
+                    ConsultationMessage.created_at == ref_msg.created_at,
+                    ConsultationMessage.id < ref_msg.id,
+                ),
             )
+        )
         rows = (
-            filtered_query.order_by(ConsultationMessage.created_at.desc())
+            filtered_query.order_by(
+                ConsultationMessage.created_at.desc(),
+                ConsultationMessage.id.desc(),
+            )
             .limit(limit)
             .all()
         )
     else:
         rows = (
-            filtered_query.order_by(ConsultationMessage.created_at.desc())
+            filtered_query.order_by(
+                ConsultationMessage.created_at.desc(),
+                ConsultationMessage.id.desc(),
+            )
             .offset(offset)
             .limit(limit)
             .all()
@@ -502,6 +525,8 @@ def upload_thread_attachment(
     is_assigned_doctor = user.role == "doctor" and thread.assigned_doctor_id == user.id
     if not (is_patient_owner or is_assigned_doctor):
         raise ConsultationForbiddenError("Bạn không có quyền tải tệp lên luồng tư vấn này.")
+    if thread.status == "closed":
+        raise ConsultationConflictError("Luồng tư vấn đã đóng, không thể tải tệp đính kèm.")
 
     normalized_ct = (content_type or "").lower().split(";")[0].strip()
     if normalized_ct not in ALLOWED_IMAGE_CONTENT_TYPES:

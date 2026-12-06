@@ -20,6 +20,7 @@ from app.schemas.consultation import BiometricSnapshot, ConsultationMessageCreat
 from app.services.consultation_service import (
     ConsultationConflictError,
     ConsultationForbiddenError,
+    ConsultationValidationError,
     build_message_response,
     claim_thread,
     close_thread,
@@ -29,6 +30,7 @@ from app.services.consultation_service import (
     list_threads_for_user,
     mark_thread_read,
     release_thread,
+    upload_thread_attachment,
 )
 
 
@@ -256,3 +258,164 @@ def test_release_close_mark_read_and_presigned_url(db_session, patient, doctor_a
 
     closed = close_thread(db_session, thread_id=thread.id, user=patient)
     assert closed.status == "closed"
+
+
+def test_create_message_rejects_invalid_or_cross_thread_attachment_key(db_session, patient):
+    thread = get_or_create_patient_thread(db_session, patient_id=patient.id)
+    other_thread_id = uuid.uuid4()
+
+    # Cross-thread object key (IDOR)
+    with pytest.raises(ConsultationValidationError):
+        create_message(
+            db_session,
+            thread_id=thread.id,
+            sender=patient,
+            payload=ConsultationMessageCreate(
+                message_type="image",
+                attachment_object_key=f"consultations/{other_thread_id}/evil.jpg",
+            ),
+        )
+
+    # Path traversal
+    with pytest.raises(ConsultationValidationError):
+        create_message(
+            db_session,
+            thread_id=thread.id,
+            sender=patient,
+            payload=ConsultationMessageCreate(
+                message_type="image",
+                attachment_object_key=f"consultations/{thread.id}/../secret.jpg",
+            ),
+        )
+
+    # attachment_object_key attached to non-image message
+    with pytest.raises(ConsultationValidationError):
+        create_message(
+            db_session,
+            thread_id=thread.id,
+            sender=patient,
+            payload=ConsultationMessageCreate(
+                message_type="text",
+                content="Hello",
+                attachment_object_key=f"consultations/{thread.id}/pic.jpg",
+            ),
+        )
+
+
+def test_upload_thread_attachment_valid_and_closed_thread(db_session, patient, doctor_a):
+    thread = get_or_create_patient_thread(db_session, patient_id=patient.id)
+
+    with patch("app.services.consultation_service.storage_service") as mock_storage:
+        mock_storage.bucket_name = "test-bucket"
+        mock_storage.generate_presigned_view_url.return_value = "https://minio.local/preview"
+
+        res = upload_thread_attachment(
+            db_session,
+            thread_id=thread.id,
+            user=patient,
+            file_bytes=b"fake-jpeg-bytes",
+            original_filename="ultrasound.jpg",
+            content_type="image/jpeg",
+        )
+        assert res.attachment_object_key.startswith(f"consultations/{thread.id}/")
+        assert res.attachment_object_key.endswith(".jpg")
+        assert res.preview_url == "https://minio.local/preview"
+        mock_storage.client.put_object.assert_called_once()
+
+    close_thread(db_session, thread_id=thread.id, user=patient)
+
+    with pytest.raises(ConsultationConflictError):
+        upload_thread_attachment(
+            db_session,
+            thread_id=thread.id,
+            user=patient,
+            file_bytes=b"fake-jpeg-bytes",
+            original_filename="ultrasound.jpg",
+            content_type="image/jpeg",
+        )
+
+
+def test_create_message_on_closed_thread_returns_conflict(db_session, patient):
+    thread = get_or_create_patient_thread(db_session, patient_id=patient.id)
+    close_thread(db_session, thread_id=thread.id, user=patient)
+
+    with pytest.raises(ConsultationConflictError):
+        create_message(
+            db_session,
+            thread_id=thread.id,
+            sender=patient,
+            payload=ConsultationMessageCreate(message_type="text", content="Tin nhan muon"),
+        )
+
+
+def test_list_messages_before_id_pagination_and_tie_break(db_session, patient):
+    thread = get_or_create_patient_thread(db_session, patient_id=patient.id)
+    same_ts = datetime(2026, 12, 6, 9, 0, 0)
+    ids = sorted([uuid.uuid4(), uuid.uuid4(), uuid.uuid4()])
+
+    for idx, msg_id in enumerate(ids):
+        db_session.add(
+            ConsultationMessage(
+                id=msg_id,
+                thread_id=thread.id,
+                sender_id=patient.id,
+                sender_role="patient",
+                message_type="text",
+                content=f"msg-{idx}",
+                is_read=False,
+                created_at=same_ts,
+            )
+        )
+    db_session.commit()
+
+    # Latest 2 messages (ids[1], ids[2]) in chronological ASC order
+    latest, total = list_messages(db_session, thread_id=thread.id, user=patient, limit=2)
+    assert total == 3
+    assert [m.id for m in latest] == [ids[1], ids[2]]
+
+    # Cursor before ids[2] returns [ids[0], ids[1]]
+    older, total_older = list_messages(
+        db_session, thread_id=thread.id, user=patient, limit=2, before_id=ids[2]
+    )
+    assert total_older == 3
+    assert [m.id for m in older] == [ids[0], ids[1]]
+
+    # Non-existent before_id returns empty list instead of latest messages
+    missing, total_missing = list_messages(
+        db_session, thread_id=thread.id, user=patient, limit=2, before_id=uuid.uuid4()
+    )
+    assert total_missing == 3
+    assert missing == []
+
+
+def test_list_threads_for_user_filters(db_session, doctor_a):
+    p1 = _create_user(db_session, "pregnant_woman", "Nguyen Thi Lan")
+    p2 = _create_user(db_session, "pregnant_woman", "Tran Thi Mai")
+
+    t1 = get_or_create_patient_thread(db_session, patient_id=p1.id)
+    t2 = get_or_create_patient_thread(db_session, patient_id=p2.id)
+    claim_thread(db_session, thread_id=t1.id, doctor=doctor_a)
+
+    mine_items, mine_total = list_threads_for_user(db_session, user=doctor_a, scope="mine")
+    assert mine_total == 1
+    assert mine_items[0].id == t1.id
+
+    queue_items, queue_total = list_threads_for_user(db_session, user=doctor_a, scope="queue")
+    assert queue_total == 1
+    assert queue_items[0].id == t2.id
+
+    all_items, all_total = list_threads_for_user(db_session, user=doctor_a, scope="all")
+    assert all_total == 2
+    assert len(all_items) == 2
+
+    search_items, search_total = list_threads_for_user(
+        db_session, user=doctor_a, scope="all", search="Lan"
+    )
+    assert search_total == 1
+    assert search_items[0].id == t1.id
+
+    active_items, active_total = list_threads_for_user(
+        db_session, user=doctor_a, scope="all", status_filter="active"
+    )
+    assert active_total == 1
+    assert active_items[0].id == t1.id
