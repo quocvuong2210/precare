@@ -1,4 +1,5 @@
 import os
+from typing import List
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 class Settings(BaseSettings):
@@ -38,6 +39,17 @@ class Settings(BaseSettings):
     OCR_LANG: str = "vi"
     OCR_USE_ANGLE_CLS: bool = True
     OCR_USE_GPU: bool = False
+
+    # Cấu hình bảo mật HTTPS/TLS & CORS
+    ENVIRONMENT: str = "development"
+    HTTPS_ENABLED: bool = False
+    CORS_ORIGINS: str = "*"
+
+    def get_cors_origins(self) -> List[str]:
+        raw = (self.CORS_ORIGINS or "*").strip()
+        if raw == "*":
+            return ["*"]
+        return [origin.strip() for origin in raw.split(",") if origin.strip()]
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
