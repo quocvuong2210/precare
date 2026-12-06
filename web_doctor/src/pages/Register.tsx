@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { ModalPortal } from '../components/ui/ModalPortal';
 import {
   PASSWORD_INPUT_PROPS,
   preventPasswordSpaceKeyDown,
@@ -1326,8 +1327,9 @@ export const Register: React.FC<RegisterProps> = ({
           TERMS & PRIVACY POLICY MODAL
           ========================================================================= */}
       {showTermsModal && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4"
+        <ModalPortal>
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4"
           onClick={() => setShowTermsModal(false)}
         >
           <div
@@ -1369,7 +1371,8 @@ export const Register: React.FC<RegisterProps> = ({
               </button>
             </div>
           </div>
-        </div>
+          </div>
+        </ModalPortal>
       )}
     </div>
   );

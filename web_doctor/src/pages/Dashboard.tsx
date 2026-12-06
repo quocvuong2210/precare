@@ -10,7 +10,9 @@ import {
   FileCheck2,
 } from 'lucide-react';
 import { useSettings } from '../context/SettingsContext';
+import authService from '../services/auth.service';
 import { fetchDashboardSummary } from '../services/dashboard.service';
+import { DashboardWelcomeBanner } from '../components/DashboardWelcomeBanner';
 import { DataTable, DataTableColumn } from '../components/ui/DataTable';
 import {
   UploadVerificationWizard,
@@ -78,6 +80,16 @@ export const Dashboard: React.FC<DashboardProps> = ({
   const [pendingOcrQueue, setPendingOcrQueue] = useState<PendingOcrRow[]>([]);
   const [verifyingItem, setVerifyingItem] = useState<PendingOcrRow | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [doctorName, setDoctorName] = useState<string | null>(() => {
+    try {
+      const raw = localStorage.getItem('user');
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as { full_name?: string; fullName?: string };
+      return parsed.full_name || parsed.fullName || null;
+    } catch {
+      return null;
+    }
+  });
 
   const showToast = useCallback((message: string) => {
     setToastMessage(message);
@@ -158,6 +170,25 @@ export const Dashboard: React.FC<DashboardProps> = ({
     void loadDashboardData();
   }, [loadDashboardData]);
 
+  useEffect(() => {
+    let isMounted = true;
+    authService
+      .getMe()
+      .then((me) => {
+        if (!isMounted) return;
+        const resolvedName = me.full_name || me.fullName;
+        if (resolvedName && resolvedName.trim()) {
+          setDoctorName(resolvedName.trim());
+        }
+      })
+      .catch(() => {
+        // Keep storedUser fallback if /auth/me fails or user is offline
+      });
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
   // Open side-by-side OCR verification screen when doctor clicks [Verify]
   if (verifyingItem) {
     return (
@@ -207,6 +238,15 @@ export const Dashboard: React.FC<DashboardProps> = ({
           <span>{toastMessage}</span>
         </div>
       )}
+
+      {/* Welcome Banner Card */}
+      <DashboardWelcomeBanner
+        doctorName={doctorName}
+        pendingOcrCount={pendingOcrCount}
+        redAlertsCount={redAlertsCount}
+        isEn={isEn}
+        isLoading={isLoading}
+      />
 
       {/* Top 3 KPI Cards */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-5">

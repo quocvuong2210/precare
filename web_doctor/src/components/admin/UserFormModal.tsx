@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { X } from 'lucide-react';
 import type { CreateDoctorPayload } from '../../types/admin.types';
+import { ModalPortal } from '../ui/ModalPortal';
 
 interface UserFormModalProps {
   open: boolean;
@@ -55,7 +56,8 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
+    <ModalPortal>
+      <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
       <div className="bg-white rounded-2xl border border-slate-200 w-full max-w-md shadow-xl overflow-hidden">
         <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
           <h3 className="text-base font-bold text-slate-800">Tạo tài khoản Bác sĩ</h3>
@@ -138,5 +140,6 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({
         </form>
       </div>
     </div>
+    </ModalPortal>
   );
 };

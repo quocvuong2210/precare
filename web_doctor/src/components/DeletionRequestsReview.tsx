@@ -10,6 +10,7 @@ import { deletionApi } from '../services/deletion.service';
 import { DeletionRequestItem } from '../types/deletion.types';
 import { useNotify } from '../context/NotificationContext';
 import { useSettings } from '../context/SettingsContext';
+import { ModalPortal } from './ui/ModalPortal';
 
 export const DeletionRequestsReview: React.FC = () => {
   const { preferences } = useSettings();
@@ -224,7 +225,8 @@ export const DeletionRequestsReview: React.FC = () => {
 
       {/* Modal Thẩm định (Review Action Modal) */}
       {selectedRequest && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
+        <ModalPortal>
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
           <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <h3 className="text-base font-bold text-slate-800 flex items-center gap-2">
@@ -319,7 +321,8 @@ export const DeletionRequestsReview: React.FC = () => {
               </button>
             </div>
           </div>
-        </div>
+          </div>
+        </ModalPortal>
       )}
     </div>
   );

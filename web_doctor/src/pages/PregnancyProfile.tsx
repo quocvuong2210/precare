@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { useNotify } from '../context/NotificationContext';
 import { useSettings } from '../context/SettingsContext';
+import { ModalPortal } from '../components/ui/ModalPortal';
 import {
   Search,
   Filter,
@@ -1268,7 +1269,8 @@ export const PregnancyProfile: React.FC<PregnancyProfileProps> = ({ onSelectPati
 
       {/* 3. MODAL: KHỞI TẠO HỒ SƠ THAI KỲ MỚI (CÓ INLINE FIELD VALIDATION & LOAD ĐỘNG BÁC SĨ/BỆNH NHÂN) */}
       {isCreateModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4 overflow-y-auto">
+        <ModalPortal>
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4 overflow-y-auto">
           <div className="bg-white rounded-2xl shadow-xl w-full max-w-2xl overflow-hidden border border-slate-200 my-8 animate-scale-up">
             {/* Modal Header */}
             <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
@@ -1736,12 +1738,14 @@ export const PregnancyProfile: React.FC<PregnancyProfileProps> = ({ onSelectPati
               </div>
             </form>
           </div>
-        </div>
+          </div>
+        </ModalPortal>
       )}
 
       {/* 4. MODAL: CHỈNH SỬA HỒ SƠ BAN ĐẦU & TÍNH LẠI EDD (CHUẨN API PUT /api/v1/pregnancy-profiles/{profile_id}) */}
       {editingRecord && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4 overflow-y-auto">
+        <ModalPortal>
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4 overflow-y-auto">
           <div className="bg-white rounded-2xl shadow-xl w-full max-w-xl overflow-hidden border border-slate-200 animate-scale-up my-8">
             {/* Modal Header */}
             <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/60">
@@ -2007,7 +2011,8 @@ export const PregnancyProfile: React.FC<PregnancyProfileProps> = ({ onSelectPati
               </div>
             </form>
           </div>
-        </div>
+          </div>
+        </ModalPortal>
       )}
     </div>
   );

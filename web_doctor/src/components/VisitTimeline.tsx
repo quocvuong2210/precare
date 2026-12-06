@@ -22,6 +22,7 @@ import {
 } from '../services/checkup.service';
 import { useNotify } from '../context/NotificationContext';
 import { CheckupDetailModal } from './CheckupDetailModal';
+import { ModalPortal } from './ui/ModalPortal';
 import {
   ingestService,
   isValidUuid,
@@ -436,7 +437,8 @@ export const VisitTimeline: React.FC<VisitTimelineProps> = ({
       )}
 
       {isCreateOpen && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center overflow-y-auto bg-slate-950/40 p-4">
+        <ModalPortal>
+          <div className="fixed inset-0 z-[100] flex items-center justify-center overflow-y-auto bg-slate-950/40 p-4">
           <div role="dialog" aria-modal="true" aria-labelledby="create-checkup-title" className="my-8 w-full max-w-xl rounded-2xl bg-white p-5 shadow-2xl sm:p-6">
             <div className="mb-5 flex items-start justify-between">
               <div>
@@ -484,7 +486,8 @@ export const VisitTimeline: React.FC<VisitTimelineProps> = ({
               </div>
             </form>
           </div>
-        </div>
+          </div>
+        </ModalPortal>
       )}
 
       {selectedVisitForDetail && (
@@ -598,7 +601,8 @@ export const VisitTimeline: React.FC<VisitTimelineProps> = ({
 
       {/* Modal xem trực tiếp File gốc từ MinIO */}
       {previewDocData && (
-        <div className="fixed inset-0 z-[110] flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs">
+        <ModalPortal>
+          <div className="fixed inset-0 z-[110] flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs">
           <div className="w-full max-w-4xl h-[88vh] bg-white rounded-2xl shadow-2xl border border-slate-200 flex flex-col overflow-hidden">
             <div className="flex items-center justify-between px-5 py-3 border-b border-slate-200 bg-white">
               <div>
@@ -627,7 +631,8 @@ export const VisitTimeline: React.FC<VisitTimelineProps> = ({
               />
             </div>
           </div>
-        </div>
+          </div>
+        </ModalPortal>
       )}
     </section>
   );

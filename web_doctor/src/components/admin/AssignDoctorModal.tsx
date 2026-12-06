@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import type { AdminUserItem, PregnancyAssignmentItem } from '../../types/admin.types';
+import { ModalPortal } from '../ui/ModalPortal';
 
 interface AssignDoctorModalProps {
   assignment: PregnancyAssignmentItem | null;
@@ -44,7 +45,8 @@ export const AssignDoctorModal: React.FC<AssignDoctorModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
+    <ModalPortal>
+      <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
       <div className="bg-white rounded-2xl border border-slate-200 w-full max-w-md shadow-xl overflow-hidden">
         <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
           <h3 className="text-base font-bold text-slate-800">
@@ -111,5 +113,6 @@ export const AssignDoctorModal: React.FC<AssignDoctorModalProps> = ({
         </form>
       </div>
     </div>
+    </ModalPortal>
   );
 };

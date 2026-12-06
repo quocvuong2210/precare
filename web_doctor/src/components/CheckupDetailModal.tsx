@@ -14,6 +14,7 @@ import { CheckupTimelineRecord } from '../services/checkup.service';
 import { DocumentViewer } from './ocr-workflow/DocumentViewer';
 import { DocumentExtractionData } from './ocr-workflow/mockOcrData';
 import { useSettings } from '../context/SettingsContext';
+import { ModalPortal } from './ui/ModalPortal';
 
 interface CheckupDetailModalProps {
   visit: CheckupTimelineRecord;
@@ -157,7 +158,8 @@ export const CheckupDetailModal: React.FC<CheckupDetailModalProps> = ({
     .filter((l) => l.trim().length > 0);
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+    <ModalPortal>
+      <div className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
       <div className="bg-white rounded-2xl w-full max-w-4xl max-h-[90vh] flex flex-col shadow-2xl border border-slate-200 overflow-hidden animate-in fade-in zoom-in-95 my-auto">
         {/* Header Modal */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 bg-slate-50/70 shrink-0">
@@ -470,34 +472,37 @@ export const CheckupDetailModal: React.FC<CheckupDetailModalProps> = ({
 
       {/* Modal View Original Document */}
       {showOriginalDoc && documentData && (
-        <div className="fixed inset-0 z-60 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl w-full max-w-4xl h-[88vh] flex flex-col shadow-2xl overflow-hidden border border-slate-200 animate-in fade-in zoom-in-95">
-            <div className="flex items-center justify-between px-5 py-3 border-b border-slate-200 bg-slate-50">
-              <div className="flex items-center gap-2">
-                <FileText className="w-4 h-4 text-[#275248]" />
-                <span className="text-xs font-bold text-slate-800">
-                  {isEn
-                    ? `Original document (${formattedDate}): ${documentData.fileName}`
-                    : `Tài liệu gốc lần khám ${formattedDate}: ${documentData.fileName}`}
-                </span>
+        <ModalPortal>
+          <div className="fixed inset-0 z-60 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
+            <div className="bg-white rounded-2xl w-full max-w-4xl h-[88vh] flex flex-col shadow-2xl overflow-hidden border border-slate-200 animate-in fade-in zoom-in-95">
+              <div className="flex items-center justify-between px-5 py-3 border-b border-slate-200 bg-slate-50">
+                <div className="flex items-center gap-2">
+                  <FileText className="w-4 h-4 text-[#275248]" />
+                  <span className="text-xs font-bold text-slate-800">
+                    {isEn
+                      ? `Original document (${formattedDate}): ${documentData.fileName}`
+                      : `Tài liệu gốc lần khám ${formattedDate}: ${documentData.fileName}`}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowOriginalDoc(false)}
+                  className="p-1 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-200 transition-colors cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => setShowOriginalDoc(false)}
-                className="p-1 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-200 transition-colors cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            <div className="flex-1 p-2 bg-slate-100 overflow-hidden">
-              <DocumentViewer
-                data={documentData}
-                patientName={resolvedPatientName}
-              />
+              <div className="flex-1 p-2 bg-slate-100 overflow-hidden">
+                <DocumentViewer
+                  data={documentData}
+                  patientName={resolvedPatientName}
+                />
+              </div>
             </div>
           </div>
-        </div>
+        </ModalPortal>
       )}
     </div>
+    </ModalPortal>
   );
 };

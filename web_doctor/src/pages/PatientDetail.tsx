@@ -3,6 +3,7 @@ import { useNotify } from '../context/NotificationContext';
 import { useSettings } from '../context/SettingsContext';
 import { FileText } from 'lucide-react';
 import { ClinicalReportPanel } from '../components/ClinicalReportPanel';
+import { ModalPortal } from '../components/ui/ModalPortal';
 import { RequestDeletionModal } from '../components/RequestDeletionModal';
 import { VisitTimeline } from '../components/VisitTimeline';
 import { GrowthChartsSection } from '../components/GrowthChartsSection';
@@ -899,7 +900,8 @@ export const PatientDetail: React.FC<PatientDetailProps> = ({
 
       {/* MODAL ĐỔI TRẠNG THÁI HỒ SƠ THAI KỲ */}
       {isStatusModalOpen && (
-        <div className="fixed inset-0 bg-black/40 backdrop-blur-xs flex items-center justify-center z-50 p-4">
+        <ModalPortal>
+          <div className="fixed inset-0 bg-black/40 backdrop-blur-xs flex items-center justify-center z-50 p-4">
           <div className="bg-white rounded-2xl shadow-xl border border-slate-200 max-w-md w-full p-6 space-y-5 animate-in fade-in zoom-in-95">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div>
@@ -1026,15 +1028,17 @@ export const PatientDetail: React.FC<PatientDetailProps> = ({
               </button>
             </div>
           </div>
-        </div>
+          </div>
+        </ModalPortal>
       )}
 
       {isReportModalOpen && currentRecord && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs"
-        >
+        <ModalPortal>
+          <div
+            role="dialog"
+            aria-modal="true"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs"
+          >
           <div className="relative w-full max-w-6xl max-h-[92vh] overflow-y-auto rounded-2xl bg-slate-50 p-5 shadow-2xl">
             <div className="mb-3 flex items-center justify-between border-b border-slate-200 pb-3">
               <h3 className="text-sm font-bold text-slate-900">
@@ -1055,7 +1059,8 @@ export const PatientDetail: React.FC<PatientDetailProps> = ({
               patientName={currentRecord.patientName}
             />
           </div>
-        </div>
+          </div>
+        </ModalPortal>
       )}
 
       {currentRecord && (
