@@ -9,7 +9,7 @@ from app.models.user import User
 
 logger = logging.getLogger(__name__)
 
-VALID_NOTIFICATION_TYPES = {"checkup_reminder", "new_analysis", "system"}
+VALID_NOTIFICATION_TYPES = {"checkup_reminder", "new_analysis", "system", "consultation_message"}
 
 
 def create_notification(

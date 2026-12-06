@@ -23,6 +23,7 @@ from app.api.clinical_rule import router as clinical_rule_router
 from app.api.internal_analysis import router as internal_analysis_router
 from app.api.records import router as records_router
 from app.models.notification import Notification
+from app.models.consultation import ConsultationThread, ConsultationMessage
 from app.api.notifications import router as notifications_router
 from app.models.user_preference import UserPreference
 from app.api.preferences import router as preferences_router

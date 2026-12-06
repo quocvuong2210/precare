@@ -219,7 +219,7 @@ CREATE TABLE IF NOT EXISTS notifications (
     title VARCHAR(255) NOT NULL,
     content TEXT NOT NULL,
     is_read BOOLEAN DEFAULT FALSE,
-    type VARCHAR(50) NOT NULL CHECK (type IN ('checkup_reminder', 'new_analysis', 'system')),
+    type VARCHAR(50) NOT NULL CHECK (type IN ('checkup_reminder', 'new_analysis', 'system', 'consultation_message')),
     scheduled_for TIMESTAMP WITH TIME ZONE,
     sent_at TIMESTAMP WITH TIME ZONE,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
@@ -326,6 +326,48 @@ CREATE TABLE IF NOT EXISTS growth_references (
 CREATE INDEX IF NOT EXISTS idx_growth_references_lookup
     ON growth_references(standard, metric, ga_days)
     WHERE is_deleted = FALSE;
+
+-- ============================================================================
+-- 16. Bảng Consultation Threads (Luồng tư vấn sản khoa realtime)
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS consultation_threads (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    patient_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    pregnancy_profile_id UUID REFERENCES pregnancy_profiles(id) ON DELETE SET NULL,
+    assigned_doctor_id UUID REFERENCES users(id) ON DELETE SET NULL,
+    status VARCHAR(30) NOT NULL DEFAULT 'waiting' CHECK (status IN ('waiting', 'active', 'closed')),
+    subject VARCHAR(255),
+    last_message_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    patient_unread_count INTEGER NOT NULL DEFAULT 0 CHECK (patient_unread_count >= 0),
+    doctor_unread_count INTEGER NOT NULL DEFAULT 0 CHECK (doctor_unread_count >= 0),
+    created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_consultation_threads_patient ON consultation_threads(patient_id);
+CREATE INDEX IF NOT EXISTS idx_consultation_threads_doctor ON consultation_threads(assigned_doctor_id);
+CREATE INDEX IF NOT EXISTS idx_consultation_threads_last_msg ON consultation_threads(last_message_at DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_open_consultation_per_patient
+    ON consultation_threads(patient_id)
+    WHERE status IN ('waiting', 'active');
+
+-- ============================================================================
+-- 17. Bảng Consultation Messages (Tin nhắn tư vấn sản khoa realtime)
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS consultation_messages (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    thread_id UUID NOT NULL REFERENCES consultation_threads(id) ON DELETE CASCADE,
+    sender_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    sender_role VARCHAR(20) NOT NULL CHECK (sender_role IN ('patient', 'doctor')),
+    message_type VARCHAR(30) NOT NULL DEFAULT 'text' CHECK (message_type IN ('text', 'image', 'biometric_snapshot', 'system')),
+    content TEXT,
+    attachment_object_key VARCHAR(512),
+    biometric_snapshot JSONB,
+    is_read BOOLEAN NOT NULL DEFAULT FALSE,
+    read_at TIMESTAMP WITH TIME ZONE,
+    created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_consultation_messages_thread ON consultation_messages(thread_id);
+CREATE INDEX IF NOT EXISTS idx_consultation_messages_created ON consultation_messages(created_at);
 
 -- ============================================================================
 -- DỮ LIỆU SEED MẪU KHỞI TẠO HỆ THỐNG (INITIAL SYSTEM SEED DATA)
