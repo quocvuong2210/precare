@@ -82,7 +82,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [doctorName, setDoctorName] = useState<string | null>(() => {
     try {
-      const raw = localStorage.getItem('user');
+      const raw = localStorage.getItem('precare_user');
       if (!raw) return null;
       const parsed = JSON.parse(raw) as { full_name?: string; fullName?: string };
       return parsed.full_name || parsed.fullName || null;

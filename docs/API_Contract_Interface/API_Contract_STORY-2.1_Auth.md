@@ -209,6 +209,18 @@ CREATE INDEX idx_password_resets_user ON password_resets(user_id);
 }
 ```
 
+#### 7.1 `PATCH /api/v1/auth/me` — Cập nhật hồ sơ cá nhân hiện tại
+- **Header:** `Authorization: Bearer <access_token>`
+- **Request Body (`UserSelfUpdate`):**
+```json
+{
+  "full_name": "BS. Lê Minh",
+  "phone_number": "0912345678"
+}
+```
+- **Validation:** `full_name` (nếu có) tối thiểu 2 ký tự sau khi trim khoảng trắng; `phone_number` tối đa 20 ký tự (chuỗi rỗng sẽ lưu `null`).
+- **Response 200 OK:** `UserResponse` với thông tin mới nhất sau khi lưu.
+
 ---
 
 ## 3. SUB-TASK 2.1.3 (WEB & MOBILE): SPECS & INTERFACES

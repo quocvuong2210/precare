@@ -12,7 +12,7 @@ from app.schemas.password_rules import validate_safe_password
 from app.core.config import settings
 from app.core.audit import log_audit_event
 from app.models.user import User
-from app.schemas.user import UserCreate, UserResponse
+from app.schemas.user import UserCreate, UserResponse, UserSelfUpdate
 from app.schemas.token import Token
 
 # email
@@ -135,6 +135,33 @@ def login_access_token(
 def read_users_me(
     current_user: User = Depends(get_current_user)
 ) -> Any:
+    return current_user
+
+
+@router.patch("/me", response_model=UserResponse)
+def update_users_me(
+    request: Request,
+    payload: UserSelfUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> Any:
+    if payload.full_name is not None:
+        current_user.full_name = payload.full_name
+    if "phone_number" in payload.model_fields_set:
+        current_user.phone_number = payload.phone_number
+
+    db.add(current_user)
+    db.commit()
+    db.refresh(current_user)
+
+    log_audit_event(
+        db=db,
+        action="UPDATE_PROFILE",
+        target_table="users",
+        target_id=current_user.id,
+        user_id=current_user.id,
+        request=request,
+    )
     return current_user
 
 # Email OTP routes

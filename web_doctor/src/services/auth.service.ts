@@ -12,6 +12,7 @@ import {
   ResetPasswordRequest,
   UserProfile,
   AuthResponseData,
+  UpdateMePayload,
 } from '../types/auth.types';
 
 const API_BASE_URL =
@@ -436,6 +437,24 @@ export const authApi = {
   async getMe(): Promise<UserProfile> {
     const res = await apiClient.get('/auth/me');
     return res.data?.data || res.data;
+  },
+
+  /**
+   * 7.1 PATCH /api/v1/auth/me — Cập nhật thông tin hồ sơ cá nhân hiện tại
+   */
+  async updateMe(payload: UpdateMePayload): Promise<UserProfile> {
+    const res = await apiClient.patch('/auth/me', payload);
+    const updated: UserProfile = res.data?.data || res.data;
+    try {
+      const prevRaw = localStorage.getItem('precare_user');
+      const prev = prevRaw ? (JSON.parse(prevRaw) as Record<string, unknown>) : {};
+      const merged = { ...prev, ...updated };
+      localStorage.setItem('precare_user', JSON.stringify(merged));
+      window.dispatchEvent(new CustomEvent('precare:user-updated', { detail: merged }));
+    } catch {
+      // Ignore storage/event errors in restricted environments
+    }
+    return updated;
   },
 
   /**
