@@ -31,6 +31,7 @@ from app.models.user_preference import UserPreference
 from app.api.preferences import router as preferences_router
 from app.api.admin import router as admin_router
 from app.api.dashboard import router as dashboard_router
+from app.api.consultations import router as consultations_router
 from app.services.ws_manager import ws_manager
   
 
@@ -122,6 +123,9 @@ app.include_router(admin_router, prefix="/api/v1/admin", tags=["Admin Portal"])
 
 # Doctor Dashboard Summary Routes
 app.include_router(dashboard_router, prefix="/api/v1/dashboard", tags=["Doctor Dashboard"])
+
+# Realtime Consultation REST & WebSocket Routes
+app.include_router(consultations_router, prefix="/api/v1", tags=["Consultations"])
 
 
 @app.get("/", tags=["System"])
