@@ -18,6 +18,7 @@ import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
 
 import { forgotPassword } from '../../services/api';
+import PreCareLogo from '../../components/PreCareLogo';
 import ScreenHeader from '../../components/ScreenHeader';
 import { useAppSettings } from '../../context/AppSettingsContext';
 import { colors } from '../../theme/colors';
@@ -96,15 +97,7 @@ export default function ForgotPasswordScreen({ navigation }: any) {
             </View>
 
             <View style={styles.brand}>
-              <View style={styles.logoIcon}>
-                <Ionicons
-                  name="heart"
-                  size={24}
-                  color="#FFFFFF"
-                />
-              </View>
-
-              <Text style={[styles.appName, fontStyle(19, { min: 17.5, max: 22 }), { color: theme.tealText }]}>PreCare</Text>
+              <PreCareLogo />
             </View>
 
             <View style={styles.heading}>
@@ -256,20 +249,6 @@ const styles = StyleSheet.create({
   brand: {
     alignItems: 'center',
     marginBottom: 25,
-  },
-  logoIcon: {
-    width: 46,
-    height: 46,
-    borderRadius: 12,
-    backgroundColor: colors.primary,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  appName: {
-    color: colors.primaryDark,
-    fontSize: 19,
-    fontWeight: '800',
-    marginTop: 8,
   },
   heading: {
     marginBottom: 20,

@@ -18,6 +18,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 
 import type { RootStackParamList } from '../../navigation/AppNavigator';
+import PreCareLogo from '../../components/PreCareLogo';
 import ScreenHeader from '../../components/ScreenHeader';
 import { useAppSettings } from '../../context/AppSettingsContext';
 import { register } from '../../services/api';
@@ -142,13 +143,7 @@ export default function RegisterDetailsScreen({ navigation, route }: Props) {
         >
           <View style={styles.main}>
             <View style={styles.brand}>
-              <View style={styles.logo}>
-                <Ionicons name="heart-outline" size={31} color="#FFFFFF" />
-                <View style={styles.pulse}>
-                  <Ionicons name="pulse" size={22} color="#FFFFFF" />
-                </View>
-              </View>
-              <Text style={[styles.appName, fontStyle(19, { min: 17.5, max: 22 }), { color: theme.tealText }]}>PreCare</Text>
+              <PreCareLogo />
             </View>
 
             <Text style={[styles.title, fontStyle(24, { lineHeight: 32, min: 22, max: 28 }), { color: theme.text }]}>
@@ -326,12 +321,6 @@ const styles = StyleSheet.create({
   main: { paddingTop: 4 },
   backButton: { width: 44, height: 44, justifyContent: 'center', marginBottom: 5 },
   brand: { alignItems: 'center', marginTop: 4, marginBottom: 22 },
-  logo: {
-    width: 44, height: 44, borderRadius: 12, backgroundColor: PRIMARY,
-    alignItems: 'center', justifyContent: 'center',
-  },
-  pulse: { position: 'absolute' },
-  appName: { marginTop: 10, fontSize: 19, fontWeight: '700', color: '#00847C' },
   title: { fontSize: 24, lineHeight: 32, fontWeight: '700', color: '#0F172A' },
   subtitle: { marginTop: 7, fontSize: 15, lineHeight: 22, color: '#64748B' },
   verifiedCard: {

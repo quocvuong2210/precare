@@ -17,6 +17,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
 
+import PreCareLogo from '../../components/PreCareLogo';
 import ScreenHeader from '../../components/ScreenHeader';
 import { useAppSettings } from '../../context/AppSettingsContext';
 import { forgotPassword } from '../../services/api';
@@ -276,6 +277,10 @@ export default function OtpVerificationScreen({ navigation, route }: any) {
             </Text>
           </View>
 
+          <View style={styles.brand}>
+            <PreCareLogo />
+          </View>
+
           <Text style={[styles.title, fontStyle(23, { lineHeight: 30, min: 21, max: 27 }), { color: theme.text }]}>
             {copy.title}
           </Text>
@@ -478,6 +483,10 @@ const styles = StyleSheet.create({
     paddingBottom: 12,
   },
   progressArea: {
+    marginBottom: 25,
+  },
+  brand: {
+    alignItems: 'center',
     marginBottom: 25,
   },
   progressTrack: {

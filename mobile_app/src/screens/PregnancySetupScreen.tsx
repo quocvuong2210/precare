@@ -16,6 +16,7 @@ import { Ionicons } from '@expo/vector-icons';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
+import PreCareLogo from '../components/PreCareLogo';
 import ScreenHeader from '../components/ScreenHeader';
 import { useAppSettings } from '../context/AppSettingsContext';
 import type { RootStackParamList } from '../navigation/AppNavigator';
@@ -310,7 +311,9 @@ export default function PregnancySetupScreen({ navigation }: Props) {
             </View>
           </View>
 
-          <View style={styles.heroIcon}><Ionicons name="heart" size={29} color="#FFFFFF" /></View>
+          <View style={styles.brand}>
+            <PreCareLogo />
+          </View>
           <Text style={[styles.title, fontStyle(24, { lineHeight: 32, min: 21, max: 28 }), { color: theme.text }]}>
             {isEn ? "Let's set up your pregnancy profile" : 'Mình cùng thiết lập hồ sơ thai kỳ nhé'}
           </Text>
@@ -546,7 +549,7 @@ const styles = StyleSheet.create({
   stepPill: { borderRadius: 20, paddingHorizontal: 12, paddingVertical: 7 },
   stepText: { fontSize: 11, fontWeight: '800', letterSpacing: 0.5 },
   skip: { fontSize: 14, fontWeight: '600', padding: 8 },
-  heroIcon: { width: 54, height: 54, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.primary, marginBottom: 15 },
+  brand: { marginBottom: 15 },
   title: { fontSize: 25, lineHeight: 32, fontWeight: '800', letterSpacing: -0.4 },
   subtitle: { fontSize: 15, lineHeight: 22, marginTop: 9, marginBottom: 22 },
   sectionTitle: { fontSize: 16, fontWeight: '700', marginBottom: 11 },
