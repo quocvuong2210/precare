@@ -17,6 +17,7 @@ import {
 import { DocumentExtractionData } from './mockOcrData';
 import { DocumentViewer } from './DocumentViewer';
 import { getExtractionBadgeInfo } from '../../lib/extractionDisplay';
+import { ModalPortal } from '../ui/ModalPortal';
 
 interface Step3ApprovalProps {
   extractionData: DocumentExtractionData;
@@ -584,7 +585,8 @@ export const Step3Approval: React.FC<Step3ApprovalProps> = ({
 
       {/* Modal Preview Document (When clicking "Xem file gốc") */}
       {isPreviewModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-xs flex items-center justify-center p-4">
+        <ModalPortal>
+          <div className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl w-full max-w-4xl h-[88vh] flex flex-col shadow-2xl overflow-hidden border border-slate-200 animate-in fade-in zoom-in-95">
             <div className="flex items-center justify-between px-5 py-3 border-b border-slate-200 bg-slate-50">
               <div className="flex items-center gap-2">
@@ -608,7 +610,8 @@ export const Step3Approval: React.FC<Step3ApprovalProps> = ({
               />
             </div>
           </div>
-        </div>
+          </div>
+        </ModalPortal>
       )}
     </div>
   );

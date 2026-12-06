@@ -4,6 +4,7 @@ import { ShieldAlert, AlertTriangle, X, CheckCircle, Database } from 'lucide-rea
 import { deletionApi } from '../services/deletion.service';
 import { DeletionTargetType } from '../types/deletion.types';
 import { useSettings } from '../context/SettingsContext';
+import { ModalPortal } from './ui/ModalPortal';
 
 interface RequestDeletionModalProps {
   isOpen: boolean;
@@ -78,7 +79,8 @@ export const RequestDeletionModal: React.FC<RequestDeletionModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
+    <ModalPortal>
+      <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
       <div className="bg-white rounded-2xl max-w-lg w-full shadow-2xl border border-slate-200 overflow-hidden animate-in fade-in zoom-in-95 duration-150">
         {/* Header */}
         <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/70">
@@ -262,5 +264,6 @@ export const RequestDeletionModal: React.FC<RequestDeletionModalProps> = ({
         )}
       </div>
     </div>
+    </ModalPortal>
   );
 };
