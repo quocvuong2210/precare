@@ -179,6 +179,9 @@ export const Consultations: React.FC = () => {
   >(new Map());
   const pendingClientIdsRef = useRef<Set<string>>(new Set());
   const shouldScrollToBottomRef = useRef<boolean>(true);
+  const loadThreadsSeqRef = useRef<number>(0);
+  const threadsRef = useRef<ConsultationThreadResponse[]>(threads);
+  threadsRef.current = threads;
 
   useEffect(() => {
     setLiveQueueCount(queueCount);
@@ -193,6 +196,7 @@ export const Consultations: React.FC = () => {
 
   const loadThreads = useCallback(
     async (scope: ConsultationThreadScope, search: string) => {
+      const seq = ++loadThreadsSeqRef.current;
       setIsLoadingThreads(true);
       try {
         const res = await consultationApi.getThreads({
@@ -201,15 +205,19 @@ export const Consultations: React.FC = () => {
           limit: 50,
           offset: 0,
         });
+        if (seq !== loadThreadsSeqRef.current) return;
         setThreads(res.items);
         setLiveQueueCount(res.queue_count);
         if (scope === 'mine' && !search) {
           setMineCount(res.total);
         }
       } catch {
+        if (seq !== loadThreadsSeqRef.current) return;
         notify.error('Không thể tải danh sách tư vấn.');
       } finally {
-        setIsLoadingThreads(false);
+        if (seq === loadThreadsSeqRef.current) {
+          setIsLoadingThreads(false);
+        }
       }
     },
     [notify]
@@ -246,19 +254,32 @@ export const Consultations: React.FC = () => {
 
   const selectThread = useCallback(
     (thread: ConsultationThreadResponse) => {
+      if (selectedThreadIdRef.current !== thread.id) {
+        setDraftText('');
+      }
       shouldScrollToBottomRef.current = true;
       setSelectedThread(thread);
+      if (typeof window !== 'undefined') {
+        const targetSearch = `?thread=${encodeURIComponent(thread.id)}`;
+        if (window.location.search !== targetSearch) {
+          window.history.replaceState(
+            null,
+            '',
+            `/consultations${targetSearch}`
+          );
+        }
+      }
       void markThreadAsRead(thread);
     },
     [markThreadAsRead]
   );
 
-  // Deep-link support for ?thread=<id>
+  // Deep-link support for ?thread=<id> (mount & popstate only)
   const syncFromQueryParam = useCallback(async () => {
     const targetId = getThreadIdFromUrl();
     if (!targetId) return;
 
-    const existing = threads.find((t) => t.id === targetId);
+    const existing = threadsRef.current.find((t) => t.id === targetId);
     if (existing) {
       selectThread(existing);
       return;
@@ -282,7 +303,7 @@ export const Consultations: React.FC = () => {
     } catch {
       // Ignore if thread cannot be fetched
     }
-  }, [selectThread, threads]);
+  }, [selectThread]);
 
   useEffect(() => {
     void syncFromQueryParam();
@@ -295,6 +316,16 @@ export const Consultations: React.FC = () => {
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
   }, [syncFromQueryParam]);
+
+  // Clear typing stop timer on thread switch or unmount
+  useEffect(() => {
+    return () => {
+      if (typingStopTimerRef.current) {
+        clearTimeout(typingStopTimerRef.current);
+        typingStopTimerRef.current = null;
+      }
+    };
+  }, [selectedThread?.id]);
 
   // Load messages whenever selectedThread.id changes
   useEffect(() => {
@@ -509,6 +540,16 @@ export const Consultations: React.FC = () => {
           break;
         }
 
+        case 'error': {
+          const { client_msg_id, message } = event.payload;
+          if (client_msg_id && pendingClientIdsRef.current.has(client_msg_id)) {
+            pendingClientIdsRef.current.delete(client_msg_id);
+            setMessages((prev) => prev.filter((m) => m.id !== client_msg_id));
+          }
+          notify.error(message || 'Gửi tin nhắn thất bại.');
+          break;
+        }
+
         default:
           break;
       }
@@ -519,7 +560,7 @@ export const Consultations: React.FC = () => {
       remoteTypingTimersRef.current.forEach((timer) => clearTimeout(timer));
       remoteTypingTimersRef.current.clear();
     };
-  }, [refreshCounts, sendMarkRead, subscribeEvents]);
+  }, [notify, refreshCounts, sendMarkRead, subscribeEvents]);
 
   const handleLoadOlderMessages = async () => {
     if (!selectedThread || isLoadingOlder || messages.length === 0) return;
