@@ -11,6 +11,7 @@ import { ForgotPassword } from './pages/ForgotPassword';
 import { ResetPassword } from './pages/ResetPassword';
 import { Settings as SettingsPage } from './pages/Settings';
 import { NotificationsPage } from './pages/Notifications';
+import { Consultations } from './pages/Consultations';
 import precareIcon from './assets/precare-icon.png';
 import { useSettings } from './context/SettingsContext';
 // ============================================================================
@@ -520,9 +521,7 @@ const AppInner: React.FC = () => {
           ) : activeTab === 'records' ? (
             <PregnancyProfile onSelectPatient={(id) => syncRoute('records', id)} />
           ) : activeTab === 'consultations' ? (
-            <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-slate-500">
-              Tư vấn trực tuyến đang được tải...
-            </div>
+            <Consultations />
           ) : activeTab === 'deletions' ? (
             <DeletionRequestsReview />
           ) : activeTab === 'reports' ? (
