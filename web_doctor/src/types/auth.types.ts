@@ -43,6 +43,11 @@ export interface AuthResponseData {
   token_type?: string;
 }
 
+export interface UpdateMePayload {
+  full_name?: string;
+  phone_number?: string | null;
+}
+
 export interface ApiResponse<T = any> {
   success?: boolean;
   data?: T;

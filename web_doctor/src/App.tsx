@@ -228,14 +228,28 @@ export const App: React.FC = () => {
     }
   };
 
-  const storedUser = (() => {
+  const readStoredUser = () => {
     try {
       const u = localStorage.getItem('precare_user');
       return u ? JSON.parse(u) : null;
     } catch {
       return null;
     }
-  })();
+  };
+
+  const [storedUser, setStoredUser] = useState(readStoredUser);
+
+  useEffect(() => {
+    const syncStoredUser = () => {
+      setStoredUser(readStoredUser());
+    };
+    window.addEventListener('precare:user-updated', syncStoredUser);
+    window.addEventListener('storage', syncStoredUser);
+    return () => {
+      window.removeEventListener('precare:user-updated', syncStoredUser);
+      window.removeEventListener('storage', syncStoredUser);
+    };
+  }, []);
 
   // VIEW 1: ĐĂNG NHẬP (LOGIN THEO THIẾT KẾ FIGMA)
   if (currentView === 'login') {
