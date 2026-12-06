@@ -23,6 +23,7 @@ class ConsultationWSManager:
         self._redis: Optional[aioredis.Redis] = None
         self._pubsub: Optional[Any] = None
         self._listener_task: Optional[asyncio.Task] = None
+        self._running: bool = False
 
     async def connect(self, ws: WebSocket, user_id: str, role: str) -> None:
         await ws.accept()
@@ -68,15 +69,21 @@ class ConsultationWSManager:
                 for ws in list(sockets):
                     targets.append((uid, ws))
 
-        for uid, ws in targets:
-            try:
-                await ws.send_json(frame)
-            except Exception as exc:
+        if not targets:
+            return
+
+        results = await asyncio.gather(
+            *(asyncio.wait_for(ws.send_json(frame), timeout=5.0) for _, ws in targets),
+            return_exceptions=True,
+        )
+
+        for (uid, ws), result in zip(targets, results):
+            if isinstance(result, Exception):
                 logger.warning(
                     "WebSocket send failed; dropping connection user_id=%s event=%s error=%s",
                     uid,
                     event_name,
-                    type(exc).__name__,
+                    type(result).__name__,
                 )
                 self.disconnect(ws, uid)
 
@@ -115,71 +122,22 @@ class ConsultationWSManager:
 
         await self.dispatch_local_event(event)
 
-    async def start_listener(self) -> None:
-        if self._listener_task is not None and not self._listener_task.done():
-            return
-
-        redis_client: Optional[aioredis.Redis] = None
-        pubsub: Optional[Any] = None
+    async def _connect_pubsub(self) -> None:
+        redis_client = aioredis.from_url(self._redis_url, decode_responses=True)
         try:
-            redis_client = aioredis.from_url(self._redis_url, decode_responses=True)
             await redis_client.ping()
             pubsub = redis_client.pubsub()
             await pubsub.subscribe(CONSULTATION_EVENTS_CHANNEL)
-        except Exception as exc:
-            logger.warning(
-                "Redis Pub/Sub listener startup failed error=%s; running in local-only WS mode",
-                type(exc).__name__,
-            )
-            if pubsub is not None:
-                try:
-                    await pubsub.aclose()
-                except Exception:
-                    pass
-            if redis_client is not None:
-                try:
-                    await redis_client.aclose()
-                except Exception:
-                    pass
-            self._redis = None
-            self._pubsub = None
-            return
-
+        except Exception:
+            try:
+                await redis_client.aclose()
+            except Exception:
+                pass
+            raise
         self._redis = redis_client
         self._pubsub = pubsub
-        self._listener_task = asyncio.create_task(self._listen_loop())
-        logger.info("Redis Pub/Sub listener started channel=%s", CONSULTATION_EVENTS_CHANNEL)
 
-    async def _listen_loop(self) -> None:
-        while self._pubsub is not None:
-            try:
-                message = await self._pubsub.get_message(
-                    ignore_subscribe_messages=True,
-                    timeout=1.0,
-                )
-                if message and message.get("type") == "message":
-                    raw_data = message.get("data")
-                    if isinstance(raw_data, str):
-                        event = json.loads(raw_data)
-                        await self.dispatch_local_event(event)
-            except asyncio.CancelledError:
-                break
-            except Exception as exc:
-                logger.warning(
-                    "Redis Pub/Sub listener error=%s",
-                    type(exc).__name__,
-                )
-                await asyncio.sleep(0.5)
-
-    async def stop_listener(self) -> None:
-        if self._listener_task is not None:
-            self._listener_task.cancel()
-            try:
-                await self._listener_task
-            except asyncio.CancelledError:
-                pass
-            self._listener_task = None
-
+    async def _close_redis_resources(self) -> None:
         if self._pubsub is not None:
             try:
                 await self._pubsub.unsubscribe(CONSULTATION_EVENTS_CHANNEL)
@@ -197,6 +155,74 @@ class ConsultationWSManager:
             except Exception:
                 pass
             self._redis = None
+
+    async def start_listener(self) -> None:
+        if self._listener_task is not None and not self._listener_task.done():
+            return
+
+        try:
+            await self._connect_pubsub()
+        except Exception as exc:
+            logger.warning(
+                "Redis Pub/Sub listener startup failed error=%s; running in local-only WS mode",
+                type(exc).__name__,
+            )
+            await self._close_redis_resources()
+            return
+
+        self._running = True
+        self._listener_task = asyncio.create_task(self._listen_loop())
+        logger.info("Redis Pub/Sub listener started channel=%s", CONSULTATION_EVENTS_CHANNEL)
+
+    async def _listen_loop(self) -> None:
+        backoff = 1.0
+        while self._running:
+            try:
+                if self._pubsub is None:
+                    await self._connect_pubsub()
+
+                message = await self._pubsub.get_message(
+                    ignore_subscribe_messages=True,
+                    timeout=1.0,
+                )
+                backoff = 1.0
+
+                if message and message.get("type") == "message":
+                    raw_data = message.get("data")
+                    if isinstance(raw_data, str):
+                        try:
+                            event = json.loads(raw_data)
+                        except json.JSONDecodeError as exc:
+                            logger.warning(
+                                "Invalid JSON in Redis Pub/Sub message error=%s",
+                                type(exc).__name__,
+                            )
+                            continue
+                        if isinstance(event, dict):
+                            await self.dispatch_local_event(event)
+            except asyncio.CancelledError:
+                break
+            except Exception as exc:
+                logger.warning(
+                    "Redis Pub/Sub listener error=%s; reconnecting in %.1fs",
+                    type(exc).__name__,
+                    backoff,
+                )
+                await self._close_redis_resources()
+                await asyncio.sleep(backoff)
+                backoff = min(backoff * 2.0, 30.0)
+
+    async def stop_listener(self) -> None:
+        self._running = False
+        if self._listener_task is not None:
+            self._listener_task.cancel()
+            try:
+                await self._listener_task
+            except asyncio.CancelledError:
+                pass
+            self._listener_task = None
+
+        await self._close_redis_resources()
 
 
 ws_manager = ConsultationWSManager()
