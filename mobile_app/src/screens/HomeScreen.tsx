@@ -23,6 +23,7 @@ import {
   fetchPregnancyProfileFromDB,
   restoreSession,
 } from '../services/api';
+import { consultationApi } from '../services/consultation.service';
 import { formatIsoToDmy, getTodayISO } from '../utils/date';
 
 type PregnancySummary = {
@@ -100,6 +101,7 @@ export default function HomeScreen() {
     dueDate: '',
   });
   const [assignedDoctorName, setAssignedDoctorName] = useState('');
+  const [consultationUnreadCount, setConsultationUnreadCount] = useState(0);
 
   useFocusEffect(
     useCallback(() => {
@@ -229,7 +231,19 @@ export default function HomeScreen() {
         }
       }
 
+      async function loadConsultationUnread() {
+        try {
+          const threads = await consultationApi.getThreads({ scope: 'mine', limit: 1 });
+          if (!isActive) return;
+          const unread = threads.items[0]?.patient_unread_count ?? threads.unread_total ?? 0;
+          setConsultationUnreadCount(unread);
+        } catch {
+          if (isActive) setConsultationUnreadCount(0);
+        }
+      }
+
       void loadPregnancySummary();
+      void loadConsultationUnread();
       return () => {
         isActive = false;
       };
@@ -364,6 +378,52 @@ export default function HomeScreen() {
             </View>
           </View>
         </View>
+
+        <TouchableOpacity
+          style={[
+            styles.consultationCard,
+            { backgroundColor: theme.tealSoft, borderColor: theme.tealBorder },
+          ]}
+          activeOpacity={0.85}
+          onPress={() => navigation.navigate('Consultation')}
+        >
+          <View style={styles.consultationIconWrap}>
+            <Ionicons name="chatbubbles" size={22} color={colors.white} />
+          </View>
+          <View style={styles.consultationInfo}>
+            <View style={styles.consultationTitleRow}>
+              <Text
+                style={[
+                  styles.consultationTitle,
+                  fontStyle(15.5, { min: 14, max: 18 }),
+                  { color: theme.text },
+                ]}
+              >
+                {isEn ? 'Ask a Doctor' : 'Hỏi đáp Bác sĩ'}
+              </Text>
+              {consultationUnreadCount > 0 ? (
+                <View style={styles.unreadBadge}>
+                  <Text style={[styles.unreadBadgeText, fontStyle(11.5, { min: 10.5 })]}>
+                    {consultationUnreadCount > 99 ? '99+' : consultationUnreadCount}
+                  </Text>
+                </View>
+              ) : null}
+            </View>
+            <Text
+              numberOfLines={1}
+              style={[
+                styles.consultationSubtitle,
+                fontStyle(12.5, { min: 11.5 }),
+                { color: theme.muted },
+              ]}
+            >
+              {isEn
+                ? 'Live chat & share fetal biometry with OB/GYN'
+                : 'Nhắn tin trực tiếp & gửi chỉ số thai kỳ cho bác sĩ'}
+            </Text>
+          </View>
+          <Ionicons name="chevron-forward" size={20} color={theme.tealText} />
+        </TouchableOpacity>
 
         <Text style={[styles.sectionTitle, fontStyle(16, { min: 15, max: 19 }), { color: theme.text }]}>
           {isEn ? 'Quick Actions' : 'Lối tắt nhanh'}
@@ -580,4 +640,49 @@ const styles = StyleSheet.create({
   appointmentInfo: { flex: 1 },
   appointmentTitle: { fontSize: 15, fontWeight: '700' },
   appointmentNote: { marginTop: 3, fontSize: 13 },
+  consultationCard: {
+    marginTop: 12,
+    minHeight: 72,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderRadius: 16,
+    borderWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    shadowColor: '#0F172A',
+    shadowOpacity: 0.055,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 3 },
+    elevation: 2,
+  },
+  consultationIconWrap: {
+    width: 44,
+    height: 44,
+    borderRadius: 14,
+    backgroundColor: colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  consultationInfo: { flex: 1, marginLeft: 12, marginRight: 8 },
+  consultationTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  consultationTitle: { fontSize: 15.5, fontWeight: '800' },
+  consultationSubtitle: { marginTop: 3, fontSize: 12.5 },
+  unreadBadge: {
+    minWidth: 22,
+    height: 22,
+    paddingHorizontal: 6,
+    borderRadius: 11,
+    backgroundColor: '#EF4444',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  unreadBadgeText: {
+    color: colors.white,
+    fontSize: 11.5,
+    fontWeight: '800',
+  },
 });

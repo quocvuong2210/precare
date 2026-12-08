@@ -4,6 +4,7 @@ export type TranslationKey =
   | 'nav.overview'
   | 'nav.records'
   | 'nav.results'
+  | 'nav.consultations'
   | 'nav.deletions'
   | 'nav.reports'
   | 'nav.notifications'
@@ -16,6 +17,7 @@ export type TranslationKey =
   | 'header.records'
   | 'header.results'
   | 'header.resultsSubtitle'
+  | 'header.consultations'
   | 'header.deletions'
   | 'header.deletionsSubtitle'
   | 'header.reports'
@@ -67,6 +69,7 @@ export const TRANSLATIONS: Record<LanguageCode, Record<TranslationKey, string>> 
     'nav.overview': 'Tổng quan',
     'nav.records': 'Hồ sơ thai kỳ',
     'nav.results': 'Đối chiếu kết quả',
+    'nav.consultations': 'Tư vấn trực tuyến',
     'nav.deletions': 'Xét duyệt xóa hồ sơ',
     'nav.reports': 'Báo cáo',
     'nav.notifications': 'Thông báo',
@@ -79,6 +82,7 @@ export const TRANSLATIONS: Record<LanguageCode, Record<TranslationKey, string>> 
     'header.records': 'Quản lý Hồ sơ Thai kỳ',
     'header.results': 'Tiếp nhận & Đối chiếu Cận lâm sàng',
     'header.resultsSubtitle': 'Tiếp nhận tài liệu, trích xuất OCR số hóa và đối chiếu kết quả siêu âm, xét nghiệm toàn khoa.',
+    'header.consultations': 'Tư vấn Sản khoa Trực tuyến',
     'header.deletions': 'Thẩm định Yêu cầu Xóa Hồ sơ Y tế',
     'header.deletionsSubtitle': 'Quy trình phê duyệt hai bước (Two-Step Approval) tuân thủ bảo mật dữ liệu y tế và quyền riêng tư NCKH.',
     'header.reports': 'Báo cáo thống kê',
@@ -129,6 +133,7 @@ export const TRANSLATIONS: Record<LanguageCode, Record<TranslationKey, string>> 
     'nav.overview': 'Overview',
     'nav.records': 'Pregnancy Profiles',
     'nav.results': 'Paraclinical Queue',
+    'nav.consultations': 'Live Consultation',
     'nav.deletions': 'Deletion Reviews',
     'nav.reports': 'Reports',
     'nav.notifications': 'Notifications',
@@ -141,6 +146,7 @@ export const TRANSLATIONS: Record<LanguageCode, Record<TranslationKey, string>> 
     'header.records': 'Pregnancy Profile Management',
     'header.results': 'Paraclinical Document Queue & OCR',
     'header.resultsSubtitle': 'Ingest ultrasound documents, run OCR digitization, and verify clinical measurements.',
+    'header.consultations': 'Live Obstetric Consultation',
     'header.deletions': 'Medical Record Deletion Reviews',
     'header.deletionsSubtitle': 'Two-step clinical approval workflow compliant with medical privacy regulations.',
     'header.reports': 'Clinical Reports',

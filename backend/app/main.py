@@ -1,3 +1,5 @@
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -23,11 +25,14 @@ from app.api.clinical_rule import router as clinical_rule_router
 from app.api.internal_analysis import router as internal_analysis_router
 from app.api.records import router as records_router
 from app.models.notification import Notification
+from app.models.consultation import ConsultationThread, ConsultationMessage
 from app.api.notifications import router as notifications_router
 from app.models.user_preference import UserPreference
 from app.api.preferences import router as preferences_router
 from app.api.admin import router as admin_router
 from app.api.dashboard import router as dashboard_router
+from app.api.consultations import router as consultations_router
+from app.services.ws_manager import ws_manager
   
 
 # Initialize database tables
@@ -46,12 +51,23 @@ def _ensure_growth_references_seeded() -> None:
 
 _ensure_growth_references_seeded()
 
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    await ws_manager.start_listener()
+    try:
+        yield
+    finally:
+        await ws_manager.stop_listener()
+
+
 app = FastAPI(
     title="PreCare Backend Gateway",
     description="Hệ thống số hóa hồ sơ cận lâm sàng và theo dõi thai kỳ (FastAPI Monorepo Gateway)",
     version="1.0.0",
     docs_url="/docs",
-    redoc_url="/redoc"
+    redoc_url="/redoc",
+    lifespan=lifespan,
 )
 app.add_exception_handler(RecordAccessError, handle_record_access_error)
 
@@ -107,6 +123,9 @@ app.include_router(admin_router, prefix="/api/v1/admin", tags=["Admin Portal"])
 
 # Doctor Dashboard Summary Routes
 app.include_router(dashboard_router, prefix="/api/v1/dashboard", tags=["Doctor Dashboard"])
+
+# Realtime Consultation REST & WebSocket Routes
+app.include_router(consultations_router, prefix="/api/v1", tags=["Consultations"])
 
 
 @app.get("/", tags=["System"])

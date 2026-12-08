@@ -29,7 +29,7 @@ class Notification(Base):
 
     __table_args__ = (
         CheckConstraint(
-            "type IN ('checkup_reminder', 'new_analysis', 'system')",
+            "type IN ('checkup_reminder', 'new_analysis', 'system', 'consultation_message')",
             name="notifications_type_check",
         ),
         Index("idx_notifications_user", "user_id", "is_read"),

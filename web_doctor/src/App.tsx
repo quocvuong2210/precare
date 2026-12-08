@@ -11,6 +11,7 @@ import { ForgotPassword } from './pages/ForgotPassword';
 import { ResetPassword } from './pages/ResetPassword';
 import { Settings as SettingsPage } from './pages/Settings';
 import { NotificationsPage } from './pages/Notifications';
+import { Consultations } from './pages/Consultations';
 import precareIcon from './assets/precare-icon.png';
 import { useSettings } from './context/SettingsContext';
 // ============================================================================
@@ -19,6 +20,10 @@ import { DeletionRequestsReview } from './components/DeletionRequestsReview';
 import { AdminWorkspace } from './components/admin/AdminWorkspace';
 import { NotificationBell } from './components/NotificationBell';
 import { useNotify } from './context/NotificationContext';
+import {
+  ConsultationSocketProvider,
+  useConsultationSocket,
+} from './context/ConsultationSocketContext';
 import {
   HeartPulse,
   LayoutDashboard,
@@ -33,10 +38,11 @@ import {
   PanelLeftClose,
   Bell,
   PanelLeftOpen,
+  MessageSquare,
 } from 'lucide-react';
 
 type AppView = 'login' | 'register' | 'app' | 'forgot-password' | 'reset-password';
-type TabType = 'overview' | 'records' | 'results' | 'deletions' | 'reports' | 'notifications' | 'settings';
+type TabType = 'overview' | 'records' | 'results' | 'consultations' | 'deletions' | 'reports' | 'notifications' | 'settings';
 
 interface ParsedRoute {
   view: AppView;
@@ -105,6 +111,11 @@ function parseLocation(pathname: string): ParsedRoute {
     return { view: 'app', tab: 'results', patientId: null };
   }
 
+  // Tab Tư vấn trực tuyến: /consultations
+  if (path === '/consultations' || path.startsWith('/consultations')) {
+    return { view: 'app', tab: 'consultations', patientId: null };
+  }
+
   if (path.startsWith('/deletions') || path.startsWith('/deletion-requests')) {
     return { view: 'app', tab: 'deletions', patientId: null };
   }
@@ -127,11 +138,12 @@ function parseLocation(pathname: string): ParsedRoute {
   return { view: 'app', tab: 'overview', patientId: null };
 }
 
-export const App: React.FC = () => {
+const AppInner: React.FC = () => {
   const initialRoute = parseLocation(typeof window !== 'undefined' ? window.location.pathname : '');
 
   const [currentView, setCurrentView] = useState<AppView>(initialRoute.view);
   const { notify, unreadCount, refreshNotifications, resetNotificationState } = useNotify();
+  const { unreadTotal: consultationUnreadTotal, queueCount: consultationQueueCount } = useConsultationSocket();
   const { preferences, updatePreferences, syncFromServer, t } = useSettings();
   const [activeTab, setActiveTab] = useState<TabType>(initialRoute.tab);
   const [selectedPatientId, setSelectedPatientId] = useState<string | null>(initialRoute.patientId);
@@ -146,6 +158,8 @@ export const App: React.FC = () => {
       targetPath = '/pregnancy-profiles';
     } else if (tab === 'results') {
       targetPath = '/results';
+    } else if (tab === 'consultations') {
+      targetPath = '/consultations';
     } else if (tab === 'reports') {
       targetPath = '/reports';
     } else if (tab === 'settings') {
@@ -222,6 +236,7 @@ export const App: React.FC = () => {
       localStorage.removeItem('precare_refresh_token');
       localStorage.removeItem('precare_user');
       sessionStorage.clear();
+      window.dispatchEvent(new Event('precare:auth-changed'));
       resetNotificationState();
       notify.info('Đã đăng xuất khỏi hệ thống.');
       navigateTo('login');
@@ -257,6 +272,7 @@ export const App: React.FC = () => {
       <div className="relative">
         <Login
           onSuccess={(authData) => {
+            window.dispatchEvent(new Event('precare:auth-changed'));
             void refreshNotifications();
             void syncFromServer();
             notify.success('Đăng nhập hệ thống thành công!');
@@ -264,6 +280,7 @@ export const App: React.FC = () => {
             setCurrentView('app');
           }}
           onLoginSuccess={(_role) => {
+            window.dispatchEvent(new Event('precare:auth-changed'));
             syncRoute('overview', null);
             setCurrentView('app');
           }}
@@ -318,10 +335,12 @@ export const App: React.FC = () => {
 
   // VIEW 3: GIAO DIỆN BÁC SĨ (DASHBOARD)
   const isCollapsed = preferences.sidebar_collapsed;
+  const consultationBadgeCount = consultationUnreadTotal + consultationQueueCount;
   const navItems = [
     { id: 'overview', label: t('nav.overview'), icon: LayoutDashboard },
     { id: 'records', label: t('nav.records'), icon: BookOpen },
     { id: 'results', label: t('nav.results'), icon: ScanText },
+    { id: 'consultations', label: t('nav.consultations'), icon: MessageSquare },
     { id: 'deletions', label: t('nav.deletions'), icon: ShieldAlert },
     { id: 'reports', label: t('nav.reports'), icon: BarChart2 },
     { id: 'notifications', label: t('nav.notifications'), icon: Bell },
@@ -391,6 +410,11 @@ export const App: React.FC = () => {
                       {unreadCount > 99 ? '99+' : unreadCount}
                     </span>
                   )}
+                  {!isCollapsed && item.id === 'consultations' && consultationBadgeCount > 0 && (
+                    <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-500 text-white">
+                      {consultationBadgeCount > 99 ? '99+' : consultationBadgeCount}
+                    </span>
+                  )}
                 </button>
               );
             })}
@@ -449,7 +473,9 @@ export const App: React.FC = () => {
                     ? t('header.records')
                     : activeTab === 'results'
                       ? t('header.results')
-                      : activeTab === 'deletions'
+                      : activeTab === 'consultations'
+                        ? t('header.consultations')
+                        : activeTab === 'deletions'
                         ? t('header.deletions')
                         : activeTab === 'reports'
                           ? t('header.reports')
@@ -494,6 +520,8 @@ export const App: React.FC = () => {
             />
           ) : activeTab === 'records' ? (
             <PregnancyProfile onSelectPatient={(id) => syncRoute('records', id)} />
+          ) : activeTab === 'consultations' ? (
+            <Consultations />
           ) : activeTab === 'deletions' ? (
             <DeletionRequestsReview />
           ) : activeTab === 'reports' ? (
@@ -514,5 +542,11 @@ export const App: React.FC = () => {
     </div>
   );
 };
+
+export const App: React.FC = () => (
+  <ConsultationSocketProvider>
+    <AppInner />
+  </ConsultationSocketProvider>
+);
 
 export default App;
