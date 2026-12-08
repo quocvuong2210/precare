@@ -467,3 +467,45 @@ def test_ws_malformed_json_typing_and_mark_read(client, db_session):
             .first()
         )
         assert thread_row.doctor_unread_count == 0
+
+
+def test_doctor_send_message_to_waiting_thread_returns_409_and_ws_thread_not_claimed(
+    client, db_session
+):
+    patient = _create_user(db_session, "pregnant_woman", "Thai phu Wait")
+    doctor = _create_user(db_session, "doctor", "BS. Wait")
+
+    thread_resp = client.post(
+        "/api/v1/consultations/threads",
+        json={"subject": "Hoi cho claim"},
+        headers=_auth_header(patient),
+    )
+    assert thread_resp.status_code == 201
+    thread_id = thread_resp.json()["id"]
+
+    # REST POST before claim -> 409 Conflict
+    rest_resp = client.post(
+        f"/api/v1/consultations/threads/{thread_id}/messages",
+        json={"message_type": "text", "content": "Chao em"},
+        headers=_auth_header(doctor),
+    )
+    assert rest_resp.status_code == 409
+
+    # WS send_message before claim -> error code THREAD_NOT_CLAIMED
+    doc_token = _make_token(doctor)
+    with client.websocket_connect(f"/api/v1/ws/consultations?token={doc_token}") as ws_doc:
+        ws_doc.send_json(
+            {
+                "event": "send_message",
+                "payload": {
+                    "thread_id": thread_id,
+                    "message_type": "text",
+                    "content": "Chao em",
+                    "client_msg_id": "cli-wait-1",
+                },
+            }
+        )
+        err_evt = ws_doc.receive_json()
+        assert err_evt["event"] == "error"
+        assert err_evt["payload"]["code"] == "THREAD_NOT_CLAIMED"
+        assert err_evt["payload"]["client_msg_id"] == "cli-wait-1"

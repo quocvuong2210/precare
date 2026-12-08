@@ -44,6 +44,7 @@ from app.services.consultation_service import (
     ConsultationError,
     ConsultationForbiddenError,
     ConsultationNotFoundError,
+    ConsultationThreadNotClaimedError,
     ConsultationValidationError,
     authorize_typing_targets,
     build_message_response,
@@ -520,6 +521,8 @@ async def _send_ws_error(
 def _map_ws_error_code(exc: ConsultationError) -> str:
     if isinstance(exc, ConsultationNotFoundError):
         return "THREAD_NOT_FOUND"
+    if isinstance(exc, ConsultationThreadNotClaimedError):
+        return "THREAD_NOT_CLAIMED"
     if isinstance(exc, ConsultationConflictError):
         return "THREAD_CLOSED"
     if isinstance(exc, ConsultationForbiddenError):

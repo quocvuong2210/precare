@@ -20,6 +20,7 @@ from app.schemas.consultation import BiometricSnapshot, ConsultationMessageCreat
 from app.services.consultation_service import (
     ConsultationConflictError,
     ConsultationForbiddenError,
+    ConsultationThreadNotClaimedError,
     ConsultationValidationError,
     build_message_response,
     build_thread_response,
@@ -171,14 +172,15 @@ def test_doctor_cannot_send_message_to_unclaimed_waiting_thread(db_session, pati
     assert has_more is False
     assert items[0].id == patient_msg.id
 
-    # Doctor cannot send a message until claiming the thread
-    with pytest.raises(ConsultationForbiddenError):
+    # Doctor cannot send a message until claiming the thread (409 THREAD_NOT_CLAIMED)
+    with pytest.raises(ConsultationThreadNotClaimedError) as exc_info:
         create_message(
             db_session,
             thread_id=thread.id,
             sender=doctor_a,
             payload=ConsultationMessageCreate(message_type="text", content="Chao em"),
         )
+    assert exc_info.value.status_code == 409
 
 
 def test_create_message_increments_unread_and_creates_notification(db_session, patient, doctor_a):

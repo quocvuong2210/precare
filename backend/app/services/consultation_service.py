@@ -58,6 +58,10 @@ class ConsultationConflictError(ConsultationError):
     status_code = 409
 
 
+class ConsultationThreadNotClaimedError(ConsultationConflictError):
+    status_code = 409
+
+
 class ConsultationValidationError(ConsultationError):
     status_code = 400
 
@@ -346,10 +350,12 @@ def create_message(
         if thread.patient_id != sender.id:
             raise ConsultationForbiddenError("Bạn không có quyền gửi tin vào luồng này.")
     else:
-        if thread.status == "waiting" or thread.assigned_doctor_id != sender.id:
-            raise ConsultationForbiddenError(
+        if thread.status == "waiting":
+            raise ConsultationThreadNotClaimedError(
                 "Bác sĩ cần nhận ca tư vấn trước khi gửi tin nhắn."
             )
+        if thread.assigned_doctor_id != sender.id:
+            raise ConsultationForbiddenError("Bạn không có quyền gửi tin vào luồng này.")
 
     if thread.status == "closed":
         raise ConsultationConflictError("Luồng tư vấn đã đóng, không thể gửi tin nhắn.")
