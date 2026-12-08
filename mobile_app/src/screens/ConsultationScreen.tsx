@@ -1369,7 +1369,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingHorizontal: 28,
     paddingVertical: 48,
-    transform: [{ scaleY: -1 }],
   },
   emptyIconWrap: {
     width: 56,
