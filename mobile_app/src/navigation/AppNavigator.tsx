@@ -1,12 +1,12 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, StyleSheet, Text } from 'react-native';
 import { DarkTheme, DefaultTheme, NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { LinearGradient } from 'expo-linear-gradient';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
 
+import PreCareLogo from '../components/PreCareLogo';
 import OnboardingScreen from '../screens/OnboardingScreen';
 import LoginScreen from '../screens/LoginScreen';
 
@@ -163,12 +163,7 @@ export default function AppNavigator() {
       >
         <StatusBar style={preferences.darkMode ? 'light' : 'dark'} />
         <SafeAreaView style={styles.splashContainer}>
-          <View style={[styles.splashLogo, { borderColor: theme.border }]}>
-            <Ionicons name="heart" size={36} color={colors.white} />
-          </View>
-          <Text style={[styles.splashTitle, fontStyle(24, { min: 22, max: 28 }), { color: theme.tealText }]}>
-            PreCare
-          </Text>
+          <PreCareLogo />
           <ActivityIndicator color={colors.primary} style={styles.splashSpinner} />
           <Text style={[styles.splashText, fontStyle(15, { min: 14 }), { color: theme.muted }]}>
             {isEn ? 'Authenticating session...' : 'Đang xác thực phiên đăng nhập...'}
@@ -238,22 +233,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 24,
-  },
-  splashLogo: {
-    width: 64,
-    height: 64,
-    borderRadius: 18,
-    backgroundColor: colors.primary,
-    borderWidth: 1.5,
-    borderColor: colors.navy,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  splashTitle: {
-    marginTop: 14,
-    fontSize: 24,
-    fontWeight: '800',
-    color: colors.primaryDark,
   },
   splashSpinner: {
     marginTop: 22,

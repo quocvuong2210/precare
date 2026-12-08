@@ -3,13 +3,12 @@ import { Image, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 
+import PreCareLogo from '../components/PreCareLogo';
 import PrimaryButton from '../components/PrimaryButton';
 import ScreenHeader from '../components/ScreenHeader';
 import { useAppSettings } from '../context/AppSettingsContext';
-import { colors } from '../theme/colors';
 import type { RootStackParamList } from '../navigation/AppNavigator';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Onboarding'>;
@@ -29,13 +28,7 @@ export default function OnboardingScreen({ navigation }: Props) {
       >
         <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
           <View style={styles.brand}>
-            <View style={[styles.logo, { borderColor: theme.border }]}>
-              <Ionicons name="heart" size={36} color={colors.white} />
-            </View>
-
-            <Text style={[styles.appName, fontStyle(25, { lineHeight: 31, min: 22, max: 29 }), { color: theme.tealText }]}>
-              PreCare
-            </Text>
+            <PreCareLogo />
 
             <Text style={[styles.tagline, fontStyle(12, { lineHeight: 17, min: 11, max: 14 }), { color: theme.muted }]}>
               {isEn ? 'TRACK YOUR PREGNANCY JOURNEY' : 'THEO DÕI THAI KỲ CỦA BẠN'}
@@ -90,21 +83,6 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   content: { flexGrow: 1, paddingHorizontal: 22, paddingTop: 44, paddingBottom: 14 },
   brand: { alignItems: 'center', marginBottom: 24 },
-  logo: {
-    width: 58,
-    height: 58,
-    borderRadius: 15,
-    backgroundColor: colors.primary,
-    borderWidth: 1.5,
-    alignItems: 'center',
-    justifyContent: 'center',
-    shadowColor: '#0F172A',
-    shadowOpacity: 0.10,
-    shadowRadius: 7,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 4,
-  },
-  appName: { marginTop: 12, fontSize: 25, lineHeight: 31, fontWeight: '800', textAlign: 'center' },
   tagline: { marginTop: 3, fontSize: 12, lineHeight: 17, letterSpacing: 0.7, textAlign: 'center' },
   photoShadow: {
     width: '100%',
