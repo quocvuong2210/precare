@@ -763,9 +763,12 @@ export default function ConsultationScreen() {
       return isEn ? 'Connecting...' : 'Đang kết nối...';
     }
     if (thread.assigned_doctor_name) {
+      const docName = thread.assigned_doctor_name.trim();
+      const hasPrefix = /^(bs\.?|dr\.?)\s+/i.test(docName);
+      const displayDoc = hasPrefix ? docName : `${isEn ? 'Dr.' : 'BS.'} ${docName}`;
       return isEn
-        ? `Connected with Dr. ${thread.assigned_doctor_name}`
-        : `Đang kết nối với BS. ${thread.assigned_doctor_name}`;
+        ? `Connected with ${displayDoc}`
+        : `Đang kết nối với ${displayDoc}`;
     }
     return isEn
       ? 'Waiting for a doctor to accept...'
@@ -1132,52 +1135,53 @@ export default function ConsultationScreen() {
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
           keyboardVerticalOffset={Platform.OS === 'ios' ? 6 : 0}
         >
-          <FlatList
-            data={messages}
-            keyExtractor={(item) => item.clientMsgId ?? item.id}
-            renderItem={renderMessage}
-            inverted
-            contentContainerStyle={styles.listContent}
-            showsVerticalScrollIndicator={false}
-            ListEmptyComponent={
-              <View style={styles.emptyWrap}>
-                <View
-                  style={[
-                    styles.emptyIconWrap,
-                    { backgroundColor: theme.tealSoft },
-                  ]}
-                >
-                  <Ionicons
-                    name="chatbubbles-outline"
-                    size={28}
-                    color={colors.primary}
-                  />
-                </View>
-                <Text
-                  style={[
-                    styles.emptyTitle,
-                    fontStyle(15.5, { min: 14 }),
-                    { color: theme.text },
-                  ]}
-                >
-                  {isEn
-                    ? 'Start a conversation with your doctor'
-                    : 'Bắt đầu trao đổi với bác sĩ'}
-                </Text>
-                <Text
-                  style={[
-                    styles.emptySubtitle,
-                    fontStyle(13, { lineHeight: 19, min: 12 }),
-                    { color: theme.muted },
-                  ]}
-                >
-                  {isEn
-                    ? 'Send a question, attach an ultrasound image, or share your latest fetal biometry.'
-                    : 'Bạn có thể đặt câu hỏi, gửi ảnh phiếu siêu âm hoặc đính kèm chỉ số thai kỳ gần nhất.'}
-                </Text>
+          {messages.length === 0 ? (
+            <View style={[styles.flex, styles.emptyWrap]}>
+              <View
+                style={[
+                  styles.emptyIconWrap,
+                  { backgroundColor: theme.tealSoft },
+                ]}
+              >
+                <Ionicons
+                  name="chatbubbles-outline"
+                  size={28}
+                  color={colors.primary}
+                />
               </View>
-            }
-          />
+              <Text
+                style={[
+                  styles.emptyTitle,
+                  fontStyle(15.5, { min: 14 }),
+                  { color: theme.text },
+                ]}
+              >
+                {isEn
+                  ? 'Start a conversation with your doctor'
+                  : 'Bắt đầu trao đổi với bác sĩ'}
+              </Text>
+              <Text
+                style={[
+                  styles.emptySubtitle,
+                  fontStyle(13, { lineHeight: 19, min: 12 }),
+                  { color: theme.muted },
+                ]}
+              >
+                {isEn
+                  ? 'Send a question, attach an ultrasound image, or share your latest fetal biometry.'
+                  : 'Bạn có thể đặt câu hỏi, gửi ảnh phiếu siêu âm hoặc đính kèm chỉ số thai kỳ gần nhất.'}
+              </Text>
+            </View>
+          ) : (
+            <FlatList
+              data={messages}
+              keyExtractor={(item) => item.clientMsgId ?? item.id}
+              renderItem={renderMessage}
+              inverted
+              contentContainerStyle={styles.listContent}
+              showsVerticalScrollIndicator={false}
+            />
+          )}
 
           <View
             style={[
@@ -1365,7 +1369,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingHorizontal: 28,
     paddingVertical: 48,
-    transform: [{ scaleY: -1 }],
   },
   emptyIconWrap: {
     width: 56,
