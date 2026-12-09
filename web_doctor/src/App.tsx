@@ -259,9 +259,11 @@ const AppInner: React.FC = () => {
       setStoredUser(readStoredUser());
     };
     window.addEventListener('precare:user-updated', syncStoredUser);
+    window.addEventListener('precare:auth-changed', syncStoredUser);
     window.addEventListener('storage', syncStoredUser);
     return () => {
       window.removeEventListener('precare:user-updated', syncStoredUser);
+      window.removeEventListener('precare:auth-changed', syncStoredUser);
       window.removeEventListener('storage', syncStoredUser);
     };
   }, []);

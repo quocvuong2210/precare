@@ -26,7 +26,6 @@ export interface LoginProps {
   onLoginSuccess?: (role: 'doctor' | 'admin') => void;
   onNavigateToRegister?: () => void;
   onGoToRegister?: () => void;
-  defaultRole?: 'doctor' | 'admin';
 }
 
 const envSiteKey = (import.meta as any).env?.VITE_RECAPTCHA_SITE_KEY;
@@ -40,7 +39,6 @@ export const Login: React.FC<LoginProps> = ({
   onLoginSuccess,
   onNavigateToRegister,
   onGoToRegister,
-  defaultRole = 'doctor',
 }) => {
   const searchParams = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
   const initialModalOpen = searchParams?.get('modal') === 'qr';
@@ -49,7 +47,6 @@ export const Login: React.FC<LoginProps> = ({
       ? 'Vui lòng xác nhận bạn không phải là người máy.'
       : null;
 
-  const [role, setRole] = useState<'doctor' | 'admin'>(defaultRole);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -108,12 +105,6 @@ export const Login: React.FC<LoginProps> = ({
     return emailRegex.test(val.trim());
   };
 
-  const handleRoleChange = (newRole: 'doctor' | 'admin') => {
-    setRole(newRole);
-    setEmailError(null);
-    setPasswordError(null);
-    setLoginError(null);
-  };
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
@@ -217,7 +208,7 @@ export const Login: React.FC<LoginProps> = ({
           return;
         }
         localStorage.setItem('precare_user', JSON.stringify(authResponse.user));
-        const userRole = (authResponse.user.role as 'doctor' | 'admin') || role;
+        const userRole = authResponse.user.role as 'doctor' | 'admin';
         if (onLoginSuccess) {
           onLoginSuccess(userRole);
         }
@@ -334,40 +325,11 @@ export const Login: React.FC<LoginProps> = ({
               Chào mừng trở lại
             </h2>
             <p className="mt-3 text-[13px] text-slate-500 leading-normal">
-              Vui lòng đăng nhập để truy cập hệ thống bệnh án điện tử.
+              Vui lòng đăng nhập để truy cập hệ thống (dành cho Bác sĩ &amp; Quản trị viên).
             </p>
           </div>
 
           <form onSubmit={handleSubmit} noValidate>
-            {/* Role selector */}
-            <div className="mb-6">
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                Vai trò người dùng
-              </label>
-              <div className="grid grid-cols-2 bg-[#F8FAFC] border border-slate-100 rounded-xl p-1 gap-1 h-[38px]">
-                {[
-                  { key: 'doctor', label: 'Bác sĩ' },
-                  { key: 'admin', label: 'Quản trị viên' },
-                ].map((r) => {
-                  const isSelected = role === r.key;
-                  return (
-                    <button
-                      type="button"
-                      key={r.key}
-                      onClick={() => handleRoleChange(r.key as 'doctor' | 'admin')}
-                      className={`h-full px-3 rounded-lg text-xs font-medium transition-all flex items-center justify-center ${
-                        isSelected
-                          ? 'bg-[#0D9488] text-white font-semibold shadow-xs'
-                          : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-                      }`}
-                    >
-                      {r.label}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
             {/* Inputs container with 16px spacing */}
             <div className="space-y-4">
               {/* Email input */}
