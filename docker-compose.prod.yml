@@ -1,8 +1,4 @@
-x-logging: &default-logging
-  driver: "json-file"
-  options:
-    max-size: "10m"
-    max-file: "3"
+version: '3.8'
 
 services:
   caddy:
@@ -12,35 +8,31 @@ services:
     ports:
       - "80:80"
       - "443:443"
-    env_file:
-      - .env
+    environment:
+      - API_DOMAIN=${API_DOMAIN:?API_DOMAIN is required}
     volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
       - caddy_config:/config
     depends_on:
-      - web_doctor
       - backend
-      - minio
-    logging: *default-logging
 
   db:
     image: postgres:16-alpine
     container_name: precare_postgres
     restart: always
     environment:
-      POSTGRES_DB: ${POSTGRES_DB:-precare}
-      POSTGRES_USER: ${POSTGRES_USER:-postgres}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-123456}
+      POSTGRES_DB: ${POSTGRES_DB:?POSTGRES_DB is required}
+      POSTGRES_USER: ${POSTGRES_USER:?POSTGRES_USER is required}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
     volumes:
       - postgres_data:/var/lib/postgresql/data
-      - ./init-db:/docker-entrypoint-initdb.d
+      - ./init-db:/docker-entrypoint-initdb.d:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-precare}"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
       interval: 5s
       timeout: 5s
       retries: 5
-    logging: *default-logging
 
   redis:
     image: redis:7-alpine
@@ -51,19 +43,17 @@ services:
       interval: 5s
       timeout: 5s
       retries: 5
-    logging: *default-logging
 
   minio:
     image: pgsty/silo:latest
     container_name: precare_minio
     restart: always
     environment:
-      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-precare_minio}
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-precare_minio_secret}
+      MINIO_ROOT_USER: ${MINIO_ACCESS_KEY:?MINIO_ACCESS_KEY is required}
+      MINIO_ROOT_PASSWORD: ${MINIO_SECRET_KEY:?MINIO_SECRET_KEY is required}
     command: server /data --console-address ":9001"
     volumes:
       - minio_data:/data
-    logging: *default-logging
 
   analysis_service:
     build:
@@ -74,14 +64,13 @@ services:
     environment:
       - SERVICE_NAME=analysis_service
       - PORT=8001
-      - RULE_VERSION=1.0.0-hadlock-intergrowth
-      - MODEL_VERSION=1.0.0-racanet-v1
+      - RULE_VERSION=${RULE_VERSION:-1.0.0-hadlock-intergrowth}
+      - MODEL_VERSION=${MODEL_VERSION:-1.0.0-racanet-v1}
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8001/api/v1/health"]
       interval: 10s
       timeout: 5s
       retries: 3
-    logging: *default-logging
 
   backend:
     build:
@@ -89,21 +78,21 @@ services:
       dockerfile: Dockerfile
     container_name: precare_backend
     restart: always
+    dns:
+      - 8.8.8.8
+      - 1.1.1.1
     env_file:
       - .env
     environment:
-      - DATABASE_URL=postgresql+psycopg2://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-123456}@db:5432/${POSTGRES_DB:-precare}
+      - DATABASE_URL=postgresql+psycopg2://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
       - REDIS_URL=redis://redis:6379/0
       - ANALYSIS_SERVICE_URL=http://analysis_service:8001
-      - MINIO_ENDPOINT=minio:9000
-      - MINIO_PUBLIC_ENDPOINT=storage.${DOMAIN}
-      - MINIO_SECURE=true
-      - MINIO_ACCESS_KEY=${MINIO_ROOT_USER:-precare_minio}
-      - MINIO_SECRET_KEY=${MINIO_ROOT_PASSWORD:-precare_minio_secret}
-      - JWT_SECRET_KEY=${JWT_SECRET_KEY}
+      - MINIO_ENDPOINT=${MINIO_ENDPOINT:-minio:9000}
+      - MINIO_ACCESS_KEY=${MINIO_ACCESS_KEY}
+      - MINIO_SECRET_KEY=${MINIO_SECRET_KEY}
+      - JWT_SECRET_KEY=${JWT_SECRET_KEY:?JWT_SECRET_KEY is required}
       - ENVIRONMENT=production
       - HTTPS_ENABLED=true
-      - CORS_ORIGINS=https://${DOMAIN}
     depends_on:
       db:
         condition: service_healthy
@@ -111,7 +100,6 @@ services:
         condition: service_healthy
       analysis_service:
         condition: service_healthy
-    logging: *default-logging
 
   celery_worker:
     build:
@@ -120,42 +108,27 @@ services:
     container_name: precare_celery_worker
     restart: always
     command: celery -A app.workers.celery_app worker --loglevel=info --concurrency=1
+    env_file:
+      - .env
     volumes:
       - paddle_paddlex_cache:/root/.paddlex
       - paddle_ocr_cache:/root/.paddleocr
-    env_file:
-      - .env
     environment:
-      - DATABASE_URL=postgresql+psycopg2://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-123456}@db:5432/${POSTGRES_DB:-precare}
+      - DATABASE_URL=postgresql+psycopg2://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
       - REDIS_URL=redis://redis:6379/0
-      - MINIO_ENDPOINT=minio:9000
-      - MINIO_PUBLIC_ENDPOINT=storage.${DOMAIN}
-      - MINIO_SECURE=true
-      - MINIO_ACCESS_KEY=${MINIO_ROOT_USER:-precare_minio}
-      - MINIO_SECRET_KEY=${MINIO_ROOT_PASSWORD:-precare_minio_secret}
+      - MINIO_ENDPOINT=${MINIO_ENDPOINT:-minio:9000}
+      - MINIO_ACCESS_KEY=${MINIO_ACCESS_KEY}
+      - MINIO_SECRET_KEY=${MINIO_SECRET_KEY}
       - ENVIRONMENT=production
     depends_on:
       - backend
       - redis
       - minio
-    logging: *default-logging
-
-  web_doctor:
-    build:
-      context: ./web_doctor
-      dockerfile: Dockerfile
-      args:
-        VITE_API_URL: /api/v1
-    container_name: precare_web_doctor
-    restart: always
-    depends_on:
-      - backend
-    logging: *default-logging
 
 volumes:
+  caddy_data:
+  caddy_config:
   postgres_data:
   minio_data:
   paddle_paddlex_cache:
   paddle_ocr_cache:
-  caddy_data:
-  caddy_config:
