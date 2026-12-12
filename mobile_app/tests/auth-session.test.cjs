@@ -81,6 +81,47 @@ function jsonResponse(status, body) {
   };
 }
 
+test('sendOtp rejects malformed registration emails and submits a normalized valid address', async () => {
+  const { api, requests } = setup({ fetchImpl: async () => jsonResponse(200, { status: 'success', retry_after: 60 }) });
+  const invalidEmails = [
+    '', 'ten', 'ten@@example.com', 'ten @example.com', '.ten@example.com',
+    'ten..mot@example.com', 'ten@example', 'ten@example..com', 'ten@-example.com',
+    'ten@example_.com', 'ten@example.123', `${'a'.repeat(65)}@example.com`,
+  ];
+  for (const email of invalidEmails) await assert.rejects(api.sendOtp(email), /Email không hợp lệ/);
+  assert.equal(requests.length, 0);
+
+  const result = await api.sendOtp('  Ten.Mot+Mobile@Mail.Example.com  ');
+  assert.equal(result.retry_after, 60);
+  assert.equal(requests.length, 1);
+  assert.match(requests[0].url, /\/auth\/send-otp$/);
+  assert.deepEqual(JSON.parse(requests[0].options.body), {
+    email: 'ten.mot+mobile@mail.example.com', role: 'pregnant_woman',
+  });
+});
+
+test('register validates account details before sending and preserves the leading phone zero', async () => {
+  const { api, requests } = setup({ fetchImpl: async () => jsonResponse(201, { success: true }) });
+  const user = {
+    email: '  New@Example.com  ', full_name: '  Test User  ', role: 'pregnant_woman',
+    phone_number: '  0901234567  ', password: 'SyntheticPassword123!',
+  };
+
+  for (const phone_number of ['', '090123456', '09012345678', '090123456x']) {
+    await assert.rejects(api.register({ ...user, phone_number }, 'otp-test'), /đúng 10 chữ số/);
+  }
+  await assert.rejects(api.register({ ...user, full_name: ' A ' }, 'otp-test'), /2 đến 150/);
+  await assert.rejects(api.register({ ...user, email: 'invalid-email' }, 'otp-test'), /Email không hợp lệ/);
+  assert.equal(requests.length, 0);
+
+  await api.register(user, 'otp-test');
+  assert.equal(requests.length, 1);
+  assert.match(requests[0].url, /\/auth\/register\?verification_token=otp-test$/);
+  assert.deepEqual(JSON.parse(requests[0].options.body), {
+    ...user, email: 'new@example.com', full_name: 'Test User', phone_number: '0901234567',
+  });
+});
+
 test('login stores tokens in SecureStore, never saves password, and Remember Me stores only email & flag', async () => {
   const { api, secureStored, asyncStored } = setup({
     fetchImpl: async (url) => {

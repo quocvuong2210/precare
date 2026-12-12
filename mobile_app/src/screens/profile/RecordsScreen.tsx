@@ -25,9 +25,15 @@ import { useAppSettings } from '../../context/AppSettingsContext';
 import type { MainTabParamList } from '../../navigation/MainTabs';
 import { colors } from '../../theme/colors';
 import {
+  ACCOUNT_EMAIL_MAX_LENGTH,
+  ACCOUNT_NAME_MAX_LENGTH,
+  ACCOUNT_PHONE_LENGTH,
   currentUserProfile,
   fetchCurrentUserFromDB,
   fetchPregnancyProfileFromDB,
+  isValidAccountEmail,
+  isValidAccountName,
+  isValidAccountPhone,
   mergeLocalAccountOverride,
   restoreSession,
   updateLocalUserAccount,
@@ -64,8 +70,6 @@ type CachedAccountSummary = {
   dueDate: string;
 };
 
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const PHONE_PATTERN = /^[0-9+()\s-]{9,20}$/;
 
 function getStorageKey(email?: string, id?: string): string {
   const identifier = (email || id || 'guest').trim().toLowerCase();
@@ -348,17 +352,18 @@ export default function RecordsScreen({ navigation, route }: BottomTabScreenProp
     const fullName = accountDraft.full_name.trim();
     const phone = accountDraft.phone_number.trim();
     const email = accountDraft.email.trim().toLowerCase();
+    const phoneChanged = phone !== (account?.phone_number ?? '').trim();
 
-    if (!fullName) {
-      setError(isEn ? 'Please enter your full name.' : 'Vui lòng nhập họ và tên.');
+    if (!isValidAccountName(fullName)) {
+      setError(isEn ? 'Full name must contain 2–150 characters.' : 'Họ và tên phải có từ 2 đến 150 ký tự.');
       return;
     }
-    if (!EMAIL_PATTERN.test(email)) {
+    if (!isValidAccountEmail(email)) {
       setError(isEn ? 'Invalid email address. Please check again.' : 'Email không hợp lệ. Vui lòng kiểm tra lại.');
       return;
     }
-    if (phone && !PHONE_PATTERN.test(phone)) {
-      setError(isEn ? 'Invalid phone number (9–20 characters).' : 'Số điện thoại không hợp lệ (từ 9 đến 20 ký tự số).');
+    if (phoneChanged && phone && !isValidAccountPhone(phone)) {
+      setError(isEn ? 'Enter a phone number with exactly 10 digits.' : 'Vui lòng nhập số điện thoại gồm đúng 10 chữ số.');
       return;
     }
 
@@ -368,7 +373,7 @@ export default function RecordsScreen({ navigation, route }: BottomTabScreenProp
     try {
       const updatedUser = await updateLocalUserAccount({
         full_name: fullName,
-        phone_number: phone || null,
+        phone_number: phoneChanged ? phone || null : undefined,
         email,
       });
       setAccount(updatedUser);
@@ -628,8 +633,8 @@ export default function RecordsScreen({ navigation, route }: BottomTabScreenProp
             <ScrollView contentContainerStyle={styles.modalContent} keyboardShouldPersistTaps="handled">
               <Text style={[styles.formNote, fontStyle(14.5, { lineHeight: 22, min: 13.5 }), { color: theme.muted }]}>
                 {isEn
-                  ? 'Update your display name, phone number, and email on this device. Initial pregnancy metrics are locked here to keep clinical records consistent.'
-                  : 'Cập nhật họ tên, số điện thoại và email hiển thị cho tài khoản PreCare trên thiết bị này. Chỉ số thai kỳ ban đầu được khóa chỉnh sửa tại đây để đảm bảo nhất quán hồ sơ y tế.'}
+                  ? 'Update your name, phone number, and display email on this device. Use your registered email to sign in.'
+                  : 'Cập nhật họ tên, số điện thoại và email hiển thị trên thiết bị này. Dùng email đã đăng ký để đăng nhập.'}
               </Text>
 
               <View style={styles.field}>
@@ -644,6 +649,7 @@ export default function RecordsScreen({ navigation, route }: BottomTabScreenProp
                     { backgroundColor: theme.surface, borderColor: theme.border, color: theme.text },
                   ]}
                   value={accountDraft.full_name}
+                  maxLength={ACCOUNT_NAME_MAX_LENGTH}
                   editable={!saving}
                   placeholder={isEn ? 'Enter full name' : 'Nhập họ và tên'}
                   placeholderTextColor={theme.muted}
@@ -669,17 +675,23 @@ export default function RecordsScreen({ navigation, route }: BottomTabScreenProp
                   editable={!saving}
                   placeholder={isEn ? 'e.g. 0912345678' : 'VD: 0912345678'}
                   placeholderTextColor={theme.muted}
-                  keyboardType="phone-pad"
-                  maxLength={20}
+                  keyboardType="number-pad"
                   onChangeText={(value) => {
-                    setAccountDraft((cur) => ({ ...cur, phone_number: value }));
+                    const digits = value.replace(/[^0-9]/g, '');
+                    if (digits.length > ACCOUNT_PHONE_LENGTH && digits.length >= accountDraft.phone_number.replace(/[^0-9]/g, '').length) {
+                      setError(isEn ? 'Phone number can contain up to 10 digits.' : 'Số điện thoại chỉ được tối đa 10 chữ số.');
+                      return;
+                    }
+                    setAccountDraft((cur) => ({ ...cur, phone_number: digits }));
                     setError('');
                   }}
                 />
               </View>
 
               <View style={styles.field}>
-                <Text style={[styles.inputLabel, fontStyle(14.5, { min: 13.5 }), { color: theme.text }]}>Email</Text>
+                <Text style={[styles.inputLabel, fontStyle(14.5, { min: 13.5 }), { color: theme.text }]}>
+                  {isEn ? 'Display email' : 'Email hiển thị'}
+                </Text>
                 <TextInput
                   accessibilityLabel="Email"
                   style={[
@@ -688,6 +700,7 @@ export default function RecordsScreen({ navigation, route }: BottomTabScreenProp
                     { backgroundColor: theme.surface, borderColor: theme.border, color: theme.text },
                   ]}
                   value={accountDraft.email}
+                  maxLength={ACCOUNT_EMAIL_MAX_LENGTH}
                   editable={!saving}
                   placeholder="example@email.com"
                   placeholderTextColor={theme.muted}

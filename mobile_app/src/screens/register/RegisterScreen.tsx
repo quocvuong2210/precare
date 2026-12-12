@@ -1,6 +1,5 @@
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import {
-  Alert,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -17,7 +16,7 @@ import type { RootStackParamList } from "../../navigation/AppNavigator";
 import PreCareLogo from "../../components/PreCareLogo";
 import ScreenHeader from "../../components/ScreenHeader";
 import { useAppSettings } from "../../context/AppSettingsContext";
-import { sendOtp } from "../../services/api";
+import { isValidAccountEmail, sendOtp } from "../../services/api";
 
 type Props = NativeStackScreenProps<RootStackParamList, "Register">;
 
@@ -27,30 +26,25 @@ export default function RegisterScreen({ navigation }: Props) {
   const { preferences, theme, fontStyle } = useAppSettings();
   const isEn = preferences.language === "en";
   const [identifier, setIdentifier] = useState("");
+  const [validateEmail, setValidateEmail] = useState(false);
+  const [otpError, setOtpError] = useState("");
   const [loading, setLoading] = useState(false);
+  const requestInFlight = useRef(false);
+  const email = identifier.trim().toLowerCase();
+  const validEmail = isValidAccountEmail(email);
+  const emailError = validateEmail && !validEmail
+    ? (!email
+      ? (isEn ? "Enter your email address." : "Vui lòng nhập địa chỉ email.")
+      : (isEn ? "Enter a valid email, such as name@example.com." : "Nhập email đúng định dạng, ví dụ ten@example.com."))
+    : "";
 
   const handleContinue = async () => {
-    const email = identifier.trim().toLowerCase();
+    setValidateEmail(true);
+    if (!validEmail || requestInFlight.current) return;
+
     const role = "pregnant_woman";
-
-    if (!email) {
-      Alert.alert(
-        isEn ? "Notice" : "Thông báo",
-        isEn ? "Please enter your email." : "Vui lòng nhập email.",
-      );
-      return;
-    }
-
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      Alert.alert(
-        isEn ? "Invalid email" : "Email không hợp lệ",
-        isEn ? "Please enter a valid email address." : "Vui lòng nhập đúng địa chỉ email.",
-      );
-      return;
-    }
-
-    if (loading) return;
-
+    requestInFlight.current = true;
+    setOtpError("");
     try {
       setLoading(true);
       const result = await sendOtp(email, role);
@@ -66,8 +60,9 @@ export default function RegisterScreen({ navigation }: Props) {
           ? error.message
           : (isEn ? "Unable to send OTP code. Please try again." : "Không thể gửi mã OTP. Vui lòng thử lại.");
 
-      Alert.alert(isEn ? "OTP failed" : "Gửi OTP thất bại", message);
+      setOtpError(message);
     } finally {
+      requestInFlight.current = false;
       setLoading(false);
     }
   };
@@ -78,6 +73,7 @@ export default function RegisterScreen({ navigation }: Props) {
       <ScreenHeader
         title={isEn ? "Sign up" : "Đăng ký"}
         onBack={navigation.canGoBack() ? () => navigation.goBack() : undefined}
+        backDisabled={loading}
       />
 
       <ScrollView
@@ -102,24 +98,37 @@ export default function RegisterScreen({ navigation }: Props) {
 
           <View style={styles.form}>
             <Text style={[styles.label, fontStyle(14.5, { lineHeight: 20, min: 13.5 }), { color: theme.textSecondary }]}>
-              {isEn ? "Email address" : "Email hoặc số điện thoại"} <Text style={styles.required}>*</Text>
+              {isEn ? "Email address" : "Địa chỉ email"} <Text style={styles.required}>*</Text>
             </Text>
 
             <TextInput
               style={[
                 styles.input,
                 fontStyle(15.5, { min: 14.5, max: 18 }),
-                { backgroundColor: theme.surface, borderColor: theme.border, color: theme.text },
+                { backgroundColor: theme.surface, borderColor: emailError ? theme.danger : theme.border, color: theme.text },
               ]}
               value={identifier}
-              onChangeText={setIdentifier}
+              onChangeText={(value) => {
+                setIdentifier(value);
+                setOtpError("");
+              }}
+              onBlur={() => { if (email) setValidateEmail(true); }}
+              onSubmitEditing={() => void handleContinue()}
               placeholder={isEn ? "Enter your email" : "Nhập email của bạn"}
               placeholderTextColor={theme.muted}
               autoCapitalize="none"
               autoCorrect={false}
               keyboardType="email-address"
+              returnKeyType="send"
+              autoComplete="email"
+              editable={!loading}
               accessibilityLabel="Email"
             />
+            {!!(emailError || otpError) && (
+              <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={[styles.fieldError, fontStyle(14), { color: theme.danger }]}>
+                {emailError || otpError}
+              </Text>
+            )}
 
             <Pressable
               accessibilityRole="button"
@@ -286,6 +295,8 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
+
+  fieldError: { marginTop: 6 },
 
   continueText: {
     fontSize: 15.5,
