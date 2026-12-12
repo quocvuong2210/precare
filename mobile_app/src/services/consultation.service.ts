@@ -176,4 +176,11 @@ export const consultationApi = {
       { method: 'POST' }
     );
   },
+
+  async changeDoctor(threadId: string): Promise<ConsultationThreadResponse> {
+    return requestJson<ConsultationThreadResponse>(
+      `/consultations/threads/${encodeURIComponent(threadId)}/change-doctor`,
+      { method: 'POST' }
+    );
+  },
 };

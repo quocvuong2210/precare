@@ -1,5 +1,8 @@
 export type ConsultationThreadStatus = 'waiting' | 'active' | 'closed';
 
+export type ConsultationPriority = 0 | 1 | 2;
+export type ConsultationPriorityTopic = 'abdominal_pain' | 'bleeding_or_fluid' | 'swelling_or_blood_pressure' | 'reduced_fetal_movement';
+
 export type ConsultationSenderRole = 'patient' | 'doctor';
 
 export type ConsultationClientMessageType = 'text' | 'image' | 'biometric_snapshot';
@@ -26,13 +29,15 @@ export interface ConsultationThreadCreateRequest {
 
 export interface ConsultationThreadResponse {
   id: string;
-  patient_id: string;
+  patient_id: string | null;
   patient_name: string | null;
   pregnancy_profile_id: string | null;
   current_ga_days: number | null;
   assigned_doctor_id: string | null;
   assigned_doctor_name: string | null;
   status: ConsultationThreadStatus;
+  priority: ConsultationPriority;
+  previous_thread_id: string | null;
   subject: string | null;
   last_message_at: string;
   last_message_preview: string | null;
@@ -54,6 +59,7 @@ export interface ConsultationMessageCreate {
   content?: string | null;
   attachment_object_key?: string | null;
   biometric_snapshot?: BiometricSnapshot | null;
+  priority_topic?: ConsultationPriorityTopic | null;
 }
 
 export interface ConsultationMessageResponse {
@@ -114,6 +120,7 @@ export interface WsSendMessagePayload {
   content?: string | null;
   attachment_object_key?: string | null;
   biometric_snapshot?: BiometricSnapshot | null;
+  priority_topic?: ConsultationPriorityTopic | null;
 }
 
 export interface WsTypingPayload {
@@ -153,6 +160,7 @@ export interface WsMessageAckPayload {
 export interface WsNewMessagePayload {
   message: ConsultationMessageResponse;
   thread_id: string;
+  priority: ConsultationPriority;
   patient_unread_count: number;
   doctor_unread_count: number;
 }
@@ -164,9 +172,14 @@ export interface WsQueueAlertPayload {
 
 export interface WsThreadClaimedPayload {
   thread_id: string;
-  assigned_doctor_id: string;
-  assigned_doctor_name: string;
+  assigned_doctor_id: string | null;
+  assigned_doctor_name: string | null;
   status: 'active';
+}
+
+export interface WsThreadHandoffPayload {
+  previous_thread_id: string;
+  thread: ConsultationThreadResponse | null;
 }
 
 export interface WsNotificationPayload {
@@ -205,6 +218,7 @@ export type WsServerEvent =
   | { event: 'new_message'; payload: WsNewMessagePayload }
   | { event: 'queue_alert'; payload: WsQueueAlertPayload }
   | { event: 'thread_claimed'; payload: WsThreadClaimedPayload }
+  | { event: 'thread_handoff'; payload: WsThreadHandoffPayload }
   | { event: 'notification'; payload: WsNotificationPayload }
   | { event: 'typing'; payload: WsTypingServerPayload }
   | { event: 'messages_read'; payload: WsMessagesReadPayload }

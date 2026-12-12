@@ -3,11 +3,12 @@ from datetime import date, datetime, timedelta
 from unittest.mock import patch
 
 import pytest
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from app.core.database import Base
+from app.models.audit_log import AuditLog
 from app.models.biometric_data import BiometricData  # noqa: F401
 from app.models.checkup import Checkup  # noqa: F401
 from app.models.consultation import ConsultationMessage, ConsultationThread
@@ -29,10 +30,10 @@ from app.services.consultation_service import (
     close_thread,
     create_message,
     get_or_create_patient_thread,
+    handoff_thread,
     list_messages,
     list_threads_for_user,
     mark_thread_read,
-    release_thread,
     upload_thread_attachment,
 )
 
@@ -48,6 +49,7 @@ def db_session():
         bind=engine,
         tables=[
             User.__table__,
+            AuditLog.__table__,
             PregnancyProfile.__table__,
             Notification.__table__,
             ConsultationThread.__table__,
@@ -166,11 +168,8 @@ def test_doctor_cannot_send_message_to_unclaimed_waiting_thread(db_session, pati
     )
     assert patient_msg.id is not None
 
-    # Doctor can preview (read-only) a waiting thread
-    items, total, has_more = list_messages(db_session, thread_id=thread.id, user=doctor_a)
-    assert total == 1
-    assert has_more is False
-    assert items[0].id == patient_msg.id
+    with pytest.raises(ConsultationForbiddenError):
+        list_messages(db_session, thread_id=thread.id, user=doctor_a)
 
     # Doctor cannot send a message until claiming the thread (409 THREAD_NOT_CLAIMED)
     with pytest.raises(ConsultationThreadNotClaimedError) as exc_info:
@@ -227,7 +226,39 @@ def test_create_message_increments_unread_and_creates_notification(db_session, p
     assert notif is not None
 
 
-def test_release_close_mark_read_and_presigned_url(db_session, patient, doctor_a):
+@pytest.mark.parametrize("assigned", [False, True], ids=["queue", "assigned"])
+def test_message_is_saved_if_notification_insert_fails(db_session, patient, doctor_a, assigned):
+    thread, _ = get_or_create_patient_thread(db_session, patient_id=patient.id)
+    thread_id = thread.id
+    if assigned:
+        claim_thread(db_session, thread_id=thread_id, doctor=doctor_a)
+
+    db_session.execute(text("""
+        CREATE TEMP TRIGGER reject_consultation_notification
+        BEFORE INSERT ON notifications
+        WHEN NEW.type = 'consultation_message'
+        BEGIN
+            SELECT RAISE(ABORT, 'Legacy notifications type constraint');
+        END;
+    """))
+
+    message, updated_thread = create_message(
+        db_session,
+        thread_id=thread_id,
+        sender=patient,
+        payload=ConsultationMessageCreate(message_type="text", content="Synthetic test message"),
+    )
+
+    for user in ((patient, doctor_a) if assigned else (patient,)):
+        messages, total, _ = list_messages(db_session, thread_id=thread_id, user=user)
+        assert total == 1
+        assert messages[0].id == message.id
+        assert messages[0].content == "Synthetic test message"
+    assert updated_thread.doctor_unread_count == 1
+    assert db_session.query(Notification).filter_by(type="consultation_message").count() == 0
+
+
+def test_release_close_mark_read_and_presigned_url(db_session, patient, doctor_a, doctor_b):
     thread, _ = get_or_create_patient_thread(db_session, patient_id=patient.id)
     claim_thread(db_session, thread_id=thread.id, doctor=doctor_a)
 
@@ -256,13 +287,18 @@ def test_release_close_mark_read_and_presigned_url(db_session, patient, doctor_a
     db_session.refresh(thread)
     assert thread.doctor_unread_count == 0
 
-    released = release_thread(db_session, thread_id=thread.id, doctor=doctor_a)
+    archived, released, created = handoff_thread(db_session, thread_id=thread.id, user=doctor_a, patient_requested=False)
+    assert created is True
+    assert archived.status == "closed"
     assert released.status == "waiting"
     assert released.assigned_doctor_id is None
+    assert released.previous_thread_id == thread.id
 
-    queue_threads, queue_total = list_threads_for_user(db_session, user=doctor_a, scope="queue")
+    _, excluded_total = list_threads_for_user(db_session, user=doctor_a, scope="queue")
+    assert excluded_total == 0
+    queue_threads, queue_total = list_threads_for_user(db_session, user=doctor_b, scope="queue")
     assert queue_total == 1
-    assert queue_threads[0].id == thread.id
+    assert queue_threads[0].id == released.id
 
     closed = close_thread(db_session, thread_id=thread.id, user=patient)
     assert closed.status == "closed"

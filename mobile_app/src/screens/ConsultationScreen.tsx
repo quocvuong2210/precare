@@ -8,6 +8,7 @@ import {
   Modal,
   Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -34,6 +35,8 @@ import {
   getConsultationAccessToken,
 } from '../services/consultation.service';
 import { consultationSocket } from '../services/consultationSocket';
+import { consultationTemplateGroups, type ConsultationTemplate } from './consultationTemplates';
+import { consultationScopeNotice, detectUrgentConsultationTopic, urgentConsultationNotice } from './consultationSafety';
 import type {
   BiometricSnapshot,
   ConsultationMessageCreate,
@@ -122,6 +125,9 @@ export default function ConsultationScreen() {
   const [doctorTyping, setDoctorTyping] = useState<boolean>(false);
 
   const [inputText, setInputText] = useState<string>('');
+  const [showTemplates, setShowTemplates] = useState(false);
+  const [selectedTemplate, setSelectedTemplate] = useState<ConsultationTemplate | null>(null);
+  const [changingDoctor, setChangingDoctor] = useState(false);
   const [uploadingImage, setUploadingImage] = useState<boolean>(false);
   const [sendingSnapshot, setSendingSnapshot] = useState<boolean>(false);
   const [previewImageUri, setPreviewImageUri] = useState<string | null>(null);
@@ -167,6 +173,28 @@ export default function ConsultationScreen() {
     }
   }, []);
 
+  const loadThread = useCallback(async (activeThread: ConsultationThreadResponse) => {
+    if (!isMountedRef.current) return;
+    if (threadRef.current?.id !== activeThread.id) {
+      setMessages([]);
+      setDoctorTyping(false);
+      setPreviewImageUri(null);
+    }
+    threadRef.current = activeThread;
+    setThread(activeThread);
+    const messageList = await consultationApi.getMessages(activeThread.id, { limit: 50 });
+    if (!isMountedRef.current || threadRef.current?.id !== activeThread.id) return;
+
+    setMessages((previous) => {
+      const merged = new Map(previous.map((item) => [item.id, item]));
+      for (const item of messageList.items) merged.set(item.id, { ...item, localStatus: 'sent' });
+      return sortMessagesNewestFirst([...merged.values()]);
+    });
+    if (activeThread.status !== 'closed') {
+      await consultationApi.markRead(activeThread.id).catch(() => undefined);
+    }
+  }, []);
+
   const handleServerEvent = useCallback((serverEvent: WsServerEvent) => {
     if (!isMountedRef.current) {
       return;
@@ -174,9 +202,20 @@ export default function ConsultationScreen() {
     const activeThread = threadRef.current;
 
     switch (serverEvent.event) {
+      case 'thread_handoff': {
+        const { previous_thread_id, thread: nextThread } = serverEvent.payload;
+        if (activeThread?.id === previous_thread_id && nextThread) {
+          void loadThread(nextThread).catch(() => {
+            if (isMountedRef.current) {
+              setLoadError(isEn ? 'Could not load the new consultation.' : 'Chưa tải được ca tư vấn mới.');
+            }
+          });
+        }
+        break;
+      }
       case 'thread_claimed': {
         const { payload } = serverEvent;
-        if (!activeThread || payload.thread_id !== activeThread.id) {
+        if (!activeThread || payload.thread_id !== activeThread.id || !payload.assigned_doctor_id) {
           return;
         }
         setThread((prev) =>
@@ -345,32 +384,15 @@ export default function ConsultationScreen() {
       default:
         break;
     }
-  }, [isEn]);
+  }, [isEn, loadThread]);
 
   const initializeConsultation = useCallback(async () => {
     setLoading(true);
     setLoadError(null);
     try {
       const activeThread = await consultationApi.getOrCreateThread();
-      if (!isMountedRef.current) {
-        return;
-      }
-      setThread(activeThread);
-      threadRef.current = activeThread;
-
-      const messageList = await consultationApi.getMessages(activeThread.id, {
-        limit: 50,
-      });
-      if (!isMountedRef.current) {
-        return;
-      }
-      setMessages(
-        sortMessagesNewestFirst(
-          messageList.items.map((item) => ({ ...item, localStatus: 'sent' }))
-        )
-      );
-
-      await consultationApi.markRead(activeThread.id).catch(() => undefined);
+      await loadThread(activeThread);
+      if (!isMountedRef.current) return;
       await consultationSocket.connect(getConsultationAccessToken);
     } catch (error) {
       if (!isMountedRef.current) {
@@ -388,7 +410,7 @@ export default function ConsultationScreen() {
         setLoading(false);
       }
     }
-  }, [isEn]);
+  }, [isEn, loadThread]);
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -397,6 +419,12 @@ export default function ConsultationScreen() {
       (connected) => {
         if (isMountedRef.current) {
           setWsConnected(connected);
+          if (connected) {
+            const previousId = threadRef.current?.id;
+            void consultationApi.getOrCreateThread().then((latest) => {
+              if (isMountedRef.current && threadRef.current?.id === previousId) return loadThread(latest);
+            }).catch(() => undefined);
+          }
         }
       }
     );
@@ -415,6 +443,7 @@ export default function ConsultationScreen() {
     clearTypingTimers,
     handleServerEvent,
     initializeConsultation,
+    loadThread,
     sendTypingEvent,
   ]);
 
@@ -424,7 +453,7 @@ export default function ConsultationScreen() {
       options?: { localPreviewUri?: string }
     ) => {
       const activeThread = threadRef.current;
-      if (!activeThread) {
+      if (!activeThread?.patient_id) {
         return;
       }
       if (activeThread.status === 'closed') {
@@ -471,6 +500,7 @@ export default function ConsultationScreen() {
           content: payload.content ?? null,
           attachment_object_key: payload.attachment_object_key ?? null,
           biometric_snapshot: payload.biometric_snapshot ?? null,
+          priority_topic: payload.priority_topic ?? null,
         },
       });
 
@@ -528,6 +558,7 @@ export default function ConsultationScreen() {
           sendTypingEvent(false);
         }, 2500);
       } else {
+        setSelectedTemplate(null);
         if (typingStopTimerRef.current) {
           clearTimeout(typingStopTimerRef.current);
           typingStopTimerRef.current = null;
@@ -538,22 +569,37 @@ export default function ConsultationScreen() {
     [sendTypingEvent]
   );
 
+  function selectTemplate(template: ConsultationTemplate) {
+    handleInputChange(template.message[preferences.language]);
+    setSelectedTemplate(template);
+    setShowTemplates(false);
+    if ((template.priorityTopic === 'bleeding_or_fluid' || template.priorityTopic === 'reduced_fetal_movement') && template.guidance) {
+      Alert.alert(isEn ? 'Seek in-person care now' : 'Bạn nên đi khám trực tiếp ngay', template.guidance[preferences.language]);
+    }
+  }
+
   const handleSendText = useCallback(() => {
     const trimmed = inputText.trim();
     if (!trimmed) {
       return;
     }
     setInputText('');
+    setSelectedTemplate(null);
     if (typingStopTimerRef.current) {
       clearTimeout(typingStopTimerRef.current);
       typingStopTimerRef.current = null;
     }
     sendTypingEvent(false);
+    const urgentTopic = detectUrgentConsultationTopic(trimmed);
+    if (urgentTopic && urgentTopic !== selectedTemplate?.priorityTopic) {
+      Alert.alert(isEn ? 'Seek in-person care now' : 'Bạn nên đi khám trực tiếp ngay', urgentConsultationNotice[preferences.language]);
+    }
     void dispatchMessage({
       message_type: 'text',
       content: trimmed,
+      priority_topic: urgentTopic ?? selectedTemplate?.priorityTopic,
     });
-  }, [dispatchMessage, inputText, sendTypingEvent]);
+  }, [dispatchMessage, inputText, isEn, preferences.language, selectedTemplate, sendTypingEvent]);
 
   const uploadPickedAsset = useCallback(
     async (asset: ImagePicker.ImagePickerAsset) => {
@@ -1027,7 +1073,42 @@ export default function ConsultationScreen() {
     );
   };
 
-  const canSendText = inputText.trim().length > 0 && thread?.status !== 'closed';
+  const canSendText = inputText.trim().length > 0 && thread?.status !== 'closed' && !changingDoctor;
+  const urgentDraft = detectUrgentConsultationTopic(inputText);
+  const handoffText = thread?.previous_thread_id
+    ? thread.assigned_doctor_name
+      ? (isEn ? `${thread.assigned_doctor_name} has taken over your consultation.` : `${thread.assigned_doctor_name} đã tiếp nhận ca tư vấn mới của bạn.`)
+      : (isEn ? 'Your previous chat was archived. A new doctor can accept this consultation.' : 'Cuộc trò chuyện trước đã được lưu. Ca mới đang chờ bác sĩ khác tiếp nhận.')
+    : null;
+
+  async function changeDoctor() {
+    const activeThread = threadRef.current;
+    if (!activeThread || activeThread.status !== 'active' || changingDoctor) return;
+    setChangingDoctor(true);
+    try {
+      const successor = await consultationApi.changeDoctor(activeThread.id);
+      if (threadRef.current?.id === activeThread.id) await loadThread(successor);
+    } catch {
+      if (isMountedRef.current) {
+        Alert.alert(isEn ? 'Unable to change doctor' : 'Chưa thể đổi bác sĩ', isEn ? 'Please try again.' : 'Bạn có thể thử lại.');
+      }
+    } finally {
+      if (isMountedRef.current) setChangingDoctor(false);
+    }
+  }
+
+  function confirmDoctorChange() {
+    Alert.alert(
+      isEn ? 'Change consulting doctor?' : 'Đổi bác sĩ tư vấn?',
+      isEn
+        ? 'Your current chat will be archived. A new consultation will wait for another doctor.'
+        : 'Cuộc trò chuyện hiện tại sẽ được lưu vào lịch sử. Ca mới sẽ chờ bác sĩ khác tiếp nhận.',
+      [
+        { text: isEn ? 'Cancel' : 'Hủy', style: 'cancel' },
+        { text: isEn ? 'Change doctor' : 'Đổi bác sĩ', onPress: () => void changeDoctor() },
+      ],
+    );
+  }
 
   return (
     <SafeAreaView
@@ -1085,7 +1166,32 @@ export default function ConsultationScreen() {
             </Text>
           </View>
         </View>
+        {thread?.status === 'active' && (
+          <Pressable
+            accessibilityRole="button"
+            disabled={changingDoctor}
+            onPress={confirmDoctorChange}
+            style={styles.changeDoctorButton}
+          >
+            <Text style={[fontStyle(14), { color: theme.tealText, fontWeight: '700' }]}>
+              {changingDoctor ? (isEn ? 'Changing…' : 'Đang đổi…') : (isEn ? 'Change doctor' : 'Đổi bác sĩ')}
+            </Text>
+          </Pressable>
+        )}
       </View>
+
+      <View style={[styles.scopeNotice, { backgroundColor: theme.surfaceAlt, borderBottomColor: theme.border }]}>
+        <Text style={[fontStyle(14, { lineHeight: 20 }), { color: theme.textSecondary }]}>
+          {consultationScopeNotice[preferences.language]}
+        </Text>
+      </View>
+      {handoffText && (
+        <View style={[styles.scopeNotice, { backgroundColor: theme.tealSoft, borderBottomColor: theme.tealBorder }]}>
+          <Text accessibilityLiveRegion="polite" style={[fontStyle(15), { color: theme.tealText }]}>
+            {handoffText}
+          </Text>
+        </View>
+      )}
 
       {loading ? (
         <View style={styles.centerState}>
@@ -1192,6 +1298,62 @@ export default function ConsultationScreen() {
               },
             ]}
           >
+            {thread && thread.status !== 'closed' && (
+              <View style={styles.templatePanel}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ expanded: showTemplates }}
+                  onPress={() => setShowTemplates((visible) => !visible)}
+                  style={styles.templateToggle}
+                >
+                  <Text style={[styles.templateHeading, fontStyle(15), { color: theme.tealText }]}>
+                    {isEn ? 'Suggested questions' : 'Câu hỏi gợi ý'}
+                  </Text>
+                  <Ionicons name={showTemplates ? 'chevron-up' : 'chevron-down'} size={16} color={theme.tealText} />
+                </Pressable>
+                {showTemplates && (
+                  <ScrollView style={styles.templateScroll} contentContainerStyle={styles.templateGroups} keyboardShouldPersistTaps="handled">
+                    {consultationTemplateGroups.map((group) => (
+                      <View key={group.label.en} style={styles.templateGroup}>
+                        <Text style={[styles.templateHeading, fontStyle(14), { color: theme.text }]}>
+                          {group.label[preferences.language]}
+                        </Text>
+                        <View style={styles.templateChips}>
+                          {group.templates.map((template) => (
+                            <Pressable
+                              key={template.label.en}
+                              accessibilityRole="button"
+                              accessibilityState={{ selected: selectedTemplate === template }}
+                              onPress={() => selectTemplate(template)}
+                              style={[styles.templateChip, { borderColor: theme.tealBorder, backgroundColor: theme.tealSoft }]}
+                            >
+                              <Text style={[fontStyle(14), { color: theme.tealText }]}>{template.label[preferences.language]}</Text>
+                            </Pressable>
+                          ))}
+                        </View>
+                      </View>
+                    ))}
+                  </ScrollView>
+                )}
+                {(urgentDraft || selectedTemplate?.guidance) && (
+                  <View style={[styles.templateNotice, { backgroundColor: theme.surfaceAlt, borderColor: theme.border }]}>
+                    <Text accessibilityLiveRegion="polite" style={[styles.templateNoticeText, fontStyle(15), { color: theme.text }]}>
+                      {urgentDraft ? urgentConsultationNotice[preferences.language] : selectedTemplate?.guidance?.[preferences.language]}
+                    </Text>
+                    {!urgentDraft && (
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={isEn ? 'Clear suggested topic' : 'Bỏ chủ đề gợi ý'}
+                        onPress={() => setSelectedTemplate(null)}
+                        style={styles.templateDismiss}
+                      >
+                        <Ionicons name="close" size={19} color={theme.muted} />
+                      </Pressable>
+                    )}
+                  </View>
+                )}
+              </View>
+            )}
             <View style={styles.quickAttachRow}>
               <TouchableOpacity
                 style={[
@@ -1497,6 +1659,19 @@ const styles = StyleSheet.create({
     paddingBottom: 10,
     gap: 8,
   },
+  templatePanel: { gap: 8 },
+  scopeNotice: { paddingHorizontal: 14, paddingVertical: 8, borderBottomWidth: 1 },
+  changeDoctorButton: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 8 },
+  templateToggle: { minHeight: 44, flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 6 },
+  templateHeading: { fontWeight: '700' },
+  templateScroll: { maxHeight: 224 },
+  templateGroups: { gap: 10 },
+  templateGroup: { gap: 5 },
+  templateChips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  templateChip: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 12, borderWidth: 1 },
+  templateNotice: { flexDirection: 'row', alignItems: 'center', paddingLeft: 10, borderRadius: 12, borderWidth: 1 },
+  templateNoticeText: { flex: 1, paddingVertical: 8 },
+  templateDismiss: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   quickAttachRow: {
     flexDirection: 'row',
     alignItems: 'center',

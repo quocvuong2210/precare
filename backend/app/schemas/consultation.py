@@ -4,6 +4,11 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+ConsultationPriority = Literal[0, 1, 2]
+ConsultationPriorityTopic = Literal[
+    "abdominal_pain", "bleeding_or_fluid", "swelling_or_blood_pressure", "reduced_fetal_movement"
+]
+
 
 class BiometricSnapshot(BaseModel):
     ga_days: int = Field(..., ge=14, le=310)
@@ -23,13 +28,15 @@ class ConsultationThreadCreateRequest(BaseModel):
 
 class ConsultationThreadResponse(BaseModel):
     id: UUID
-    patient_id: UUID
+    patient_id: Optional[UUID] = None
     patient_name: Optional[str] = None
     pregnancy_profile_id: Optional[UUID] = None
     current_ga_days: Optional[int] = None
     assigned_doctor_id: Optional[UUID] = None
     assigned_doctor_name: Optional[str] = None
     status: Literal["waiting", "active", "closed"]
+    priority: ConsultationPriority
+    previous_thread_id: Optional[UUID] = None
     subject: Optional[str] = None
     last_message_at: datetime
     last_message_preview: Optional[str] = None
@@ -53,9 +60,12 @@ class ConsultationMessageCreate(BaseModel):
     content: Optional[str] = None
     attachment_object_key: Optional[str] = Field(default=None, max_length=512)
     biometric_snapshot: Optional[BiometricSnapshot] = None
+    priority_topic: Optional[ConsultationPriorityTopic] = None
 
     @model_validator(mode="after")
     def validate_message_payload(self) -> "ConsultationMessageCreate":
+        if self.priority_topic is not None and self.message_type != "text":
+            raise ValueError("priority_topic is only allowed for text messages")
         if self.message_type == "text":
             if not self.content or not self.content.strip():
                 raise ValueError("content is required for text messages")
