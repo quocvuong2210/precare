@@ -82,6 +82,18 @@ export const consultationApi = {
     return response.data;
   },
 
+  async getHandoffHistory(
+    threadId: string,
+    offset: number,
+    signal: AbortSignal
+  ): Promise<ConsultationMessageListResponse> {
+    const response = await api.get<ConsultationMessageListResponse>(
+      `/consultations/threads/${threadId}/handoff-history`,
+      { params: { offset }, signal }
+    );
+    return response.data;
+  },
+
   async sendMessage(
     threadId: string,
     payload: ConsultationMessageCreate

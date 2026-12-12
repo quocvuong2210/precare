@@ -20,11 +20,13 @@ import {
   BiometricSnapshotCard,
   formatGaDays,
 } from '../components/BiometricSnapshotCard';
+import { ConsultationHandoffHistory } from '../components/ConsultationHandoffHistory';
 import { useConsultationSocket } from '../context/ConsultationSocketContext';
 import { useNotify } from '../context/NotificationContext';
 import { consultationApi } from '../services/consultation.service';
 import type {
   ConsultationMessageResponse,
+  ConsultationPriority,
   ConsultationThreadResponse,
   ConsultationThreadScope,
   ConsultationThreadStatus,
@@ -121,6 +123,17 @@ function getStatusBadge(status: ConsultationThreadStatus): {
   }
 }
 
+function PriorityBadge({ priority }: { priority: ConsultationPriority }) {
+  if (!priority) return null;
+  const high = priority === 2;
+  const colors = high ? 'bg-rose-50 text-rose-800 border-rose-200' : 'bg-amber-50 text-amber-800 border-amber-200';
+  return (
+    <span className={`inline-flex shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-semibold ${colors}`}>
+      {high ? 'Ưu tiên cao' : 'Ưu tiên'}
+    </span>
+  );
+}
+
 export const Consultations: React.FC = () => {
   const {
     isConnected,
@@ -164,6 +177,10 @@ export const Consultations: React.FC = () => {
   const [zoomedImageUrl, setZoomedImageUrl] = useState<string | null>(null);
   const [zoomScale, setZoomScale] = useState<number>(1);
 
+  useEffect(() => {
+    setZoomedImageUrl(null);
+  }, [selectedThread?.id, selectedThread?.status, selectedThread?.assigned_doctor_id]);
+
   const selectedThreadIdRef = useRef<string | null>(null);
   selectedThreadIdRef.current = selectedThread?.id ?? null;
 
@@ -201,7 +218,7 @@ export const Consultations: React.FC = () => {
       try {
         const res = await consultationApi.getThreads({
           scope,
-          search: search || undefined,
+          search: scope === 'mine' ? search || undefined : undefined,
           limit: 50,
           offset: 0,
         });
@@ -327,12 +344,14 @@ export const Consultations: React.FC = () => {
     };
   }, [selectedThread?.id]);
 
-  // Load messages whenever selectedThread.id changes
+  // Wait for claim before fetching any private conversation content.
   useEffect(() => {
     const threadId = selectedThread?.id;
-    if (!threadId) {
+    const canRead = selectedThread?.assigned_doctor_id === currentDoctorId && selectedThread?.status !== 'waiting';
+    if (!threadId || !canRead) {
       setMessages([]);
       setHasMoreMessages(false);
+      setIsLoadingMessages(false);
       return;
     }
 
@@ -361,7 +380,7 @@ export const Consultations: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [selectedThread?.id, notify]);
+  }, [selectedThread?.id, selectedThread?.assigned_doctor_id, selectedThread?.status, currentDoctorId, notify]);
 
   // Auto-scroll to bottom on new messages
   useEffect(() => {
@@ -402,8 +421,13 @@ export const Consultations: React.FC = () => {
         }
 
         case 'new_message': {
-          const { message, thread_id, doctor_unread_count } = event.payload;
+          const { message, thread_id, doctor_unread_count, priority } = event.payload;
           const isCurrentThread = selectedThreadIdRef.current === thread_id;
+          setSelectedThread((current) =>
+            current?.id === thread_id && priority > (current.priority ?? 0)
+              ? { ...current, priority }
+              : current
+          );
 
           if (isCurrentThread) {
             shouldScrollToBottomRef.current = true;
@@ -436,6 +460,7 @@ export const Consultations: React.FC = () => {
                     ...t,
                     last_message_at: message.created_at,
                     last_message_preview: previewText,
+                    priority: priority > (t.priority ?? 0) ? priority : t.priority,
                     doctor_unread_count: isCurrentThread
                       ? 0
                       : doctor_unread_count,
@@ -453,6 +478,11 @@ export const Consultations: React.FC = () => {
 
         case 'queue_alert': {
           const { thread } = event.payload;
+          setSelectedThread((current) =>
+            current?.id === thread.id && thread.priority > (current.priority ?? 0)
+              ? { ...current, priority: thread.priority }
+              : current
+          );
           setLiveQueueCount((prev) => prev + 1);
           if (activeScopeRef.current === 'queue') {
             setThreads((prev) => {
@@ -464,39 +494,28 @@ export const Consultations: React.FC = () => {
         }
 
         case 'thread_claimed': {
-          const {
-            thread_id,
-            assigned_doctor_id,
-            assigned_doctor_name,
-            status,
-          } = event.payload;
+          const { thread_id } = event.payload;
+          if (activeScopeRef.current === 'queue') {
+            setThreads((prev) => prev.filter((thread) => thread.id !== thread_id));
+          }
 
-          setThreads((prev) => {
-            if (activeScopeRef.current === 'queue') {
-              return prev.filter((t) => t.id !== thread_id);
-            }
-            return prev.map((t) =>
-              t.id === thread_id
-                ? {
-                    ...t,
-                    status,
-                    assigned_doctor_id,
-                    assigned_doctor_name,
-                  }
-                : t
-            );
-          });
+          setSelectedThread((prev) => prev?.id === thread_id && prev.status === 'waiting' ? null : prev);
+          void refreshCounts();
+          break;
+        }
 
-          setSelectedThread((prev) =>
-            prev && prev.id === thread_id
-              ? {
-                  ...prev,
-                  status,
-                  assigned_doctor_id,
-                  assigned_doctor_name,
-                }
-              : prev
-          );
+        case 'thread_handoff': {
+          const { previous_thread_id } = event.payload;
+          setThreads((previous) => previous.map((entry) =>
+            entry.id === previous_thread_id ? { ...entry, status: 'closed' } : entry
+          ));
+          setSelectedThread((previous) => previous?.id === previous_thread_id
+            ? { ...previous, status: 'closed' }
+            : previous);
+          if (selectedThreadIdRef.current === previous_thread_id) {
+            setDraftText('');
+            setTypingByThread((previous) => ({ ...previous, [previous_thread_id]: false }));
+          }
           void refreshCounts();
           break;
         }
@@ -606,8 +625,9 @@ export const Consultations: React.FC = () => {
     if (!selectedThread || isActionLoading) return;
     setIsActionLoading(true);
     try {
-      const updated = await consultationApi.releaseThread(selectedThread.id);
-      setSelectedThread(updated);
+      const archived = await consultationApi.releaseThread(selectedThread.id);
+      setSelectedThread(archived);
+      setDraftText('');
       await loadThreads(activeScope, debouncedSearch);
       await refreshCounts();
       notify.info('Đã trả ca tư vấn về hàng đợi chung.');
@@ -793,6 +813,109 @@ export const Consultations: React.FC = () => {
     ? Boolean(typingByThread[selectedThread.id])
     : false;
 
+  const renderMessage = (msg: ConsultationMessageResponse, historical = false) => {
+    if (msg.message_type === 'system') {
+      return (
+        <div key={msg.id} className="flex justify-center my-2">
+          <span className="px-3 py-1 rounded-full bg-slate-200/70 text-[11px] font-medium text-slate-600">
+            {msg.content}
+          </span>
+        </div>
+      );
+    }
+
+    const isDoctor = msg.sender_role === 'doctor';
+
+    return (
+      <div
+        key={msg.id}
+        className={`flex flex-col ${
+          isDoctor ? 'items-end' : 'items-start'
+        }`}
+      >
+        {msg.message_type === 'biometric_snapshot' &&
+        msg.biometric_snapshot ? (
+          <div className="space-y-1.5">
+            <BiometricSnapshotCard
+              snapshot={msg.biometric_snapshot}
+              isOwn={isDoctor}
+            />
+            {msg.content && (
+              <div
+                className={`px-3.5 py-2.5 rounded-2xl text-sm max-w-md whitespace-pre-wrap ${
+                  isDoctor
+                    ? 'bg-[#4D7D74] text-white'
+                    : 'bg-white border border-slate-200 text-slate-800'
+                }`}
+              >
+                {msg.content}
+              </div>
+            )}
+          </div>
+        ) : msg.message_type === 'image' && msg.attachment_url ? (
+          <div
+            className={`p-1.5 rounded-2xl max-w-xs border ${
+              isDoctor
+                ? 'bg-[#4D7D74] border-[#4D7D74]'
+                : 'bg-white border-slate-200'
+            }`}
+          >
+            <button
+              type="button"
+              onClick={() => {
+                setZoomScale(1);
+                setZoomedImageUrl(msg.attachment_url);
+              }}
+              className="block rounded-xl overflow-hidden cursor-zoom-in group relative"
+            >
+              <img
+                src={msg.attachment_url}
+                alt="Đính kèm tư vấn"
+                className="max-h-64 w-auto object-cover rounded-xl group-hover:opacity-95 transition-opacity"
+              />
+            </button>
+            {msg.content && (
+              <p
+                className={`px-2 pt-1.5 pb-0.5 text-xs whitespace-pre-wrap ${
+                  isDoctor ? 'text-white' : 'text-slate-700'
+                }`}
+              >
+                {msg.content}
+              </p>
+            )}
+          </div>
+        ) : (
+          <div
+            className={`px-3.5 py-2.5 rounded-2xl text-sm max-w-[75%] whitespace-pre-wrap shadow-2xs ${
+              isDoctor
+                ? 'bg-[#4D7D74] text-white rounded-br-sm'
+                : 'bg-white border border-slate-200 text-slate-800 rounded-bl-sm'
+            }`}
+          >
+            {msg.content}
+          </div>
+        )}
+
+        <div className="flex items-center gap-1 mt-1 px-1 text-[10px] text-slate-400">
+          {historical && <span className="font-medium">{msg.sender_name || (isDoctor ? 'Bác sĩ' : 'Thai phụ')}</span>}
+          {historical && <span>{new Date(msg.created_at).toLocaleDateString('vi-VN')}</span>}
+          <span>{formatMessageTime(msg.created_at)}</span>
+          {isDoctor && !historical && (
+            <span
+              title={msg.is_read ? 'Thai phụ đã xem' : 'Đã gửi'}
+            >
+              {msg.is_read ? (
+                <CheckCheck className="w-3 h-3 text-teal-600" />
+              ) : (
+                <Check className="w-3 h-3 text-slate-400" />
+              )}
+            </span>
+          )}
+        </div>
+      </div>
+    );
+  };
+
   return (
     <div className="h-[calc(100vh-140px)] min-h-[600px] rounded-2xl border border-slate-200/80 bg-white shadow-xs overflow-hidden flex">
       {/* Left Column: Scope Tabs, Search & Thread List */}
@@ -864,17 +987,18 @@ export const Consultations: React.FC = () => {
             </span>
           </div>
 
-          {/* Search */}
-          <div className="relative">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="text"
-              value={searchInput}
-              onChange={(e) => setSearchInput(e.target.value)}
-              placeholder="Tìm theo tên thai phụ hoặc chủ đề..."
-              className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#4D7D74]/25 focus:border-[#4D7D74] focus:bg-white transition-all"
-            />
-          </div>
+          {activeScope === 'mine' && (
+            <div className="relative">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
+                placeholder="Tìm theo tên thai phụ..."
+                className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#4D7D74]/25 focus:border-[#4D7D74] focus:bg-white transition-all"
+              />
+            </div>
+          )}
         </div>
 
         {/* Thread List */}
@@ -926,7 +1050,7 @@ export const Consultations: React.FC = () => {
                       <span className="text-[11px] text-slate-400">
                         {formatShortTime(thread.last_message_at)}
                       </span>
-                      {thread.doctor_unread_count > 0 && (
+                      {thread.status === 'active' && thread.doctor_unread_count > 0 && (
                         <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-500 text-white min-w-[18px] text-center">
                           {thread.doctor_unread_count > 99
                             ? '99+'
@@ -937,17 +1061,20 @@ export const Consultations: React.FC = () => {
                   </div>
 
                   <p className="text-xs text-slate-500 truncate">
-                    {thread.last_message_preview ||
-                      thread.subject ||
-                      'Chưa có tin nhắn'}
+                    {thread.status === 'waiting'
+                      ? 'Nội dung hiển thị sau khi nhận ca'
+                      : thread.last_message_preview || thread.subject || 'Chưa có tin nhắn'}
                   </p>
 
                   <div className="flex items-center justify-between gap-2 pt-0.5">
-                    <span
-                      className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold border ${statusBadge.className}`}
-                    >
-                      {statusBadge.label}
-                    </span>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span
+                        className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold border ${statusBadge.className}`}
+                      >
+                        {statusBadge.label}
+                      </span>
+                      <PriorityBadge priority={thread.priority} />
+                    </div>
                     {thread.assigned_doctor_name &&
                       thread.status === 'active' && (
                         <span className="text-[10px] text-slate-400 truncate max-w-[140px]">
@@ -1003,6 +1130,7 @@ export const Consultations: React.FC = () => {
                       </span>
                     );
                   })()}
+                  <PriorityBadge priority={selectedThread.priority} />
                 </div>
                 {selectedThread.subject && (
                   <p className="text-xs text-slate-500 mt-0.5 truncate">
@@ -1054,6 +1182,20 @@ export const Consultations: React.FC = () => {
                 )}
               </div>
             </header>
+            <p className="px-5 py-2.5 text-sm text-slate-700 bg-slate-50 border-b border-slate-200/80">
+              Chat dùng để tư vấn và giải thích chỉ số. Chat không chẩn đoán, kê đơn hay thay thế cấp cứu.
+            </p>
+
+            {selectedThread.status === 'active' &&
+              currentDoctorId &&
+              selectedThread.assigned_doctor_id === currentDoctorId && (
+                <ConsultationHandoffHistory
+                  key={selectedThread.id}
+                  threadId={selectedThread.id}
+                  hasPreviousThread={Boolean(selectedThread.previous_thread_id)}
+                  renderMessage={(msg) => renderMessage(msg, true)}
+                />
+              )}
 
             {/* Message List */}
             <div className="flex-1 overflow-y-auto px-5 py-4 space-y-3">
@@ -1077,109 +1219,12 @@ export const Consultations: React.FC = () => {
                 </div>
               ) : messages.length === 0 ? (
                 <div className="py-12 text-center text-xs text-slate-400">
-                  Chưa có tin nhắn nào trong ca tư vấn này.
+                  {selectedThread.status === 'waiting'
+                    ? 'Nhận ca để xem nội dung tư vấn.'
+                    : 'Chưa có tin nhắn nào trong ca tư vấn này.'}
                 </div>
               ) : (
-                messages.map((msg) => {
-                  if (msg.message_type === 'system') {
-                    return (
-                      <div key={msg.id} className="flex justify-center my-2">
-                        <span className="px-3 py-1 rounded-full bg-slate-200/70 text-[11px] font-medium text-slate-600">
-                          {msg.content}
-                        </span>
-                      </div>
-                    );
-                  }
-
-                  const isDoctor = msg.sender_role === 'doctor';
-
-                  return (
-                    <div
-                      key={msg.id}
-                      className={`flex flex-col ${
-                        isDoctor ? 'items-end' : 'items-start'
-                      }`}
-                    >
-                      {msg.message_type === 'biometric_snapshot' &&
-                      msg.biometric_snapshot ? (
-                        <div className="space-y-1.5">
-                          <BiometricSnapshotCard
-                            snapshot={msg.biometric_snapshot}
-                            isOwn={isDoctor}
-                          />
-                          {msg.content && (
-                            <div
-                              className={`px-3.5 py-2.5 rounded-2xl text-sm max-w-md whitespace-pre-wrap ${
-                                isDoctor
-                                  ? 'bg-[#4D7D74] text-white'
-                                  : 'bg-white border border-slate-200 text-slate-800'
-                              }`}
-                            >
-                              {msg.content}
-                            </div>
-                          )}
-                        </div>
-                      ) : msg.message_type === 'image' && msg.attachment_url ? (
-                        <div
-                          className={`p-1.5 rounded-2xl max-w-xs border ${
-                            isDoctor
-                              ? 'bg-[#4D7D74] border-[#4D7D74]'
-                              : 'bg-white border-slate-200'
-                          }`}
-                        >
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setZoomScale(1);
-                              setZoomedImageUrl(msg.attachment_url);
-                            }}
-                            className="block rounded-xl overflow-hidden cursor-zoom-in group relative"
-                          >
-                            <img
-                              src={msg.attachment_url}
-                              alt="Đính kèm tư vấn"
-                              className="max-h-64 w-auto object-cover rounded-xl group-hover:opacity-95 transition-opacity"
-                            />
-                          </button>
-                          {msg.content && (
-                            <p
-                              className={`px-2 pt-1.5 pb-0.5 text-xs whitespace-pre-wrap ${
-                                isDoctor ? 'text-white' : 'text-slate-700'
-                              }`}
-                            >
-                              {msg.content}
-                            </p>
-                          )}
-                        </div>
-                      ) : (
-                        <div
-                          className={`px-3.5 py-2.5 rounded-2xl text-sm max-w-[75%] whitespace-pre-wrap shadow-2xs ${
-                            isDoctor
-                              ? 'bg-[#4D7D74] text-white rounded-br-sm'
-                              : 'bg-white border border-slate-200 text-slate-800 rounded-bl-sm'
-                          }`}
-                        >
-                          {msg.content}
-                        </div>
-                      )}
-
-                      <div className="flex items-center gap-1 mt-1 px-1 text-[10px] text-slate-400">
-                        <span>{formatMessageTime(msg.created_at)}</span>
-                        {isDoctor && (
-                          <span
-                            title={msg.is_read ? 'Thai phụ đã xem' : 'Đã gửi'}
-                          >
-                            {msg.is_read ? (
-                              <CheckCheck className="w-3 h-3 text-teal-600" />
-                            ) : (
-                              <Check className="w-3 h-3 text-slate-400" />
-                            )}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })
+                messages.map((msg) => renderMessage(msg))
               )}
 
               {isPatientTyping && (
