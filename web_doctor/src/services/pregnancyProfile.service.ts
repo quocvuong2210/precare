@@ -291,8 +291,8 @@ export function mapBackendToRecordItem(
   const email = (raw as any).patient?.email || (raw as any).email || '';
   const doctorName =
     (raw as any).primary_doctor?.full_name || (raw as any).primary_doctor_name || '';
-  const doctorId =
-    (raw as any).primary_doctor?.id || (raw as any).primary_doctor_id || '';
+  const primaryDoctor = 'primary_doctor' in raw ? raw.primary_doctor : undefined;
+  const doctorId = primaryDoctor?.id || raw.primary_doctor_id || '';
   const patientId =
     (raw as any).patient?.id || (raw as any).patient_id || '';
 
@@ -607,27 +607,12 @@ export function getUniqueDoctorsFromRecords(
   const map = new Map<string, { id: string; name: string }>();
   records.forEach((r) => {
     const rawName = r.doctorName?.trim();
-    if (rawName) {
-      const formattedName = rawName.startsWith('BS.') ? rawName : `BS. ${rawName}`;
-      const id = r.doctorId || rawName;
-      const name = formattedName;
-      if (!map.has(id)) {
-        map.set(id, { id, name });
-      }
-    }
+    const id = r.doctorId;
+    if (!rawName || !id || map.has(id)) return;
+    const name = rawName.startsWith('BS.') ? rawName : `BS. ${rawName}`;
+    map.set(id, { id, name });
   });
-
-  // Trả về danh sách duy nhất theo ID chuẩn
-  const seenIds = new Set<string>();
-  const result: { id: string; name: string }[] = [];
-  Array.from(map.values()).forEach((doc) => {
-    if (!seenIds.has(doc.id)) {
-      seenIds.add(doc.id);
-      result.push(doc);
-    }
-  });
-
-  return result;
+  return [...map.values()];
 }
 
 /**

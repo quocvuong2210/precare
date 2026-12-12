@@ -35,15 +35,16 @@ def create_notification(
             sent_at=now,
             created_at=now,
         )
-        db.add(item)
+        with db.begin_nested():
+            # A notification failure must roll back only the notification insert.
+            db.add(item)
+            db.flush()
         if commit:
             db.commit()
             db.refresh(item)
-        else:
-            db.flush()
         return item
-    except Exception:
-        logger.exception("Failed to create notification for user_id=%s", user_id)
+    except Exception as exc:
+        logger.warning("Failed to create notification for user_id=%s error_type=%s", user_id, type(exc).__name__)
         if commit:
             db.rollback()
         return None
@@ -68,25 +69,25 @@ def notify_doctors(
             return 0
 
         now = datetime.utcnow()
-        for doc_id in doctor_ids:
-            db.add(
-                Notification(
-                    user_id=doc_id,
-                    title=title[:255],
-                    content=content,
-                    is_read=False,
-                    type=safe_type,
-                    sent_at=now,
-                    created_at=now,
+        with db.begin_nested():
+            for doc_id in doctor_ids:
+                db.add(
+                    Notification(
+                        user_id=doc_id,
+                        title=title[:255],
+                        content=content,
+                        is_read=False,
+                        type=safe_type,
+                        sent_at=now,
+                        created_at=now,
+                    )
                 )
-            )
+            db.flush()
         if commit:
             db.commit()
-        else:
-            db.flush()
         return len(doctor_ids)
-    except Exception:
-        logger.exception("Failed to notify doctors")
+    except Exception as exc:
+        logger.warning("Failed to notify doctors error_type=%s", type(exc).__name__)
         if commit:
             db.rollback()
         return 0

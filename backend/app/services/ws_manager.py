@@ -60,10 +60,13 @@ class ConsultationWSManager:
 
         target_user_ids = {str(u) for u in (event.get("target_user_ids") or [])}
         target_roles = set(event.get("target_roles") or [])
+        excluded_user_ids = set(event.get("excluded_user_ids") or [])
         frame = {"event": event_name, "payload": payload}
 
         targets: List[tuple[str, WebSocket]] = []
         for uid, sockets in list(self._connections.items()):
+            if uid in excluded_user_ids:
+                continue
             role = self._user_roles.get(uid)
             if uid in target_user_ids or (role is not None and role in target_roles):
                 for ws in list(sockets):
@@ -93,6 +96,7 @@ class ConsultationWSManager:
         target_user_ids: Optional[List[str]] = None,
         target_roles: Optional[List[str]] = None,
         payload: Optional[dict] = None,
+        excluded_user_ids: Optional[List[str]] = None,
     ) -> None:
         event = {
             "event": event_type,
@@ -100,6 +104,8 @@ class ConsultationWSManager:
             "target_roles": list(target_roles or []),
             "payload": payload if payload is not None else {},
         }
+        if excluded_user_ids:
+            event["excluded_user_ids"] = excluded_user_ids
 
         if self._redis is not None:
             try:

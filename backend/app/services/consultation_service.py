@@ -6,10 +6,11 @@ from datetime import date, datetime
 from typing import List, Optional, Tuple
 from uuid import UUID
 
-from sqlalchemy import and_, func, or_
+from sqlalchemy import and_, case, exists, func, or_, select
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm import Query, Session, aliased, joinedload
 
+from app.core.audit import log_audit_event
 from app.models.consultation import ConsultationMessage, ConsultationThread
 from app.models.pregnancy_profile import PregnancyProfile
 from app.models.user import User
@@ -18,6 +19,8 @@ from app.schemas.consultation import (
     BiometricSnapshot,
     ConsultationMessageCreate,
     ConsultationMessageResponse,
+    ConsultationPriority,
+    ConsultationPriorityTopic,
     ConsultationThreadResponse,
 )
 from app.services.notification_service import create_notification, notify_doctors
@@ -32,6 +35,12 @@ ALLOWED_IMAGE_CONTENT_TYPES = {
     "image/heic": ".heic",
 }
 MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024  # 10 MB
+PRIORITY_BY_TOPIC: dict[ConsultationPriorityTopic, ConsultationPriority] = {
+    "abdominal_pain": 1,
+    "bleeding_or_fluid": 2,
+    "swelling_or_blood_pressure": 1,
+    "reduced_fetal_movement": 2,
+}
 
 
 class ConsultationError(Exception):
@@ -79,12 +88,11 @@ def get_user_by_id(db: Session, user_id: UUID) -> Optional[User]:
     return db.query(User).filter(User.id == user_id).first()
 
 
-def _get_thread_or_404(db: Session, thread_id: UUID) -> ConsultationThread:
-    thread = (
-        db.query(ConsultationThread)
-        .filter(ConsultationThread.id == thread_id)
-        .first()
-    )
+def _get_thread_or_404(db: Session, thread_id: UUID, *, lock: bool = False) -> ConsultationThread:
+    query = db.query(ConsultationThread).filter(ConsultationThread.id == thread_id)
+    if lock:
+        query = query.populate_existing().with_for_update()
+    thread = query.first()
     if not thread:
         raise ConsultationNotFoundError("Không tìm thấy luồng tư vấn.")
     return thread
@@ -94,9 +102,9 @@ def authorize_typing_targets(db: Session, thread_id: UUID, user: User) -> List[s
     """Verify user is a participant in the thread and return target user IDs for typing events."""
     thread = _get_thread_or_404(db, thread_id)
     if user.role == "pregnant_woman" and thread.patient_id == user.id:
-        return [str(thread.assigned_doctor_id)] if thread.assigned_doctor_id is not None else []
+        return [str(thread.assigned_doctor_id)] if thread.assigned_doctor_id is not None and thread.status == "active" else []
     if user.role == "doctor" and thread.assigned_doctor_id == user.id:
-        return [str(thread.patient_id)]
+        return [str(thread.patient_id)] if thread.status == "active" else []
     raise ConsultationForbiddenError("Bạn không có quyền trong luồng này.")
 
 
@@ -168,6 +176,18 @@ def get_or_create_patient_thread(
     return thread, True
 
 
+def _available_queue_for_doctor(doctor_id: UUID):
+    previous = aliased(ConsultationThread)
+    return and_(
+        ConsultationThread.status == "waiting",
+        ConsultationThread.assigned_doctor_id.is_(None),
+        ~exists().where(
+            previous.id == ConsultationThread.previous_thread_id,
+            previous.assigned_doctor_id == doctor_id,
+        ),
+    )
+
+
 def list_threads_for_user(
     db: Session,
     user: User,
@@ -186,18 +206,12 @@ def list_threads_for_user(
         if scope == "mine":
             query = query.filter(ConsultationThread.assigned_doctor_id == user.id)
         elif scope == "queue":
-            query = query.filter(
-                ConsultationThread.assigned_doctor_id.is_(None),
-                ConsultationThread.status == "waiting",
-            )
+            query = query.filter(_available_queue_for_doctor(user.id))
         elif scope == "all":
             query = query.filter(
                 or_(
                     ConsultationThread.assigned_doctor_id == user.id,
-                    and_(
-                        ConsultationThread.assigned_doctor_id.is_(None),
-                        ConsultationThread.status == "waiting",
-                    ),
+                    _available_queue_for_doctor(user.id),
                 )
             )
         else:
@@ -213,6 +227,7 @@ def list_threads_for_user(
     if search and user.role == "doctor":
         search_term = f"%{search.strip()}%"
         query = query.join(User, ConsultationThread.patient_id == User.id).filter(
+            ConsultationThread.assigned_doctor_id == user.id,
             User.full_name.ilike(search_term)
         )
 
@@ -236,7 +251,7 @@ def get_thread_list_counts(db: Session, user: User) -> Tuple[int, int]:
     if user.role == "pregnant_woman":
         unread_sum = (
             db.query(func.coalesce(func.sum(ConsultationThread.patient_unread_count), 0))
-            .filter(ConsultationThread.patient_id == user.id)
+            .filter(ConsultationThread.patient_id == user.id, ConsultationThread.status != "closed")
             .scalar()
         )
         return 0, int(unread_sum or 0)
@@ -244,15 +259,12 @@ def get_thread_list_counts(db: Session, user: User) -> Tuple[int, int]:
     if user.role == "doctor":
         queue_count = (
             db.query(ConsultationThread)
-            .filter(
-                ConsultationThread.assigned_doctor_id.is_(None),
-                ConsultationThread.status == "waiting",
-            )
+            .filter(_available_queue_for_doctor(user.id))
             .count()
         )
         unread_sum = (
             db.query(func.coalesce(func.sum(ConsultationThread.doctor_unread_count), 0))
-            .filter(ConsultationThread.assigned_doctor_id == user.id)
+            .filter(ConsultationThread.assigned_doctor_id == user.id, ConsultationThread.status == "active")
             .scalar()
         )
         return int(queue_count), int(unread_sum or 0)
@@ -272,8 +284,7 @@ def claim_thread(db: Session, thread_id: UUID, doctor: User) -> ConsultationThre
         db.query(ConsultationThread)
         .filter(
             ConsultationThread.id == thread_id,
-            ConsultationThread.status == "waiting",
-            ConsultationThread.assigned_doctor_id.is_(None),
+            _available_queue_for_doctor(doctor.id),
         )
         .update(
             {
@@ -290,6 +301,7 @@ def claim_thread(db: Session, thread_id: UUID, doctor: User) -> ConsultationThre
             "Luồng tư vấn đã được bác sĩ khác nhận hoặc đã đóng."
         )
 
+    log_audit_event(db, doctor.id, "consultation_claimed", "consultation_threads", thread_id, commit=False)
     db.commit()
     db.expire_all()
     thread = _get_thread_or_404(db, thread_id)
@@ -297,29 +309,51 @@ def claim_thread(db: Session, thread_id: UUID, doctor: User) -> ConsultationThre
     return thread
 
 
-def release_thread(db: Session, thread_id: UUID, doctor: User) -> ConsultationThread:
-    """Release an active thread back to the shared queue."""
-    if doctor.role != "doctor":
-        raise ConsultationForbiddenError("Chỉ bác sĩ mới có thể trả ca về hàng đợi.")
+def handoff_thread(
+    db: Session, thread_id: UUID, user: User, *, patient_requested: bool
+) -> Tuple[ConsultationThread, ConsultationThread, bool]:
+    """Archive the current conversation and queue a separate consultation."""
+    thread = _get_thread_or_404(db, thread_id, lock=True)
+    if patient_requested:
+        allowed = user.role == "pregnant_woman" and thread.patient_id == user.id
+    else:
+        allowed = user.role == "doctor" and thread.assigned_doctor_id == user.id
+    if not allowed:
+        raise ConsultationForbiddenError("Bạn không có quyền chuyển ca tư vấn này.")
+    if thread.status != "active":
+        successor = db.query(ConsultationThread).filter_by(previous_thread_id=thread.id).first()
+        if successor is not None:
+            return thread, successor, False
+        raise ConsultationConflictError("Chỉ có thể chuyển ca đang được tư vấn.")
 
-    thread = _get_thread_or_404(db, thread_id)
-    if thread.assigned_doctor_id != doctor.id:
-        raise ConsultationForbiddenError("Bạn không phải bác sĩ đang phụ trách ca này.")
-    if thread.status == "closed":
-        raise ConsultationConflictError("Luồng tư vấn đã đóng, không thể trả về hàng đợi.")
-
-    thread.assigned_doctor_id = None
-    thread.status = "waiting"
-    thread.updated_at = datetime.utcnow()
+    now = datetime.utcnow()
+    thread.status = "closed"
+    thread.updated_at = now
+    db.flush()
+    successor = ConsultationThread(
+        patient_id=thread.patient_id,
+        pregnancy_profile_id=thread.pregnancy_profile_id,
+        priority=thread.priority,
+        status="waiting",
+        previous_thread_id=thread.id,
+    )
+    db.add(successor)
+    action = "consultation_doctor_change" if patient_requested else "consultation_released"
+    log_audit_event(db, user.id, action, "consultation_threads", thread.id, commit=False)
     db.commit()
-    db.refresh(thread)
-    logger.info("Released thread_id=%s by doctor_id=%s", thread_id, doctor.id)
-    return thread
+    db.refresh(successor)
+    return thread, successor, True
+
+
+def get_previous_doctor_id(db: Session, thread: ConsultationThread) -> Optional[UUID]:
+    if thread.previous_thread_id is None:
+        return None
+    return db.query(ConsultationThread.assigned_doctor_id).filter_by(id=thread.previous_thread_id).scalar()
 
 
 def close_thread(db: Session, thread_id: UUID, user: User) -> ConsultationThread:
     """Close a consultation thread (idempotent if already closed)."""
-    thread = _get_thread_or_404(db, thread_id)
+    thread = _get_thread_or_404(db, thread_id, lock=True)
     is_patient_owner = user.role == "pregnant_woman" and thread.patient_id == user.id
     is_assigned_doctor = user.role == "doctor" and thread.assigned_doctor_id == user.id
     if not (is_patient_owner or is_assigned_doctor):
@@ -344,12 +378,14 @@ def create_message(
 ) -> Tuple[ConsultationMessage, ConsultationThread]:
     """Create a consultation message, update unread counters, and emit notifications."""
     sender_role = _to_sender_role(sender)
-    thread = _get_thread_or_404(db, thread_id)
+    thread = _get_thread_or_404(db, thread_id, lock=True)
 
     if sender_role == "patient":
         if thread.patient_id != sender.id:
             raise ConsultationForbiddenError("Bạn không có quyền gửi tin vào luồng này.")
     else:
+        if payload.priority_topic is not None:
+            raise ConsultationValidationError("Chỉ thai phụ có thể gửi chủ đề ưu tiên.")
         if thread.status == "waiting":
             raise ConsultationThreadNotClaimedError(
                 "Bác sĩ cần nhận ca tư vấn trước khi gửi tin nhắn."
@@ -393,6 +429,12 @@ def create_message(
 
     thread.last_message_at = now
     thread.updated_at = now
+    if payload.priority_topic is not None:
+        priority = PRIORITY_BY_TOPIC[payload.priority_topic]
+        thread.priority = case(
+            (ConsultationThread.priority < priority, priority),
+            else_=ConsultationThread.priority,
+        )
     if sender_role == "patient":
         thread.doctor_unread_count = (thread.doctor_unread_count or 0) + 1
         if thread.assigned_doctor_id is not None:
@@ -410,6 +452,7 @@ def create_message(
                 title="Ca tư vấn mới đang chờ",
                 content="Có tin nhắn tư vấn mới trong hàng đợi chung.",
                 notification_type="consultation_message",
+                exclude_user_id=get_previous_doctor_id(db, thread),
                 commit=False,
             )
     else:
@@ -443,23 +486,63 @@ def list_messages(
     offset: int = 0,
     before_id: Optional[UUID] = None,
 ) -> Tuple[List[ConsultationMessage], int, bool]:
-    """List messages in a thread with has_more flag. Doctors may read-only preview waiting threads."""
+    """List messages for the patient and the doctor assigned to this conversation."""
     thread = _get_thread_or_404(db, thread_id)
 
     if user.role == "pregnant_woman":
         if thread.patient_id != user.id:
             raise ConsultationForbiddenError("Bạn không có quyền xem luồng tư vấn này.")
     elif user.role == "doctor":
-        is_assigned = thread.assigned_doctor_id == user.id
-        is_waiting_queue = thread.status == "waiting" and thread.assigned_doctor_id is None
-        if not (is_assigned or is_waiting_queue):
+        if thread.assigned_doctor_id != user.id:
             raise ConsultationForbiddenError("Bạn không có quyền xem luồng tư vấn này.")
     else:
         raise ConsultationForbiddenError("Role không được phép truy cập tư vấn.")
 
-    base_query = db.query(ConsultationMessage).filter(
-        ConsultationMessage.thread_id == thread_id
+    messages = db.query(ConsultationMessage).filter(ConsultationMessage.thread_id == thread_id)
+    return _page_messages(messages, limit, offset, before_id)
+
+
+def list_handoff_history(
+    db: Session,
+    thread_id: UUID,
+    user: User,
+    limit: int = 50,
+    offset: int = 0,
+) -> Tuple[List[ConsultationMessage], int, bool]:
+    """Read archived segments in the active doctor's handoff chain."""
+    thread = _get_thread_or_404(db, thread_id)
+    if (
+        user.role != "doctor"
+        or thread.status != "active"
+        or thread.assigned_doctor_id != user.id
+    ):
+        raise ConsultationForbiddenError("Chỉ bác sĩ đang phụ trách ca mới được xem lịch sử bàn giao.")
+    if thread.previous_thread_id is None:
+        return [], 0, False
+
+    eligible = select(ConsultationThread.id, ConsultationThread.previous_thread_id).where(
+        ConsultationThread.patient_id == thread.patient_id,
+        ConsultationThread.pregnancy_profile_id == thread.pregnancy_profile_id,
+        ConsultationThread.status == "closed",
     )
+    history = eligible.where(ConsultationThread.id == thread.previous_thread_id).cte(
+        "handoff_chain", recursive=True
+    )
+    history = history.union(
+        eligible.join(history, ConsultationThread.id == history.c.previous_thread_id)
+    )
+    messages = db.query(ConsultationMessage).filter(
+        ConsultationMessage.thread_id.in_(select(history.c.id))
+    )
+    return _page_messages(messages, limit, offset)
+
+
+def _page_messages(
+    base_query: Query,
+    limit: int,
+    offset: int,
+    before_id: Optional[UUID] = None,
+) -> Tuple[List[ConsultationMessage], int, bool]:
     total = base_query.count()
 
     filtered_query = base_query
@@ -519,16 +602,20 @@ def mark_thread_read(
     db: Session, thread_id: UUID, user: User
 ) -> Tuple[int, ConsultationThread]:
     """Mark all unread messages from the opposite party as read and reset unread count."""
-    thread = _get_thread_or_404(db, thread_id)
+    thread = _get_thread_or_404(db, thread_id, lock=True)
 
     if user.role == "pregnant_woman" and thread.patient_id == user.id:
         opposite_role = "doctor"
-        thread.patient_unread_count = 0
     elif user.role == "doctor" and thread.assigned_doctor_id == user.id:
         opposite_role = "patient"
-        thread.doctor_unread_count = 0
     else:
         raise ConsultationForbiddenError("Bạn không có quyền đánh dấu đã đọc luồng này.")
+    if thread.status == "closed":
+        return 0, thread
+    if opposite_role == "doctor":
+        thread.patient_unread_count = 0
+    else:
+        thread.doctor_unread_count = 0
 
     now = datetime.utcnow()
     marked_count = (
@@ -672,6 +759,8 @@ def _serialize_thread(
         assigned_doctor_id=thread.assigned_doctor_id,
         assigned_doctor_name=doctor_name,
         status=thread.status,
+        priority=thread.priority,
+        previous_thread_id=thread.previous_thread_id,
         subject=thread.subject,
         last_message_at=thread.last_message_at,
         last_message_preview=last_preview,
@@ -682,15 +771,33 @@ def _serialize_thread(
     )
 
 
+def build_queue_thread_response(thread: ConsultationThread) -> ConsultationThreadResponse:
+    return ConsultationThreadResponse(
+        id=thread.id,
+        status=thread.status,
+        priority=thread.priority,
+        last_message_at=thread.last_message_at,
+        patient_unread_count=0,
+        doctor_unread_count=0,
+        created_at=thread.created_at,
+        updated_at=thread.updated_at,
+    )
+
+
 def build_thread_responses(
     db: Session,
     threads: List[ConsultationThread],
+    *,
+    redact_waiting: bool = False,
 ) -> List[ConsultationThreadResponse]:
     """Batch-serialize consultation threads without N+1 last-message queries."""
     if not threads:
         return []
 
-    thread_ids = [t.id for t in threads]
+    redacted_ids = {t.id for t in threads if redact_waiting and t.status == "waiting"}
+    thread_ids = [t.id for t in threads if t.id not in redacted_ids]
+    if not thread_ids:
+        return [build_queue_thread_response(t) for t in threads]
     ranked = (
         db.query(
             ConsultationMessage.id.label("msg_id"),
@@ -714,7 +821,10 @@ def build_thread_responses(
         .all()
     )
     last_msg_by_thread = {msg.thread_id: msg for msg in latest_messages}
-    return [_serialize_thread(t, last_msg_by_thread.get(t.id)) for t in threads]
+    return [
+        build_queue_thread_response(t) if t.id in redacted_ids else _serialize_thread(t, last_msg_by_thread.get(t.id))
+        for t in threads
+    ]
 
 
 def build_thread_response(

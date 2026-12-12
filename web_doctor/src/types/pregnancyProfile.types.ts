@@ -59,7 +59,8 @@ export interface PregnancyProfileListItemBackend {
   patient_id: string;
   patient_name: string;
   patient_phone?: string;
-  primary_doctor_name?: string;
+  primary_doctor_id: string | null;
+  primary_doctor_name?: string | null;
   edd: string;
   status: PregnancyStatus;
   current_gestational_age_formatted?: string;

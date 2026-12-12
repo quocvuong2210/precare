@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useEffect } from 'react';
+import { isAxiosError } from 'axios';
 import { useNotify } from '../context/NotificationContext';
 import { useSettings } from '../context/SettingsContext';
 import { ModalPortal } from '../components/ui/ModalPortal';
@@ -62,6 +63,11 @@ type CalculationMode = 'lmp' | 'q1' | 'override';
 type StatusFilterType = 'all' | 'active' | 'completed' | 'terminated';
 type SortField = 'stt' | 'patientName' | 'gestationalAgeDays' | 'edd' | 'doctorName' | 'status' | 'createdAt';
 type SortOrder = 'asc' | 'desc';
+
+interface ProfileUpdateErrorBody {
+  detail?: string | { message?: string } | { msg: string }[];
+  message?: string;
+}
 
 export const PregnancyProfile: React.FC<PregnancyProfileProps> = ({ onSelectPatient }) => {
   const { preferences } = useSettings();
@@ -136,6 +142,7 @@ export const PregnancyProfile: React.FC<PregnancyProfileProps> = ({ onSelectPati
   // 7. Edit Modal State (Chuẩn PUT /api/v1/pregnancy-profiles/{profile_id} - Chỉnh sửa thông số ban đầu & tính lại EDD)
   const [editingRecord, setEditingRecord] = useState<PregnancyRecordItem | null>(null);
   const [editDoctorId, setEditDoctorId] = useState('');
+  const [editDatingInputs, setEditDatingInputs] = useState(false);
   const [editCalcMode, setEditCalcMode] = useState<CalculationMode>('lmp');
   const [editLmp, setEditLmp] = useState('');
   const [editQ1Date, setEditQ1Date] = useState('');
@@ -193,7 +200,7 @@ export const PregnancyProfile: React.FC<PregnancyProfileProps> = ({ onSelectPati
 
   const doctorsList = useMemo(() => {
     const list = getUniqueDoctorsFromRecords(records);
-    if (currentUser?.id && (currentUser?.role === 'doctor' || currentUser?.role === 'admin')) {
+    if (currentUser?.id && currentUser.role === 'doctor') {
       const exists = list.some((doctor) => doctor.id === currentUser.id);
       if (!exists) {
         return [
@@ -532,13 +539,7 @@ export const PregnancyProfile: React.FC<PregnancyProfileProps> = ({ onSelectPati
   // Open Edit Modal (Chuẩn PUT /{profile_id} - Chỉnh sửa thông số ban đầu & tính lại EDD)
   const handleOpenEditModal = (rec: PregnancyRecordItem) => {
     setEditingRecord(rec);
-    const matchedDoc = doctorsList.find(
-      (d) =>
-        (rec.doctorId && d.id === rec.doctorId) ||
-        d.name.toLowerCase().replace(/^bs\.\s*/i, '').trim() ===
-          rec.doctorName.toLowerCase().replace(/^bs\.\s*/i, '').trim()
-    );
-    setEditDoctorId(rec.doctorId || matchedDoc?.id || doctorsList[0]?.id || '');
+    setEditDoctorId(rec.doctorId || '');
 
     // Xác định phương pháp tính toán ban đầu dựa trên dữ liệu hiện có
     if (rec.q1UltrasoundDate || rec.crlMm) {
@@ -556,6 +557,7 @@ export const PregnancyProfile: React.FC<PregnancyProfileProps> = ({ onSelectPati
     setEditCrlMm(rec.crlMm ? String(rec.crlMm) : '');
     setEditUseCrlInput(Boolean(rec.crlMm));
     setEditOverrideEdd(rec.edd || '');
+    setEditDatingInputs(false);
     setEditRecalculateEdd(true);
     setEditFormErrors([]);
   };
@@ -572,13 +574,13 @@ export const PregnancyProfile: React.FC<PregnancyProfileProps> = ({ onSelectPati
       errors.push('Vui lòng chọn bác sĩ phụ trách.');
     }
 
-    if (editCalcMode === 'lmp') {
+    if (editDatingInputs && editCalcMode === 'lmp') {
       if (!editLmp) {
         errors.push('Vui lòng chọn Ngày kinh cuối (LMP).');
       } else if (editLmp > today) {
         errors.push('Ngày kinh cuối không được ở trong tương lai.');
       }
-    } else if (editCalcMode === 'q1') {
+    } else if (editDatingInputs && editCalcMode === 'q1') {
       if (!editQ1Date) {
         errors.push('Vui lòng chọn Ngày siêu âm quý 1.');
       } else if (editQ1Date > today) {
@@ -590,7 +592,7 @@ export const PregnancyProfile: React.FC<PregnancyProfileProps> = ({ onSelectPati
           errors.push('Chỉ số CRL phải nằm trong khoảng 10 - 84 mm (tương đương 7 - 14 tuần thai).');
         }
       }
-    } else if (editCalcMode === 'override') {
+    } else if (editDatingInputs && editCalcMode === 'override') {
       if (!editOverrideEdd) {
         errors.push('Vui lòng chọn Ngày dự sinh (EDD) do bác sĩ chỉ định.');
       }
@@ -606,22 +608,24 @@ export const PregnancyProfile: React.FC<PregnancyProfileProps> = ({ onSelectPati
 
     try {
       const payload: UpdatePregnancyProfileRequest = {
-        primary_doctor_id: editDoctorId || undefined,
-        recalculate_edd: editRecalculateEdd,
+        primary_doctor_id: editDoctorId,
       };
 
-      if (editCalcMode === 'lmp') {
-        payload.lmp = editLmp;
-      } else if (editCalcMode === 'q1') {
-        payload.q1_ultrasound_date = editQ1Date;
-        if (editUseCrlInput && editCrlMm) {
-          payload.crl_mm = parseFloat(editCrlMm);
+      if (editDatingInputs) {
+        payload.recalculate_edd = editCalcMode !== 'override' && editRecalculateEdd;
+        if (editCalcMode === 'lmp') {
+          payload.lmp = editLmp;
+        } else if (editCalcMode === 'q1') {
+          payload.q1_ultrasound_date = editQ1Date;
+          if (editUseCrlInput && editCrlMm) {
+            payload.crl_mm = parseFloat(editCrlMm);
+          } else {
+            payload.q1_gestational_weeks = parseInt(editQ1Weeks || '0', 10);
+            payload.q1_gestational_days = parseInt(editQ1Days || '0', 10);
+          }
         } else {
-          payload.q1_gestational_weeks = parseInt(editQ1Weeks || '0', 10);
-          payload.q1_gestational_days = parseInt(editQ1Days || '0', 10);
+          payload.override_edd = editOverrideEdd;
         }
-      } else if (editCalcMode === 'override') {
-        payload.override_edd = editOverrideEdd;
       }
 
       await updatePregnancyProfileApi(editingRecord.id, payload);
@@ -630,15 +634,16 @@ export const PregnancyProfile: React.FC<PregnancyProfileProps> = ({ onSelectPati
       await loadProfiles();
       setEditingRecord(null);
 
-      setToastMessage(`Đã cập nhật hồ sơ và tính lại EDD cho ${editingRecord.patientName} thành công!`);
-      setTimeout(() => setToastMessage(null), 3500);
-    } catch (err: any) {
-      const apiMsg =
-        err.response?.data?.detail?.message ||
-        err.response?.data?.message ||
-        err.message ||
-        'Không thể cập nhật hồ sơ thai kỳ';
-      setEditFormErrors([apiMsg]);
+      notify.success(isEn ? 'Pregnancy profile updated.' : 'Đã cập nhật hồ sơ thai kỳ.');
+    } catch (err) {
+      const response = isAxiosError<ProfileUpdateErrorBody>(err) ? err.response?.data : undefined;
+      const detail = response?.detail;
+      if (Array.isArray(detail) && detail.length > 0) {
+        setEditFormErrors(detail.map(({ msg }) => msg.replace(/^Value error, /, '')));
+      } else {
+        const message = typeof detail === 'string' ? detail : Array.isArray(detail) ? undefined : detail?.message;
+        setEditFormErrors([message || response?.message || (isEn ? 'Unable to update the pregnancy profile.' : 'Không thể cập nhật hồ sơ thai kỳ.')]);
+      }
     } finally {
       setIsSubmitting(false);
     }
@@ -1755,7 +1760,7 @@ export const PregnancyProfile: React.FC<PregnancyProfileProps> = ({ onSelectPati
                 </div>
                 <div>
                   <h3 className="text-base font-bold text-slate-800">
-                    Chỉnh sửa Hồ sơ Ban đầu & Tính lại EDD
+                    {isEn ? 'Edit pregnancy profile' : 'Chỉnh sửa hồ sơ thai kỳ'}
                   </h3>
                   <p className="text-xs text-slate-500">
                     Thai phụ: <strong className="text-slate-700">{editingRecord.patientName}</strong> ({editingRecord.phoneNumber})
@@ -1800,14 +1805,27 @@ export const PregnancyProfile: React.FC<PregnancyProfileProps> = ({ onSelectPati
                   <option value="">-- Chọn bác sĩ phụ trách --</option>
                   {doctorsList.map((doc) => (
                     <option key={doc.id} value={doc.id}>
-                      {doc.name}
+                      {doc.name}{doc.id === currentUser?.id ? (isEn ? ' (Me)' : ' (Tôi)') : ''}
                     </option>
                   ))}
                 </select>
               </div>
 
+              <label className="flex items-center gap-2 cursor-pointer text-xs font-semibold text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={editDatingInputs}
+                  onChange={(e) => {
+                    setEditDatingInputs(e.target.checked);
+                    setEditFormErrors([]);
+                  }}
+                  className="w-4 h-4 text-[#275248] rounded border-slate-300 focus:ring-[#4D7D74]"
+                />
+                {isEn ? 'Edit due date information' : 'Chỉnh sửa thông tin ngày dự sinh (EDD)'}
+              </label>
+
               {/* Chế độ cập nhật thông số lâm sàng */}
-              <div>
+              {editDatingInputs && <div>
                 <label className="block text-xs font-bold text-slate-700 mb-2">
                   Phương pháp xác định Ngày dự sinh (EDD) <span className="text-rose-500">*</span>
                 </label>
@@ -1846,10 +1864,10 @@ export const PregnancyProfile: React.FC<PregnancyProfileProps> = ({ onSelectPati
                     Chỉ định EDD trực tiếp
                   </button>
                 </div>
-              </div>
+              </div>}
 
               {/* Chi tiết theo từng phương pháp */}
-              {editCalcMode === 'lmp' && (
+              {editDatingInputs && editCalcMode === 'lmp' && (
                 <div className="p-4 bg-teal-50/50 border border-teal-100 rounded-xl space-y-2 animate-fade-in">
                   <label className="block text-xs font-bold text-slate-700">
                     Ngày đầu kỳ kinh cuối (LMP) <span className="text-rose-500">*</span>
@@ -1866,7 +1884,7 @@ export const PregnancyProfile: React.FC<PregnancyProfileProps> = ({ onSelectPati
                 </div>
               )}
 
-              {editCalcMode === 'q1' && (
+              {editDatingInputs && editCalcMode === 'q1' && (
                 <div className="p-4 bg-teal-50/50 border border-teal-100 rounded-xl space-y-3.5 animate-fade-in">
                   <div>
                     <label className="block text-xs font-bold text-slate-700 mb-1">
@@ -1952,7 +1970,7 @@ export const PregnancyProfile: React.FC<PregnancyProfileProps> = ({ onSelectPati
                 </div>
               )}
 
-              {editCalcMode === 'override' && (
+              {editDatingInputs && editCalcMode === 'override' && (
                 <div className="p-4 bg-teal-50/50 border border-teal-100 rounded-xl space-y-2 animate-fade-in">
                   <label className="block text-xs font-bold text-slate-700">
                     Ngày dự sinh (EDD) bác sĩ chỉ định <span className="text-rose-500">*</span>
@@ -1970,7 +1988,7 @@ export const PregnancyProfile: React.FC<PregnancyProfileProps> = ({ onSelectPati
               )}
 
               {/* Tùy chọn recalculate_edd */}
-              <div className="pt-1">
+              {editDatingInputs && editCalcMode !== 'override' && <div className="pt-1">
                 <label className="inline-flex items-center gap-2 cursor-pointer">
                   <input
                     type="checkbox"
@@ -1982,7 +2000,7 @@ export const PregnancyProfile: React.FC<PregnancyProfileProps> = ({ onSelectPati
                     Tự động chuẩn hóa và tính lại EDD theo quy chuẩn y khoa ACOG 700 (recalculate_edd)
                   </span>
                 </label>
-              </div>
+              </div>}
 
               {/* Modal Footer Actions */}
               <div className="pt-4 border-t border-slate-100 flex items-center justify-end gap-2.5">
@@ -2002,10 +2020,10 @@ export const PregnancyProfile: React.FC<PregnancyProfileProps> = ({ onSelectPati
                   {isSubmitting ? (
                     <>
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      <span>{isEn ? 'Saving & recalculating EDD...' : 'Đang lưu và tính lại EDD...'}</span>
+                      <span>{isEn ? 'Saving...' : 'Đang lưu...'}</span>
                     </>
                   ) : (
-                    <span>Lưu & Cập nhật EDD</span>
+                    <span>{isEn ? 'Save changes' : 'Lưu thay đổi'}</span>
                   )}
                 </button>
               </div>
