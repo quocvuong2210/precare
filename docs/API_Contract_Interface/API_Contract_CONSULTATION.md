@@ -23,6 +23,8 @@
 | `pregnancy_profile_id` | `UUID` | FK → `pregnancy_profiles.id`, `NULLABLE` |
 | `assigned_doctor_id` | `UUID` | FK → `users.id`, `NULLABLE`, indexed. Mặc định lấy từ `pregnancy_profiles.primary_doctor_id`; nếu `NULL`, thread nằm ở **Hàng đợi chung** |
 | `status` | `VARCHAR(30)` | `'waiting' \| 'active' \| 'closed'`. Mặc định `'waiting'` nếu `assigned_doctor_id IS NULL`, `'active'` nếu đã có bác sĩ |
+| `priority` | `INTEGER` | `0` Thông thường, `1` Ưu tiên, `2` Ưu tiên cao. Mặc định `0`. |
+| `previous_thread_id` | `UUID` | Liên kết đến ca đã lưu lịch sử khi đổi bác sĩ hoặc trả ca. Mỗi ca cũ có tối đa một ca kế tiếp. |
 | `subject` | `VARCHAR(255)` | `NULLABLE` — Tiêu đề ngắn/tóm tắt thắc mắc |
 | `last_message_at` | `TIMESTAMPTZ` | Indexed |
 | `patient_unread_count` | `INTEGER` | Default `0` |
@@ -79,6 +81,8 @@
   "assigned_doctor_id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
   "assigned_doctor_name": "BS. Trần Văn B",
   "status": "active",
+  "priority": 0,
+  "previous_thread_id": null,
   "subject": "Hỏi về chỉ số AC tuần 32",
   "last_message_at": "2026-12-06T08:15:30Z",
   "last_message_preview": "Bác sĩ ơi, chỉ số AC của em hôm nay...",
@@ -89,11 +93,14 @@
 }
 ```
 - **Kiểu trường:**
-  - `id`, `patient_id`: `string` (UUID)
+  - `id`: `string` (UUID)
   - `patient_name`, `assigned_doctor_name`, `subject`, `last_message_preview`: `string | null`
   - `pregnancy_profile_id`, `assigned_doctor_id`: `string | null` (UUID)
   - `current_ga_days`, `patient_unread_count`, `doctor_unread_count`: `integer` (`current_ga_days` là `integer | null`)
   - `status`: `"waiting" | "active" | "closed"`
+  - `priority` (`0 | 1 | 2`): Mức ưu tiên cao nhất từ chủ đề do thai phụ chọn trong ca.
+  - `previous_thread_id`: `string (UUID) | null`. Tham chiếu ca trước khi đã chuyển bác sĩ.
+  - `patient_id`: `string (UUID) | null`. Giá trị `null` trong bản tóm tắt hàng đợi cho bác sĩ chưa nhận ca.
   - `last_message_at`, `created_at`, `updated_at`: `string` (ISO-8601 UTC datetime)
 
 ### 2.3. `ConsultationMessageResponse`
@@ -147,7 +154,7 @@
     - Đối với `doctor`: `"mine"` = các ca có `assigned_doctor_id == current_user.id`; `"queue"` = các ca ở Hàng đợi chung (`assigned_doctor_id IS NULL` và `status == 'waiting'`); `"all"` = gộp cả `"mine"` và `"queue"`.
     - Đối với `patient`: luôn trả về các thread của `current_user.id` (tham số `scope` bị bỏ qua).
   - `status` (`"waiting" | "active" | "closed" | null`, optional): Lọc theo trạng thái luồng.
-  - `search` (`string | null`, optional): Tìm kiếm theo tên thai phụ (chỉ áp dụng cho `doctor`).
+  - `search` (`string | null`, optional): Bác sĩ chỉ tìm theo tên trong các ca được phân công cho mình.
   - `limit` (`integer`, `1..100`, default `30`)
   - `offset` (`integer`, `>= 0`, default `0`)
 
@@ -157,18 +164,20 @@
   "items": [
     {
       "id": "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d",
-      "patient_id": "11111111-2222-3333-4444-555555555555",
-      "patient_name": "Nguyễn Thị Minh A",
-      "pregnancy_profile_id": "66666666-7777-8888-9999-000000000000",
-      "current_ga_days": 226,
+      "patient_id": null,
+      "patient_name": null,
+      "pregnancy_profile_id": null,
+      "current_ga_days": null,
       "assigned_doctor_id": null,
       "assigned_doctor_name": null,
       "status": "waiting",
-      "subject": "Tư vấn chỉ số siêu âm tuần 32",
+      "priority": 0,
+      "previous_thread_id": null,
+      "subject": null,
       "last_message_at": "2026-12-06T08:15:30Z",
-      "last_message_preview": "Bác sĩ ơi, cho em hỏi...",
+      "last_message_preview": null,
       "patient_unread_count": 0,
-      "doctor_unread_count": 1,
+      "doctor_unread_count": 0,
       "created_at": "2026-12-06T08:10:00Z",
       "updated_at": "2026-12-06T08:15:30Z"
     }
@@ -227,13 +236,16 @@ Trả về object `ConsultationThreadResponse` với `assigned_doctor_id` và `s
 - **Phân quyền:** Chỉ `doctor` đang phụ trách (`thread.assigned_doctor_id == current_user.id`); nếu không phải bác sĩ phụ trách → `403 Forbidden`.
 - **Path Parameter:** `thread_id` (`string`, UUID, required)
 - **Request Body:** Không có (empty body).
-- **Hành vi:**
-  - Nếu thread đã `closed` → `409 Conflict`.
-  - Đặt `assigned_doctor_id = null`, `status = 'waiting'`.
-  - Phát sự kiện Redis/WS `queue_alert` tới các bác sĩ đang kết nối.
+- **Hành vi:** Đóng ca cũ và mở ca chờ có ID mới trong cùng giao dịch. Tin nhắn cũ được giữ nguyên để đọc khi đối chiếu. Bác sĩ vừa trả ca không được nhận hoặc truy cập ca kế tiếp. Yêu cầu gửi lại trả về ca đã lưu lịch sử. Ca đã đóng độc lập trả `409 Conflict`.
 
 #### Response `200 OK` (`ConsultationThreadResponse`)
-Trả về object `ConsultationThreadResponse` với `assigned_doctor_id: null` và `status: "waiting"`.
+Trả về ca cũ với `status: "closed"`. Ca kế tiếp giữ mức ưu tiên để bác sĩ khác tiếp nhận.
+
+#### `POST /api/v1/consultations/threads/{thread_id}/change-doctor`
+
+Thai phụ sở hữu ca `active` có thể yêu cầu một bác sĩ khác tiếp nhận. API không nhận body. Giao dịch lưu ca cũ dưới dạng chỉ đọc, tạo ca mới có `status: "waiting"` và ghi người thực hiện cùng ID ca cũ vào `audit_logs`. Trả `200` với ca mới. Gửi lại cùng ID ca cũ trả về ca đã tạo. Tài khoản khác trả `403`. Ca chưa được nhận hoặc đã đóng độc lập trả `409`.
+
+Trong REST và WebSocket, thông tin hàng đợi cho bác sĩ chờ nhận chỉ gồm ID ca, trạng thái, mức ưu tiên và mốc thời gian. Tên, ID thai phụ, hồ sơ, chủ đề và bản xem trước đều là `null`. Endpoint `GET .../messages` chỉ cấp quyền cho thai phụ hoặc bác sĩ được phân công trên chính ca đó. Bác sĩ tiếp nhận ca mới đọc ca trước qua endpoint `handoff-history`. Ca đã đóng hiển thị lịch sử chỉ đọc. API đánh dấu đã đọc trả `marked_count: 0` cho ca đã đóng. Quyền chuyển ở đây áp dụng cho ca tư vấn trực tuyến.
 
 ---
 
@@ -255,7 +267,7 @@ Trả về object `ConsultationThreadResponse` với `status: "closed"`.
 
 - **Phân quyền:**
   - `patient`: chỉ xem được khi `thread.patient_id == current_user.id`.
-  - `doctor`: xem được khi `thread.assigned_doctor_id == current_user.id` HOẶC thread đang ở Hàng đợi chung (`thread.status == 'waiting' && thread.assigned_doctor_id IS NULL`) để xem trước nội dung trước khi `claim`.
+  - `doctor`: xem được khi `thread.assigned_doctor_id == current_user.id`, gồm lịch sử chỉ đọc của ca bác sĩ đó từng phụ trách. Ca chờ chỉ cấp quyền đọc sau khi `claim`.
   - Vi phạm quyền → `403 Forbidden`.
 - **Path Parameter:** `thread_id` (`string`, UUID, required)
 - **Query Parameters:**
@@ -294,6 +306,15 @@ Trả về object `ConsultationThreadResponse` với `status: "closed"`.
 
 ---
 
+#### `GET /api/v1/consultations/threads/{thread_id}/handoff-history`
+
+Dùng ID ca mới để đọc các đoạn chat đã đóng trong cùng chuỗi bàn giao. Backend lần theo `previous_thread_id` và chỉ lấy các ca thuộc cùng thai phụ và hồ sơ thai kỳ. Chỉ bác sĩ được phân công trên ca đang tư vấn (`active`) được gọi. Ca chờ nhận, ca đã đóng và tài khoản khác trả `403 Forbidden`. ID ca không tồn tại trả `404 Not Found`.
+
+- `limit`: số tin nhắn mỗi trang, mặc định 50, từ 1 đến 100.
+- `offset`: số tin nhắn gần nhất đã bỏ qua, mặc định 0. Trong mỗi trang, tin nhắn được xếp từ cũ đến mới.
+- Phản hồi `200 OK` dùng `ConsultationMessageListResponse` với `items`, `total` và `has_more`. Tin nhắn giữ ID ca gốc, người gửi và thời điểm ban đầu. Tệp đính kèm dùng URL ký có thời hạn như trong lịch sử chat. Nếu không có ca trước phù hợp thì trả danh sách rỗng.
+- Quyền này chỉ áp dụng qua endpoint lịch sử bàn giao. API tin nhắn, ghi nhận đã đọc và WebSocket của ca cũ vẫn áp dụng quyền trên ca gốc. Đọc lịch sử bàn giao không cập nhật trạng thái đã đọc và không sửa tin nhắn.
+
 ### 3.7. Gửi tin nhắn qua REST (Fallback khi WebSocket gián đoạn)
 #### `POST /api/v1/consultations/threads/{thread_id}/messages`
 
@@ -317,6 +338,7 @@ Trả về object `ConsultationThreadResponse` với `status: "closed"`.
   - Nếu `message_type == "text"`: `content` bắt buộc, không rỗng.
   - Nếu `message_type == "image"`: `attachment_object_key` bắt buộc.
   - Nếu `message_type == "biometric_snapshot"`: `biometric_snapshot` bắt buộc.
+  - `priority_topic` (`string | null`, tùy chọn) dùng cho tin nhắn văn bản của thai phụ. `abdominal_pain` và `swelling_or_blood_pressure` nâng mức ưu tiên của ca lên `1`. `bleeding_or_fluid` và `reduced_fetal_movement` nâng lên `2`. Tin nhắn tiếp theo giữ mức cao nhất đã ghi nhận trong ca.
 
 #### Response `201 Created` (`ConsultationMessageResponse`)
 Trả về object `ConsultationMessageResponse`. Đồng thời backend tạo `Notification` (`type = 'consultation_message'`) và publish sự kiện `new_message` qua Redis Pub/Sub.
@@ -421,6 +443,7 @@ Trả về object `ConsultationMessageResponse`. Đồng thời backend tạo `N
   - `content`: `string | null`
   - `attachment_object_key`: `string | null`
   - `biometric_snapshot`: `BiometricSnapshot | null`
+  - `priority_topic`: Tùy chọn, dùng cùng giá trị và quy tắc với yêu cầu REST gửi tin nhắn.
 
 #### 3. `typing`
 ```json
@@ -500,33 +523,36 @@ Xác nhận riêng cho sender khi `send_message` đã được lưu DB thành c�
       "created_at": "2026-12-06T08:15:30Z"
     },
     "thread_id": "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d",
+    "priority": 1,
     "patient_unread_count": 0,
     "doctor_unread_count": 1
   }
 }
 ```
-- **Kiểu trường:** `message` (`ConsultationMessageResponse`), `thread_id` (`string`, UUID), `patient_unread_count` (`integer`), `doctor_unread_count` (`integer`).
+- **Kiểu trường:** `message` (`ConsultationMessageResponse`), `thread_id` (`string`, UUID), `priority` (`0 | 1 | 2`), `patient_unread_count` (`integer`), `doctor_unread_count` (`integer`).
 
 #### 4. `queue_alert`
-Broadcast tới **tất cả bác sĩ đang online** khi có ca mới vào Hàng đợi chung (`assigned_doctor_id == null`) hoặc ca vừa có tin nhắn mới trong Hàng đợi chung hoặc vừa được `release`.
+Gửi bản tóm tắt đã ẩn dữ liệu cho các bác sĩ có quyền nhận ca từ Hàng đợi chung. Trường `message` luôn là `null`. Bác sĩ vừa bàn giao không nhận sự kiện của ca kế tiếp.
 ```json
 {
   "event": "queue_alert",
   "payload": {
     "thread": {
       "id": "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d",
-      "patient_id": "11111111-2222-3333-4444-555555555555",
-      "patient_name": "Nguyễn Thị Minh A",
-      "pregnancy_profile_id": "66666666-7777-8888-9999-000000000000",
-      "current_ga_days": 226,
+      "patient_id": null,
+      "patient_name": null,
+      "pregnancy_profile_id": null,
+      "current_ga_days": null,
       "assigned_doctor_id": null,
       "assigned_doctor_name": null,
       "status": "waiting",
-      "subject": "Hỏi về kết quả siêu âm tuần 32",
+      "priority": 0,
+      "previous_thread_id": null,
+      "subject": null,
       "last_message_at": "2026-12-06T08:15:30Z",
-      "last_message_preview": "Em gửi bác sĩ câu hỏi ạ.",
+      "last_message_preview": null,
       "patient_unread_count": 0,
-      "doctor_unread_count": 1,
+      "doctor_unread_count": 0,
       "created_at": "2026-12-06T08:10:00Z",
       "updated_at": "2026-12-06T08:15:30Z"
     },
@@ -534,10 +560,10 @@ Broadcast tới **tất cả bác sĩ đang online** khi có ca mới vào Hàng
   }
 }
 ```
-- **Kiểu trường:** `thread` (`ConsultationThreadResponse`), `message` (`ConsultationMessageResponse | null`).
+- **Kiểu trường:** `thread` (`ConsultationThreadResponse`), `message` (`null`).
 
 #### 5. `thread_claimed`
-Gửi tới các bác sĩ đang online (để gỡ ca khỏi Hàng đợi chung trên UI) và tới thai phụ của thread.
+Thai phụ nhận tên và ID bác sĩ tiếp nhận. Bác sĩ trong hàng đợi nhận sự kiện để gỡ ca khỏi danh sách, với `assigned_doctor_id` và `assigned_doctor_name` bằng `null`.
 ```json
 {
   "event": "thread_claimed",
@@ -549,7 +575,11 @@ Gửi tới các bác sĩ đang online (để gỡ ca khỏi Hàng đợi chung 
   }
 }
 ```
-- **Kiểu trường:** `thread_id` (`string`, UUID), `assigned_doctor_id` (`string`, UUID), `assigned_doctor_name` (`string`), `status` (`"active"`).
+- **Kiểu trường:** `thread_id` (`string`, UUID), `assigned_doctor_id` (`string (UUID) | null`), `assigned_doctor_name` (`string | null`), `status` (`"active"`).
+
+#### `thread_handoff`
+
+Payload gồm `previous_thread_id` (UUID) và `thread` (`ConsultationThreadResponse | null`). Thai phụ nhận ca kế tiếp để cập nhật khung chat. Bác sĩ vừa bàn giao nhận `thread: null` để chuyển ca cũ sang lịch sử chỉ đọc.
 
 #### 6. `notification`
 Đẩy thông báo tức thì (`type = "consultation_message"`) để hiển thị Toast/Badge ở client.

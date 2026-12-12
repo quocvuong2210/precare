@@ -336,6 +336,8 @@ CREATE TABLE IF NOT EXISTS consultation_threads (
     patient_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     pregnancy_profile_id UUID REFERENCES pregnancy_profiles(id) ON DELETE SET NULL,
     assigned_doctor_id UUID REFERENCES users(id) ON DELETE SET NULL,
+    priority INTEGER NOT NULL DEFAULT 0 CONSTRAINT chk_consultation_thread_priority CHECK (priority BETWEEN 0 AND 2),
+    previous_thread_id UUID UNIQUE REFERENCES consultation_threads(id),
     status VARCHAR(30) NOT NULL DEFAULT 'waiting' CHECK (status IN ('waiting', 'active', 'closed')),
     subject VARCHAR(255),
     last_message_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
