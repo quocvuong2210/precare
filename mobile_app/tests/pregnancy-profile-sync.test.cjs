@@ -289,7 +289,7 @@ test('updateLocalUserAccount validates, persists per-user override and preserves
     email: 'moi@example.com',
     phone_number: '0909888777',
   });
-  assert.equal(stored.get('precare_remembered_email'), 'moi@example.com');
+  assert.equal(stored.get('precare_remembered_email'), 'a@example.com');
   assert.deepEqual(
     JSON.parse(stored.get('precare_current_user')),
     JSON.parse(JSON.stringify(updated))
@@ -304,12 +304,18 @@ test('updateLocalUserAccount rejects invalid full_name, phone_number and email',
 
   await assert.rejects(
     api.updateLocalUserAccount({ full_name: '   ', email: 'a@example.com' }),
-    /Họ và tên không được để trống/
+    /Họ và tên phải có từ 2 đến 150 ký tự/
   );
   await assert.rejects(
     api.updateLocalUserAccount({ full_name: 'Nguyen Thi A', phone_number: 'abc', email: 'a@example.com' }),
     /Số điện thoại không hợp lệ/
   );
+  for (const phone_number of ['090123456', '09012345678', '+84901234567']) {
+    await assert.rejects(
+      api.updateLocalUserAccount({ full_name: 'Nguyen Thi A', phone_number, email: 'a@example.com' }),
+      /đúng 10 chữ số/
+    );
+  }
   await assert.rejects(
     api.updateLocalUserAccount({ full_name: 'Nguyen Thi A', email: 'invalid-email' }),
     /Email không hợp lệ/

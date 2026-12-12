@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { PASSWORD_INPUT_PROPS, sanitizePasswordInput } from '../../utils/passwordInput';
+import { getPasswordChecks, PASSWORD_INPUT_PROPS, sanitizePasswordInput } from '../../utils/passwordInput';
 import {
   ActivityIndicator,
   Alert,
@@ -181,10 +181,7 @@ export default function ChangePasswordScreen({ navigation }: Props) {
     return () => clearInterval(timer);
   }, [countdown]);
 
-  const hasMinLength = newPassword.length >= 8;
-  const hasLowerUpper = /[a-z]/.test(newPassword) && /[A-Z]/.test(newPassword);
-  const hasNumber = /\d/.test(newPassword);
-  const hasSpecial = /[!@#$%^&*(),.?":{}|<>_\-+=[\]\\/;'~`]/.test(newPassword);
+  const { hasMinLength, hasLowerUpper, hasNumber, hasSpecial } = getPasswordChecks(newPassword);
   const passedChecks = [hasMinLength, hasLowerUpper, hasNumber, hasSpecial].filter(Boolean).length;
 
   const strengthLabel =
