@@ -19,6 +19,7 @@ const apiSource = ts.transpileModule(
 function setup({
   initialSecure = [],
   initialAsync = [],
+  beforeSecureWrite,
   fetchImpl,
 } = {}) {
   const secureStored = new Map(initialSecure);
@@ -41,6 +42,7 @@ function setup({
   const secureStore = {
     getItemAsync: async (key) => secureStored.get(key) ?? null,
     setItemAsync: async (key, value) => {
+      if (beforeSecureWrite) await beforeSecureWrite(key, value);
       secureStored.set(key, value);
     },
     deleteItemAsync: async (key) => {
@@ -219,6 +221,41 @@ test('verifySessionWithBackend refreshes expired token (403 from deps.py) and ro
   assert.equal(secureStored.get('precare_refresh_token'), 'rotated-refresh');
 });
 
+test('logout clears a token rotation started by an in-flight notification request', async () => {
+  let releaseWrite;
+  let notifyWriteStarted;
+  const allowWrite = new Promise((resolve) => { releaseWrite = resolve; });
+  const writeStarted = new Promise((resolve) => { notifyWriteStarted = resolve; });
+  const { api, secureStored } = setup({
+    initialSecure: [
+      ['precare_access_token', 'expired-access'],
+      ['precare_refresh_token', 'valid-refresh'],
+    ],
+    beforeSecureWrite: async (key) => {
+      if (key !== 'precare_refresh_token') return;
+      notifyWriteStarted();
+      await allowWrite;
+    },
+    fetchImpl: async (url) => {
+      if (url.endsWith('/auth/refresh')) {
+        return jsonResponse(200, { access_token: 'renewed-access', refresh_token: 'rotated-refresh' });
+      }
+      if (url.endsWith('/auth/logout')) return jsonResponse(200, {});
+      return jsonResponse(403, {});
+    },
+  });
+
+  const request = api.requestAuthenticatedJson('/notifications');
+  const cancelled = assert.rejects(request, /Session unavailable/);
+  await writeStarted;
+  const logout = api.logout();
+  releaseWrite();
+  await Promise.all([cancelled, logout]);
+
+  assert.equal(secureStored.has('precare_access_token'), false);
+  assert.equal(secureStored.has('precare_refresh_token'), false);
+});
+
 test('verifySessionWithBackend clears invalid tokens while keeping remembered email when backend rejects token', async () => {
   const { api, secureStored } = setup({
     initialSecure: [
@@ -286,4 +323,54 @@ test('after logout, email remains saved for LoginScreen while startup will not a
   assert.equal(check.status, 'unauthenticated');
   assert.equal(check.reason, 'no_remember');
   assert.equal(check.rememberedEmail, 'mother@example.com');
+});
+
+test('notification list and read actions reuse one refresh when the access token expires', async () => {
+  const { api, requests, secureStored } = setup({
+    initialSecure: [
+      ['precare_access_token', 'expired-access'],
+      ['precare_refresh_token', 'valid-refresh'],
+    ],
+    fetchImpl: async (url, options) => {
+      if (url.endsWith('/auth/refresh')) {
+        return jsonResponse(200, { access_token: 'renewed-access', refresh_token: 'rotated-refresh' });
+      }
+      if (options.headers.Authorization !== 'Bearer renewed-access') return jsonResponse(403, {});
+      if (url.endsWith('/notifications?limit=1&offset=0')) {
+        assert.equal(options.method, 'GET');
+        return jsonResponse(200, { items: [{ id: 'example-id' }], total: 2, unread_count: 2 });
+      }
+      if (url.endsWith('/notifications/example-id/read')) {
+        assert.equal(options.method, 'PATCH');
+        return jsonResponse(200, { id: 'example-id', is_read: true });
+      }
+      assert.equal(url.endsWith('/notifications/read-all'), true);
+      assert.equal(options.method, 'PATCH');
+      return jsonResponse(200, { marked_count: 1 });
+    },
+  });
+  const serviceSource = ts.transpileModule(
+    fs.readFileSync(path.join(__dirname, '../src/services/notification.service.ts'), 'utf8'),
+    { compilerOptions: { module: ts.ModuleKind.CommonJS } },
+  ).outputText;
+  const serviceContext = {
+    exports: {},
+    require: (name) => {
+      assert.equal(name, './api');
+      return api;
+    },
+  };
+  vm.runInNewContext(serviceSource, serviceContext);
+  const notifications = serviceContext.exports;
+
+  const [list, item] = await Promise.all([
+    notifications.fetchNotifications(1),
+    notifications.markNotificationRead('example-id'),
+  ]);
+
+  assert.equal(list.unread_count, 2);
+  assert.equal(item.is_read, true);
+  assert.equal((await notifications.markAllNotificationsRead()).marked_count, 1);
+  assert.equal(requests.filter(({ url }) => url.endsWith('/auth/refresh')).length, 1);
+  assert.equal(secureStored.get('precare_refresh_token'), 'rotated-refresh');
 });

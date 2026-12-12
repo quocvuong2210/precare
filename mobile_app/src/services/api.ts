@@ -19,6 +19,7 @@ export interface UserAccountInfo {
 export let currentAccessToken: string = '';
 export let currentUserProfile: UserAccountInfo | null = null;
 let sessionRevision = 0;
+let refreshTokenWrite: Promise<unknown> | undefined;
 
 const ACCESS_TOKEN_KEY = 'precare_access_token';
 const REFRESH_TOKEN_KEY = 'precare_refresh_token';
@@ -105,6 +106,7 @@ async function clearLocalSession(options: {
 } = {}): Promise<void> {
   const { keepRememberedEmail = true, clearRememberMeFlag = true } = options;
   sessionRevision += 1;
+  if (refreshTokenWrite) await refreshTokenWrite;
   const ops: Promise<unknown>[] = [
     AsyncStorage.multiRemove([
       'precare_current_user',
@@ -188,6 +190,7 @@ export async function restoreSession(): Promise<UserAccountInfo | null> {
 // Đăng xuất và xóa thông tin phiên cục bộ (giữ email ghi nhớ để tiện đăng nhập lại)
 export async function logout(): Promise<void> {
   sessionRevision += 1;
+  if (refreshTokenWrite) await refreshTokenWrite;
   const token = currentAccessToken || (await getStoredAccessToken());
   const refreshToken = await getStoredRefreshToken();
   await clearLocalSession({ keepRememberedEmail: true, clearRememberMeFlag: true });
@@ -299,11 +302,63 @@ async function tryRefreshAccessToken(
     return null;
   }
 
-  await SecureStore.setItemAsync(ACCESS_TOKEN_KEY, nextAccessToken);
+  const writes = [SecureStore.setItemAsync(ACCESS_TOKEN_KEY, nextAccessToken)];
   if (nextRefreshToken) {
-    await SecureStore.setItemAsync(REFRESH_TOKEN_KEY, nextRefreshToken);
+    writes.push(SecureStore.setItemAsync(REFRESH_TOKEN_KEY, nextRefreshToken));
   }
+  const saving = Promise.allSettled(writes);
+  refreshTokenWrite = saving;
+  const results = await saving;
+  if (refreshTokenWrite === saving) refreshTokenWrite = undefined;
+  const failedWrite = results.find((result) => result.status === 'rejected');
+  if (failedWrite) throw failedWrite.reason;
   return nextAccessToken;
+}
+
+let pendingTokenRefresh: { revision: number; result: Promise<string | null> } | undefined;
+
+function refreshRequestToken(revision: number): Promise<string | null> {
+  if (pendingTokenRefresh?.revision === revision) return pendingTokenRefresh.result;
+
+  const result = (async () => {
+    try {
+      const refreshToken = await getStoredRefreshToken();
+      if (revision !== sessionRevision) return null;
+
+      const token = await tryRefreshAccessToken(refreshToken, revision);
+      if (token && revision === sessionRevision) currentAccessToken = token;
+      return token;
+    } finally {
+      if (pendingTokenRefresh?.revision === revision) pendingTokenRefresh = undefined;
+    }
+  })();
+
+  pendingTokenRefresh = { revision, result };
+  return result;
+}
+
+export async function requestAuthenticatedJson<T>(path: string, method: 'GET' | 'PATCH' = 'GET'): Promise<T> {
+  const revision = sessionRevision;
+  const token = currentAccessToken || await getStoredAccessToken();
+  const send = (accessToken: string) => {
+    if (!accessToken || revision !== sessionRevision) throw new Error('Session unavailable');
+    return fetchWithTimeout(`${API_BASE_URL}${path}`, {
+      method,
+      headers: { Accept: 'application/json', Authorization: `Bearer ${accessToken}` },
+    });
+  };
+
+  let response = await send(token);
+  if ((response.status === 401 || response.status === 403) && revision === sessionRevision) {
+    const renewedToken = currentAccessToken && currentAccessToken !== token
+      ? currentAccessToken
+      : await refreshRequestToken(revision);
+    if (renewedToken) response = await send(renewedToken);
+  }
+
+  const result: T = await handleResponse(response);
+  if (revision !== sessionRevision) throw new Error('Session unavailable');
+  return result;
 }
 
 export async function resolvePostAuthDestination(
