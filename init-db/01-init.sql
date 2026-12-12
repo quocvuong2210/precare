@@ -219,7 +219,8 @@ CREATE TABLE IF NOT EXISTS notifications (
     title VARCHAR(255) NOT NULL,
     content TEXT NOT NULL,
     is_read BOOLEAN DEFAULT FALSE,
-    type VARCHAR(50) NOT NULL CHECK (type IN ('checkup_reminder', 'new_analysis', 'system', 'consultation_message')),
+    type VARCHAR(50) NOT NULL CONSTRAINT notifications_type_check
+        CHECK (type IN ('checkup_reminder', 'new_analysis', 'system', 'consultation_message')),
     scheduled_for TIMESTAMP WITH TIME ZONE,
     sent_at TIMESTAMP WITH TIME ZONE,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
