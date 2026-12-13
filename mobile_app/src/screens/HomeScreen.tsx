@@ -1,5 +1,6 @@
 import React, { useCallback, useState } from 'react';
 import {
+  AppState,
   Image,
   ScrollView,
   StyleSheet,
@@ -11,9 +12,14 @@ import { StatusBar } from 'expo-status-bar';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
+import type { CompositeNavigationProp } from '@react-navigation/native';
+import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import { useAppSettings } from '../context/AppSettingsContext';
+import type { RootStackParamList } from '../navigation/AppNavigator';
+import type { MainTabParamList } from '../navigation/MainTabs';
 import { colors } from '../theme/colors';
 import {
   calculatePregnancyProfile,
@@ -24,7 +30,15 @@ import {
   restoreSession,
 } from '../services/api';
 import { consultationApi } from '../services/consultation.service';
+import { fetchNotifications } from '../services/notification.service';
 import { formatIsoToDmy, getTodayISO } from '../utils/date';
+
+type HomeNavigation = CompositeNavigationProp<
+  BottomTabNavigationProp<MainTabParamList, 'Home'>,
+  NativeStackNavigationProp<RootStackParamList>
+>;
+
+const NOTIFICATION_POLL_MS = 15_000;
 
 type PregnancySummary = {
   weeks: number | null;
@@ -87,7 +101,7 @@ function formatTrimesterLabel(
 }
 
 export default function HomeScreen() {
-  const navigation = useNavigation<any>();
+  const navigation = useNavigation<HomeNavigation>();
   const { preferences, theme, fontStyle } = useAppSettings();
   const isEn = preferences.language === 'en';
   const [displayName, setDisplayName] = useState(
@@ -102,6 +116,40 @@ export default function HomeScreen() {
   });
   const [assignedDoctorName, setAssignedDoctorName] = useState('');
   const [consultationUnreadCount, setConsultationUnreadCount] = useState(0);
+  const [notificationUnreadCount, setNotificationUnreadCount] = useState(0);
+
+  useFocusEffect(
+    useCallback(() => {
+      let focused = true;
+      let loading = false;
+
+      async function refreshUnreadCount() {
+        if (loading || AppState.currentState === 'background' || AppState.currentState === 'inactive') return;
+
+        loading = true;
+        try {
+          const { unread_count } = await fetchNotifications(1);
+          if (focused) setNotificationUnreadCount(unread_count);
+        } catch {
+          // Keep the most recent count and retry while Home is visible.
+        } finally {
+          loading = false;
+        }
+      }
+
+      void refreshUnreadCount();
+      const timer = setInterval(() => void refreshUnreadCount(), NOTIFICATION_POLL_MS);
+      const subscription = AppState.addEventListener('change', (state) => {
+        if (state === 'active') void refreshUnreadCount();
+      });
+
+      return () => {
+        focused = false;
+        clearInterval(timer);
+        subscription.remove();
+      };
+    }, []),
+  );
 
   useFocusEffect(
     useCallback(() => {
@@ -294,6 +342,24 @@ export default function HomeScreen() {
               : (isEn ? `Week ${pregnancy.weeks}` : `Tuần thứ ${pregnancy.weeks}`)}
           </Text>
         </View>
+        <TouchableOpacity
+          accessibilityRole="button"
+          accessibilityLabel={isEn ? 'Notifications' : 'Thông báo'}
+          accessibilityValue={{
+            text: isEn ? `${notificationUnreadCount} unread` : `${notificationUnreadCount} chưa đọc`,
+          }}
+          onPress={() => navigation.navigate('Notifications')}
+          style={[styles.notificationButton, { backgroundColor: theme.surface, borderColor: theme.border }]}
+        >
+          <Ionicons name="notifications-outline" size={23} color={theme.tealText} />
+          {notificationUnreadCount > 0 && (
+            <View style={[styles.notificationBadge, { borderColor: theme.surface }]}>
+              <Text style={styles.notificationBadgeText}>
+                {notificationUnreadCount > 99 ? '99+' : notificationUnreadCount}
+              </Text>
+            </View>
+          )}
+        </TouchableOpacity>
       </View>
 
       <ScrollView
@@ -514,6 +580,28 @@ const styles = StyleSheet.create({
     borderRadius: 20,
   },
   weekText: { fontSize: 12.5, fontWeight: '700' },
+  notificationButton: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  notificationBadge: {
+    position: 'absolute',
+    top: -3,
+    right: -4,
+    minWidth: 20,
+    minHeight: 20,
+    paddingHorizontal: 4,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 12,
+    borderWidth: 2,
+    backgroundColor: colors.primaryDark,
+  },
+  notificationBadgeText: { color: colors.white, fontSize: 10, fontWeight: '800' },
   scrollContent: { paddingHorizontal: 20, paddingBottom: 20 },
   pregnancyCard: {
     minHeight: 113,

@@ -19,6 +19,7 @@ export interface UserAccountInfo {
 export let currentAccessToken: string = '';
 export let currentUserProfile: UserAccountInfo | null = null;
 let sessionRevision = 0;
+let refreshTokenWrite: Promise<unknown> | undefined;
 
 const ACCESS_TOKEN_KEY = 'precare_access_token';
 const REFRESH_TOKEN_KEY = 'precare_refresh_token';
@@ -105,6 +106,7 @@ async function clearLocalSession(options: {
 } = {}): Promise<void> {
   const { keepRememberedEmail = true, clearRememberMeFlag = true } = options;
   sessionRevision += 1;
+  if (refreshTokenWrite) await refreshTokenWrite;
   const ops: Promise<unknown>[] = [
     AsyncStorage.multiRemove([
       'precare_current_user',
@@ -188,6 +190,7 @@ export async function restoreSession(): Promise<UserAccountInfo | null> {
 // Đăng xuất và xóa thông tin phiên cục bộ (giữ email ghi nhớ để tiện đăng nhập lại)
 export async function logout(): Promise<void> {
   sessionRevision += 1;
+  if (refreshTokenWrite) await refreshTokenWrite;
   const token = currentAccessToken || (await getStoredAccessToken());
   const refreshToken = await getStoredRefreshToken();
   await clearLocalSession({ keepRememberedEmail: true, clearRememberMeFlag: true });
@@ -299,11 +302,63 @@ async function tryRefreshAccessToken(
     return null;
   }
 
-  await SecureStore.setItemAsync(ACCESS_TOKEN_KEY, nextAccessToken);
+  const writes = [SecureStore.setItemAsync(ACCESS_TOKEN_KEY, nextAccessToken)];
   if (nextRefreshToken) {
-    await SecureStore.setItemAsync(REFRESH_TOKEN_KEY, nextRefreshToken);
+    writes.push(SecureStore.setItemAsync(REFRESH_TOKEN_KEY, nextRefreshToken));
   }
+  const saving = Promise.allSettled(writes);
+  refreshTokenWrite = saving;
+  const results = await saving;
+  if (refreshTokenWrite === saving) refreshTokenWrite = undefined;
+  const failedWrite = results.find((result) => result.status === 'rejected');
+  if (failedWrite) throw failedWrite.reason;
   return nextAccessToken;
+}
+
+let pendingTokenRefresh: { revision: number; result: Promise<string | null> } | undefined;
+
+function refreshRequestToken(revision: number): Promise<string | null> {
+  if (pendingTokenRefresh?.revision === revision) return pendingTokenRefresh.result;
+
+  const result = (async () => {
+    try {
+      const refreshToken = await getStoredRefreshToken();
+      if (revision !== sessionRevision) return null;
+
+      const token = await tryRefreshAccessToken(refreshToken, revision);
+      if (token && revision === sessionRevision) currentAccessToken = token;
+      return token;
+    } finally {
+      if (pendingTokenRefresh?.revision === revision) pendingTokenRefresh = undefined;
+    }
+  })();
+
+  pendingTokenRefresh = { revision, result };
+  return result;
+}
+
+export async function requestAuthenticatedJson<T>(path: string, method: 'GET' | 'PATCH' = 'GET'): Promise<T> {
+  const revision = sessionRevision;
+  const token = currentAccessToken || await getStoredAccessToken();
+  const send = (accessToken: string) => {
+    if (!accessToken || revision !== sessionRevision) throw new Error('Session unavailable');
+    return fetchWithTimeout(`${API_BASE_URL}${path}`, {
+      method,
+      headers: { Accept: 'application/json', Authorization: `Bearer ${accessToken}` },
+    });
+  };
+
+  let response = await send(token);
+  if ((response.status === 401 || response.status === 403) && revision === sessionRevision) {
+    const renewedToken = currentAccessToken && currentAccessToken !== token
+      ? currentAccessToken
+      : await refreshRequestToken(revision);
+    if (renewedToken) response = await send(renewedToken);
+  }
+
+  const result: T = await handleResponse(response);
+  if (revision !== sessionRevision) throw new Error('Session unavailable');
+  return result;
 }
 
 export async function resolvePostAuthDestination(
@@ -620,14 +675,18 @@ export interface SendOtpResponse {
   retry_after: number;
 }
 
-export async function sendOtp(email: string, _role: string = 'pregnant_woman'): Promise<any> {
+export async function sendOtp(email: string, _role: string = 'pregnant_woman'): Promise<SendOtpResponse> {
+  const normalizedEmail = email.trim().toLowerCase();
+  if (!isValidAccountEmail(normalizedEmail)) {
+    throw new Error('Email không hợp lệ. Vui lòng kiểm tra lại.');
+  }
   const response = await fetch(`${API_BASE_URL}/auth/send-otp`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
     },
     body: JSON.stringify({
-      email,
+      email: normalizedEmail,
       role: 'pregnant_woman',
     }),
   });
@@ -661,6 +720,36 @@ export async function verifyOtp(
 }
 
 // 3. Đăng ký tài khoản
+export const ACCOUNT_NAME_MAX_LENGTH = 150;
+export const ACCOUNT_EMAIL_MAX_LENGTH = 254;
+export const ACCOUNT_PHONE_LENGTH = 10;
+
+export function isValidAccountName(name: string): boolean {
+  return name.length >= 2 && name.length <= ACCOUNT_NAME_MAX_LENGTH;
+}
+
+export function isValidAccountEmail(email: string): boolean {
+  if (email.length > ACCOUNT_EMAIL_MAX_LENGTH) return false;
+  const parts = email.split('@');
+  if (parts.length !== 2) return false;
+
+  const [localPart, domain] = parts;
+  const localSegment = /^[\p{L}\p{M}\p{N}!#$%&'*+\/=?^_`{|}~-]+$/u;
+  if (localPart.length > 64 || !localPart.split('.').every((segment) => localSegment.test(segment))) {
+    return false;
+  }
+
+  const labels = domain.split('.');
+  const domainLabel = /^[\p{L}\p{N}](?:[\p{L}\p{M}\p{N}-]*[\p{L}\p{M}\p{N}])?$/u;
+  const suffix = labels[labels.length - 1];
+  return labels.length > 1 && /\p{L}/u.test(suffix)
+    && labels.every((label) => label.length <= 63 && domainLabel.test(label));
+}
+
+export function isValidAccountPhone(phone: string): boolean {
+  return phone.length === ACCOUNT_PHONE_LENGTH && /^[0-9]+$/.test(phone);
+}
+
 export interface RegisterRequest {
   email: string;
   full_name: string;
@@ -673,6 +762,13 @@ export async function register(
   user: RegisterRequest,
   verificationToken: string
 ): Promise<any> {
+  const email = user.email.trim().toLowerCase();
+  const name = user.full_name.trim();
+  const phone = user.phone_number.trim();
+  if (!isValidAccountEmail(email)) throw new Error('Email không hợp lệ. Vui lòng kiểm tra lại.');
+  if (!isValidAccountName(name)) throw new Error('Họ và tên phải có từ 2 đến 150 ký tự.');
+  if (!isValidAccountPhone(phone)) throw new Error('Số điện thoại không hợp lệ. Vui lòng nhập đúng 10 chữ số.');
+
   const response = await fetch(
     `${API_BASE_URL}/auth/register?verification_token=${encodeURIComponent(verificationToken)}`,
     {
@@ -680,7 +776,7 @@ export async function register(
       headers: {
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify(user),
+      body: JSON.stringify({ ...user, email, full_name: name, phone_number: phone }),
     }
   );
 
@@ -773,9 +869,6 @@ export interface UpdateUserAccountPayload {
   email?: string;
 }
 
-const ACCOUNT_EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const ACCOUNT_PHONE_REGEX = /^[0-9+()\s-]{9,20}$/;
-
 /**
  * Lưu thông tin tài khoản đã chỉnh sửa trên thiết bị cho phiên người dùng hiện tại
  * (do Backend hiện chưa cung cấp API cập nhật bảng users).
@@ -792,23 +885,23 @@ export async function updateLocalUserAccount(
   }
 
   const trimmedName = payload.full_name.trim();
-  if (!trimmedName) {
-    throw new Error('Họ và tên không được để trống.');
+  if (!isValidAccountName(trimmedName)) {
+    throw new Error('Họ và tên phải có từ 2 đến 150 ký tự.');
   }
 
   const trimmedPhone =
     payload.phone_number !== undefined
       ? String(payload.phone_number || '').trim()
       : baseUser?.phone_number || '';
-  if (trimmedPhone && !ACCOUNT_PHONE_REGEX.test(trimmedPhone)) {
-    throw new Error('Số điện thoại không hợp lệ (từ 9 đến 20 ký tự số).');
+  if (payload.phone_number !== undefined && trimmedPhone && !isValidAccountPhone(trimmedPhone)) {
+    throw new Error('Số điện thoại không hợp lệ. Vui lòng nhập đúng 10 chữ số.');
   }
 
   const normalizedEmail =
     payload.email !== undefined
       ? payload.email.trim().toLowerCase()
       : (baseUser?.email || '').trim().toLowerCase();
-  if (!normalizedEmail || !ACCOUNT_EMAIL_REGEX.test(normalizedEmail)) {
+  if (!isValidAccountEmail(normalizedEmail)) {
     throw new Error('Email không hợp lệ. Vui lòng kiểm tra lại.');
   }
 
@@ -832,11 +925,6 @@ export async function updateLocalUserAccount(
         email: nextUser.email,
       })
     );
-  }
-
-  const rememberedEmail = await SecureStore.getItemAsync(REMEMBERED_EMAIL_KEY).catch(() => null);
-  if (rememberedEmail && nextUser.email) {
-    await SecureStore.setItemAsync(REMEMBERED_EMAIL_KEY, nextUser.email).catch(() => {});
   }
 
   return nextUser;

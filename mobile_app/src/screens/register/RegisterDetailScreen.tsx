@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { PASSWORD_INPUT_PROPS, sanitizePasswordInput } from '../../utils/passwordInput';
+import { getPasswordChecks, PASSWORD_INPUT_PROPS, sanitizePasswordInput } from '../../utils/passwordInput';
 import {
   ActivityIndicator,
   Alert,
@@ -21,7 +21,7 @@ import type { RootStackParamList } from '../../navigation/AppNavigator';
 import PreCareLogo from '../../components/PreCareLogo';
 import ScreenHeader from '../../components/ScreenHeader';
 import { useAppSettings } from '../../context/AppSettingsContext';
-import { register } from '../../services/api';
+import { ACCOUNT_NAME_MAX_LENGTH, ACCOUNT_PHONE_LENGTH, isValidAccountName, isValidAccountPhone, register } from '../../services/api';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'RegisterDetails'>;
 
@@ -34,11 +34,20 @@ export default function RegisterDetailsScreen({ navigation, route }: Props) {
 
   const [fullName, setFullName] = useState('');
   const [phoneNumber, setPhoneNumber] = useState('');
+  const [phoneTooLong, setPhoneTooLong] = useState(false);
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [loading, setLoading] = useState(false);
+
+  const { hasMinLength, hasLowerUpper, hasNumber, hasSpecial } = getPasswordChecks(password);
+  const passwordRequirements = [
+    { met: hasMinLength, label: isEn ? 'At least 8 characters' : 'Có ít nhất 8 ký tự' },
+    { met: hasLowerUpper, label: isEn ? 'Uppercase and lowercase letters' : 'Có cả chữ thường và chữ hoa' },
+    { met: hasNumber, label: isEn ? 'At least one number' : 'Có ít nhất một chữ số' },
+    { met: hasSpecial, label: isEn ? 'At least one special character' : 'Có ít nhất một ký tự đặc biệt' },
+  ];
 
   const handleRegister = async () => {
     if (loading) return;
@@ -54,18 +63,27 @@ export default function RegisterDetailsScreen({ navigation, route }: Props) {
       return;
     }
 
-    if (!/^[0-9+()\s-]{9,20}$/.test(phone)) {
+    if (!isValidAccountName(name)) {
       Alert.alert(
-        isEn ? 'Invalid phone number' : 'Số điện thoại không hợp lệ',
-        isEn ? 'Please check your phone number.' : 'Vui lòng kiểm tra số điện thoại.',
+        isEn ? 'Invalid full name' : 'Họ và tên không hợp lệ',
+        isEn ? 'Full name must contain 2–150 characters.' : 'Họ và tên phải có từ 2 đến 150 ký tự.',
       );
       return;
     }
 
-    if (password.length < 8) {
+    if (phoneTooLong || !isValidAccountPhone(phone)) {
       Alert.alert(
-        isEn ? 'Password too short' : 'Mật khẩu quá ngắn',
-        isEn ? 'Password must be at least 8 characters.' : 'Mật khẩu phải có ít nhất 8 ký tự.',
+        isEn ? 'Invalid phone number' : 'Số điện thoại không hợp lệ',
+        isEn ? 'Enter exactly 10 digits.' : 'Vui lòng nhập đúng 10 chữ số.',
+      );
+      return;
+    }
+
+    const unmetRequirements = passwordRequirements.filter(({ met }) => !met);
+    if (unmetRequirements.length > 0) {
+      Alert.alert(
+        isEn ? 'Password requirements not met' : 'Mật khẩu chưa đủ mạnh',
+        unmetRequirements.map(({ label }) => label).join('\n'),
       );
       return;
     }
@@ -179,6 +197,7 @@ export default function RegisterDetailsScreen({ navigation, route }: Props) {
                   onChangeText={setFullName}
                   autoCapitalize="words"
                   autoComplete="name"
+                  maxLength={ACCOUNT_NAME_MAX_LENGTH}
                   editable={!loading}
                 />
               </View>
@@ -190,15 +209,25 @@ export default function RegisterDetailsScreen({ navigation, route }: Props) {
                 <Ionicons name="call-outline" size={19} color={theme.muted} />
                 <TextInput
                   style={[styles.input, fontStyle(15.5, { min: 14.5, max: 18 }), { color: theme.text }]}
-                  placeholder={isEn ? 'Enter phone number' : 'Nhập số điện thoại'}
+                  placeholder={isEn ? 'Enter a 10-digit phone number' : 'Nhập số điện thoại 10 chữ số'}
                   placeholderTextColor={theme.muted}
                   value={phoneNumber}
-                  onChangeText={setPhoneNumber}
-                  keyboardType="phone-pad"
+                  onChangeText={(value) => {
+                    const digits = value.replace(/[^0-9]/g, '');
+                    const tooLong = digits.length > ACCOUNT_PHONE_LENGTH;
+                    setPhoneTooLong(tooLong);
+                    if (!tooLong) setPhoneNumber(digits);
+                  }}
+                  keyboardType="number-pad"
                   autoComplete="tel"
                   editable={!loading}
                 />
               </View>
+              {phoneTooLong && (
+                <Text accessibilityRole="alert" style={[fontStyle(14), { color: theme.danger }]}>
+                  {isEn ? 'Phone number can contain up to 10 digits.' : 'Số điện thoại chỉ được tối đa 10 chữ số.'}
+                </Text>
+              )}
 
               <Text style={[styles.label, fontStyle(14.5, { min: 13.5 }), { color: theme.textSecondary }]}>
                 {isEn ? 'Password' : 'Mật khẩu'} <Text style={styles.required}>*</Text>
@@ -229,6 +258,23 @@ export default function RegisterDetailsScreen({ navigation, route }: Props) {
                 >
                   <Ionicons name={showPassword ? 'eye-off-outline' : 'eye-outline'} size={20} color={theme.muted} />
                 </Pressable>
+              </View>
+
+              <View style={styles.passwordRequirements}>
+                {passwordRequirements.map(({ met, label }) => (
+                  <View key={label} style={styles.requirementRow} accessible
+                    accessibilityLabel={`${label}. ${met ? (isEn ? 'Met' : 'Đã đạt') : (isEn ? 'Not met' : 'Chưa đạt')}`}
+                  >
+                    <Ionicons
+                      name={met ? 'checkmark-circle' : 'ellipse-outline'}
+                      size={16}
+                      color={met ? theme.tealText : theme.muted}
+                    />
+                    <Text style={[fontStyle(14), { color: met ? theme.tealText : theme.muted, flex: 1 }]}>
+                      {label}
+                    </Text>
+                  </View>
+                ))}
               </View>
 
               <Text style={[styles.label, fontStyle(14.5, { min: 13.5 }), { color: theme.textSecondary }]}>
@@ -340,6 +386,8 @@ const styles = StyleSheet.create({
   },
   input: { flex: 1, minHeight: 46, fontSize: 15.5, color: '#0F172A', paddingVertical: 8 },
   eyeButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  passwordRequirements: { marginTop: 10, gap: 5 },
+  requirementRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   note: { flexDirection: 'row', gap: 8, padding: 13, marginTop: 24, backgroundColor: '#EDF3F8', borderRadius: 10 },
   noteText: { flex: 1, fontSize: 13.5, lineHeight: 20, color: '#64748B' },
   registerButton: {
