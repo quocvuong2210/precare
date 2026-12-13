@@ -1,4 +1,4 @@
-export type NotificationType = 'checkup_reminder' | 'new_analysis' | 'system';
+export type NotificationType = 'checkup_reminder' | 'new_analysis' | 'system' | 'consultation_message';
 
 export type ToastVariant = 'success' | 'error' | 'warning' | 'info';
 
