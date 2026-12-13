@@ -12,6 +12,7 @@ from starlette.websockets import WebSocketDisconnect
 from app.api.deps import get_db
 from app.core.database import Base
 from app.core.security import create_access_token
+from app.models.audit_log import AuditLog
 from app.models.consultation import ConsultationMessage, ConsultationThread
 from app.models.notification import Notification
 from app.models.pregnancy_profile import PregnancyProfile
@@ -36,6 +37,7 @@ def db_session():
         bind=engine,
         tables=[
             User.__table__,
+            AuditLog.__table__,
             PregnancyProfile.__table__,
             Notification.__table__,
             ConsultationThread.__table__,
@@ -184,14 +186,146 @@ def test_list_claim_release_and_conflict(client, db_session):
     )
     assert bad_release.status_code == 403
 
-    # Doctor A releases thread -> 200 back to waiting
+    # Doctor A releases the case and receives the archived conversation.
     release_resp = client.post(
         f"/api/v1/consultations/threads/{thread_id}/release",
         headers=_auth_header(doctor_a),
     )
     assert release_resp.status_code == 200
-    assert release_resp.json()["status"] == "waiting"
-    assert release_resp.json()["assigned_doctor_id"] is None
+    assert release_resp.json()["status"] == "closed"
+    assert release_resp.json()["assigned_doctor_id"] == str(doctor_a.id)
+    assert release_resp.json()["id"] == thread_id
+
+
+def test_release_handoff_history_is_only_visible_to_the_new_assignee(client, db_session):
+    patient = _create_user(db_session, "pregnant_woman", "Patient test")
+    former = _create_user(db_session, "doctor", "Doctor A")
+    successor = _create_user(db_session, "doctor", "Doctor B")
+    unrelated = _create_user(db_session, "doctor", "Doctor C")
+    patient_headers, former_headers, successor_headers, unrelated_headers = map(
+        _auth_header, (patient, former, successor, unrelated)
+    )
+    base = "/api/v1/consultations/threads"
+    old_id = client.post(base, json={}, headers=patient_headers).json()["id"]
+    old_path = f"{base}/{old_id}"
+    assert client.post(f"{old_path}/claim", headers=former_headers).status_code == 200
+    assert client.get(f"{old_path}/handoff-history", headers=former_headers).json()["items"] == []
+    original_messages = []
+    for number in range(1, 4):
+        for headers, content in (
+            (patient_headers, f"Test question {number}"),
+            (former_headers, f"Test reply {number}"),
+        ):
+            sent = client.post(f"{old_path}/messages", json={"content": content}, headers=headers)
+            assert sent.status_code == 201
+            original_messages.append(sent.json())
+    assert client.post(f"{old_path}/release", headers=former_headers).status_code == 200
+
+    queue_item, = client.get(f"{base}?scope=queue", headers=successor_headers).json()["items"]
+    assert queue_item["last_message_preview"] is None
+    new_path = f"{base}/{queue_item['id']}"
+    history_path = f"{new_path}/handoff-history"
+    assert client.get(history_path, headers=successor_headers).status_code == 403
+    assert client.post(f"{new_path}/claim", headers=successor_headers).status_code == 200
+    assert client.get(f"{old_path}/messages", headers=successor_headers).status_code == 403
+    for headers in (patient_headers, former_headers, unrelated_headers):
+        assert client.get(history_path, headers=headers).status_code == 403
+
+    page = client.get(history_path, params={"limit": 4}, headers=successor_headers)
+    assert page.status_code == 200
+    assert page.headers["Cache-Control"] == "no-store"
+    assert page.json()["items"] == original_messages[2:]
+    assert page.json()["total"] == 6
+    assert page.json()["has_more"] is True
+    older = client.get(history_path, params={"limit": 4, "offset": 4}, headers=successor_headers)
+    assert older.status_code == 200
+    assert older.json()["items"] == original_messages[:2]
+    assert older.json()["has_more"] is False
+    assert client.get(f"{new_path}/messages", headers=successor_headers).json()["items"] == []
+
+    follow_up = client.post(
+        f"{new_path}/messages", json={"content": "Test follow-up"}, headers=patient_headers
+    )
+    assert follow_up.status_code == 201
+    assert client.get(f"{new_path}/messages", headers=former_headers).status_code == 403
+    assert client.get(f"{old_path}/messages", headers=former_headers).json()["items"] == original_messages
+    assert client.post(f"{new_path}/release", headers=successor_headers).status_code == 200
+    assert client.get(history_path, headers=successor_headers).status_code == 403
+    next_item, = client.get(f"{base}?scope=queue", headers=unrelated_headers).json()["items"]
+    next_path = f"{base}/{next_item['id']}"
+    assert client.get(f"{next_path}/handoff-history", headers=unrelated_headers).status_code == 403
+    assert client.post(f"{next_path}/claim", headers=unrelated_headers).status_code == 200
+    history = client.get(f"{next_path}/handoff-history", headers=unrelated_headers)
+    assert history.status_code == 200
+    assert history.json()["items"] == [*original_messages, follow_up.json()]
+
+
+def test_patient_handoff_keeps_old_history_and_limits_queue_and_realtime_access(client, db_session):
+    patient = _create_user(db_session, "pregnant_woman", "Thai phu A")
+    former = _create_user(db_session, "doctor", "BS. A")
+    next_doctor = _create_user(db_session, "doctor", "BS. B")
+    patient_headers = _auth_header(patient)
+    former_headers = _auth_header(former)
+    next_headers = _auth_header(next_doctor)
+    base = "/api/v1/consultations/threads"
+    old_id = client.post(base, json={}, headers=patient_headers).json()["id"]
+    old_path = f"{base}/{old_id}"
+    assert client.post(f"{old_path}/claim", headers=former_headers).status_code == 200
+    assert client.post(
+        f"{old_path}/messages", json={"content": "Older message"}, headers=former_headers
+    ).status_code == 201
+    assert client.post(f"{old_path}/change-doctor", headers=former_headers).status_code == 403
+
+    with (
+        client.websocket_connect(f"/api/v1/ws/consultations?token={_make_token(patient)}") as patient_ws,
+        client.websocket_connect(f"/api/v1/ws/consultations?token={_make_token(former)}") as former_ws,
+        client.websocket_connect(f"/api/v1/ws/consultations?token={_make_token(next_doctor)}") as next_ws,
+    ):
+        changed = client.post(f"{old_path}/change-doctor", headers=patient_headers)
+        assert changed.status_code == 200
+        new_id = changed.json()["id"]
+        new_path = f"{base}/{new_id}"
+        assert changed.json()["previous_thread_id"] == old_id
+        assert new_id != old_id
+        assert patient_ws.receive_json()["payload"]["thread"]["id"] == new_id
+        assert former_ws.receive_json()["payload"] == {"previous_thread_id": old_id, "thread": None}
+        queue_event = next_ws.receive_json()
+        assert queue_event["event"] == "queue_alert"
+        assert queue_event["payload"]["thread"]["patient_id"] is None
+        assert queue_event["payload"]["message"] is None
+        assert client.post(f"{old_path}/change-doctor", headers=patient_headers).json()["id"] == new_id
+
+        assert client.get(f"{base}?scope=queue", headers=former_headers).json()["items"] == []
+        assert client.post(f"{new_path}/claim", headers=former_headers).status_code == 409
+        assert client.post(f"{old_path}/messages", json={"content": "Late message"}, headers=former_headers).status_code == 409
+        assert client.get(f"{new_path}/messages", headers=next_headers).status_code == 403
+        assert client.post(
+            f"{new_path}/messages",
+            json={"content": "Test reduced movement", "priority_topic": "reduced_fetal_movement"},
+            headers=patient_headers,
+        ).status_code == 201
+        assert patient_ws.receive_json()["event"] == "new_message"
+        queue_update = next_ws.receive_json()
+        assert queue_update["event"] == "queue_alert"
+        assert queue_update["payload"]["thread"]["priority"] == 2
+        assert queue_update["payload"]["thread"]["last_message_preview"] is None
+        assert queue_update["payload"]["message"] is None
+
+        assert client.post(f"{new_path}/claim", headers=next_headers).status_code == 200
+        claim_event = patient_ws.receive_json()
+        assert claim_event["event"] == "thread_claimed"
+        assert claim_event["payload"]["assigned_doctor_id"] == str(next_doctor.id)
+        former_ws.send_json({"event": "ping", "payload": {"timestamp": "after-handoff"}})
+        assert former_ws.receive_json()["event"] == "pong"
+        assert client.get(f"{new_path}/messages", headers=former_headers).status_code == 403
+        new_history = client.get(f"{new_path}/messages", headers=next_headers).json()["items"]
+        assert [message["content"] for message in new_history] == ["Test reduced movement"]
+        old_history = client.get(f"{old_path}/messages", headers=former_headers).json()["items"]
+        assert [message["content"] for message in old_history] == ["Older message"]
+        assert client.patch(f"{old_path}/read", headers=patient_headers).json()["marked_count"] == 0
+
+    changes = db_session.query(AuditLog).filter_by(action="consultation_doctor_change").all()
+    assert [(entry.user_id, str(entry.target_id)) for entry in changes] == [(patient.id, old_id)]
 
 
 def test_messages_read_and_close_rest_flow(client, db_session):
@@ -352,6 +486,7 @@ def test_ws_ping_and_send_message_ack_and_realtime_delivery(client, db_session):
                     "thread_id": thread_id,
                     "message_type": "text",
                     "content": "Em gui bac si cau hoi qua WS.",
+                    "priority_topic": "bleeding_or_fluid",
                 },
             }
         )
@@ -365,12 +500,38 @@ def test_ws_ping_and_send_message_ack_and_realtime_delivery(client, db_session):
         events_by_name = {doc_event1["event"]: doc_event1, doc_event2["event"]: doc_event2}
         assert "new_message" in events_by_name
         assert events_by_name["new_message"]["payload"]["message"]["content"] == "Em gui bac si cau hoi qua WS."
+        assert events_by_name["new_message"]["payload"]["priority"] == 2
         assert "notification" in events_by_name
 
         # 3. Verify message is persisted in DB
         msgs = db_session.query(ConsultationMessage).filter(ConsultationMessage.thread_id == uuid.UUID(thread_id)).all()
         assert len(msgs) == 1
         assert msgs[0].content == "Em gui bac si cau hoi qua WS."
+
+    response = client.post(
+        f"/api/v1/consultations/threads/{thread_id}/messages",
+        json={"message_type": "text", "content": "Synthetic follow-up", "priority_topic": "abdominal_pain"},
+        headers=_auth_header(patient),
+    )
+    assert response.status_code == 201
+    threads = client.get("/api/v1/consultations/threads", headers=_auth_header(doctor)).json()["items"]
+    assert [(entry["id"], entry["priority"]) for entry in threads] == [(thread_id, 2)]
+
+
+def test_patient_rest_priority_is_visible_in_shared_queue(client, db_session):
+    patient = _create_user(db_session, "pregnant_woman", "Thai phu A")
+    doctor = _create_user(db_session, "doctor", "BS. Nguyen A")
+    thread = client.post("/api/v1/consultations/threads", json={}, headers=_auth_header(patient)).json()
+    assert thread["priority"] == 0
+
+    response = client.post(
+        f"/api/v1/consultations/threads/{thread['id']}/messages",
+        json={"message_type": "text", "content": "Synthetic question", "priority_topic": "swelling_or_blood_pressure"},
+        headers=_auth_header(patient),
+    )
+    assert response.status_code == 201
+    queue = client.get("/api/v1/consultations/threads?scope=queue", headers=_auth_header(doctor)).json()["items"]
+    assert [(entry["id"], entry["priority"]) for entry in queue] == [(thread["id"], 1)]
 
 
 def test_messages_before_id_pagination_has_more_true(client, db_session):

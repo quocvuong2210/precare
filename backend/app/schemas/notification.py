@@ -4,7 +4,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict
 
 
-NotificationType = Literal["checkup_reminder", "new_analysis", "system"]
+NotificationType = Literal["checkup_reminder", "new_analysis", "system", "consultation_message"]
 
 
 class NotificationResponse(BaseModel):

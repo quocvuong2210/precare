@@ -250,6 +250,7 @@ Endpoint dành cho màn hình chính của Mobile App và Dashboard Khám bệnh
         "patient_name": "Nguyễn Thị A",
         "patient_phone": "0912345678",
         "primary_doctor_name": "BS. Trần Văn B",
+        "primary_doctor_id": "d15c7a32-1e44-4829-9e88-4c123d567890",
         "edd": "2027-03-08",
         "status": "active",
         "current_gestational_age_formatted": "19w6d",
@@ -284,6 +285,7 @@ Endpoint dành cho màn hình chính của Mobile App và Dashboard Khám bệnh
 }
 ```
 - **Xử lý:** Khi `recalculate_edd = true`, hệ thống chạy lại bộ quy tắc lâm sàng ACOG để chuẩn hóa lại `edd` và cập nhật cơ sở dữ liệu.
+- Để chỉ đổi bác sĩ phụ trách, gửi `primary_doctor_id`. Dữ liệu xác định ngày dự sinh sử dụng giá trị đang lưu. Danh sách hồ sơ trả `primary_doctor_id` dưới dạng UUID hoặc `null` cho hồ sơ chưa có bác sĩ phụ trách.
 
 ---
 

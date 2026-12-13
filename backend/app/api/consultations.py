@@ -47,6 +47,7 @@ from app.services.consultation_service import (
     ConsultationThreadNotClaimedError,
     ConsultationValidationError,
     authorize_typing_targets,
+    build_queue_thread_response,
     build_message_response,
     build_thread_response,
     build_thread_responses,
@@ -56,10 +57,12 @@ from app.services.consultation_service import (
     get_or_create_patient_thread,
     get_thread_list_counts,
     get_user_by_id,
+    list_handoff_history,
     list_messages,
     list_threads_for_user,
     mark_thread_read,
-    release_thread,
+    get_previous_doctor_id,
+    handoff_thread,
     upload_thread_attachment,
 )
 from app.services.ws_manager import ws_manager
@@ -138,34 +141,21 @@ async def _publish_message_events(
     if thread.assigned_doctor_id is not None:
         target_user_ids.append(str(thread.assigned_doctor_id))
 
-    target_roles = (
-        ["doctor"]
-        if thread.status == "waiting" and thread.assigned_doctor_id is None
-        else []
-    )
-
     await ws_manager.publish_event(
         event_type="new_message",
         target_user_ids=target_user_ids,
-        target_roles=target_roles,
         payload={
             "message": msg_resp.model_dump(mode="json"),
             "thread_id": str(thread.id),
+            "priority": thread.priority,
             "patient_unread_count": thread.patient_unread_count,
             "doctor_unread_count": thread.doctor_unread_count,
         },
     )
 
     if thread.status == "waiting" and msg_resp.sender_role == "patient":
-        thread_resp = build_thread_response(db, thread)
-        await ws_manager.publish_event(
-            event_type="queue_alert",
-            target_roles=["doctor"],
-            payload={
-                "thread": thread_resp.model_dump(mode="json"),
-                "message": msg_resp.model_dump(mode="json"),
-            },
-        )
+        await _publish_queue_alert(db, thread)
+        return
 
     if msg_resp.sender_role == "patient":
         notif_targets = (
@@ -173,26 +163,52 @@ async def _publish_message_events(
             if thread.assigned_doctor_id is not None
             else []
         )
-        notif_roles = ["doctor"] if thread.assigned_doctor_id is None else []
         notif_title = "Tin nhắn tư vấn mới"
     else:
         notif_targets = [str(thread.patient_id)]
-        notif_roles = []
         notif_title = "Phản hồi từ bác sĩ"
 
     await ws_manager.publish_event(
         event_type="notification",
         target_user_ids=notif_targets,
-        target_roles=notif_roles,
         payload={
             "id": str(uuid.uuid4()),
             "type": "consultation_message",
             "title": notif_title,
-            "content": msg_resp.content or "[Đính kèm]",
+            "content": "Bạn có tin nhắn tư vấn mới.",
             "thread_id": str(thread.id),
             "created_at": msg_resp.created_at.isoformat(),
         },
     )
+
+
+async def _publish_queue_alert(db: Session, thread: ConsultationThread) -> None:
+    former_doctor_id = get_previous_doctor_id(db, thread)
+    await ws_manager.publish_event(
+        event_type="queue_alert",
+        target_roles=["doctor"],
+        excluded_user_ids=[str(former_doctor_id)] if former_doctor_id else None,
+        payload={"thread": build_queue_thread_response(thread).model_dump(mode="json"), "message": None},
+    )
+
+
+async def _publish_handoff(db: Session, successor: ConsultationThread, previous_thread_id: UUID) -> None:
+    await ws_manager.publish_event(
+        event_type="thread_handoff",
+        target_user_ids=[str(successor.patient_id)],
+        payload={
+            "previous_thread_id": str(previous_thread_id),
+            "thread": build_thread_response(db, successor).model_dump(mode="json"),
+        },
+    )
+    former_doctor_id = get_previous_doctor_id(db, successor)
+    if former_doctor_id:
+        await ws_manager.publish_event(
+            event_type="thread_handoff",
+            target_user_ids=[str(former_doctor_id)],
+            payload={"previous_thread_id": str(previous_thread_id), "thread": None},
+        )
+    await _publish_queue_alert(db, successor)
 
 
 async def _publish_mark_read_event(
@@ -253,7 +269,8 @@ async def _mark_read_and_broadcast(
 ) -> ConsultationMarkReadResponse:
     marked_count, thread = mark_thread_read(db=db, thread_id=thread_id, user=reader)
     read_at = thread.updated_at
-    await _publish_mark_read_event(thread, reader, marked_count, read_at)
+    if thread.status != "closed":
+        await _publish_mark_read_event(thread, reader, marked_count, read_at)
     return ConsultationMarkReadResponse(
         thread_id=thread_id,
         marked_count=marked_count,
@@ -286,7 +303,7 @@ def get_consultation_threads(
     except ConsultationError as exc:
         _raise_http_error(exc)
 
-    items = build_thread_responses(db, threads)
+    items = build_thread_responses(db, threads, redact_waiting=current_user.role == "doctor")
     queue_count, unread_total = get_thread_list_counts(db, current_user)
     return ConsultationThreadListResponse(
         items=items,
@@ -322,14 +339,7 @@ async def create_or_get_consultation_thread(
     else:
         response.status_code = status.HTTP_201_CREATED
         if thread.status == "waiting":
-            await ws_manager.publish_event(
-                event_type="queue_alert",
-                target_roles=["doctor"],
-                payload={
-                    "thread": thread_resp.model_dump(mode="json"),
-                    "message": None,
-                },
-            )
+            await _publish_queue_alert(db, thread)
     return thread_resp
 
 
@@ -348,16 +358,22 @@ async def claim_consultation_thread(
         _raise_http_error(exc)
 
     thread_resp = build_thread_response(db, thread)
+    former_doctor_id = get_previous_doctor_id(db, thread)
     await ws_manager.publish_event(
         event_type="thread_claimed",
         target_user_ids=[str(thread.patient_id)],
-        target_roles=["doctor"],
         payload={
             "thread_id": str(thread.id),
             "assigned_doctor_id": str(thread.assigned_doctor_id),
             "assigned_doctor_name": thread_resp.assigned_doctor_name or "",
             "status": "active",
         },
+    )
+    await ws_manager.publish_event(
+        event_type="thread_claimed",
+        target_roles=["doctor"],
+        excluded_user_ids=[str(former_doctor_id)] if former_doctor_id else None,
+        payload={"thread_id": str(thread.id), "assigned_doctor_id": None, "assigned_doctor_name": None, "status": "active"},
     )
     return thread_resp
 
@@ -372,20 +388,28 @@ async def release_consultation_thread(
     current_user: User = Depends(get_current_user),
 ):
     try:
-        thread = release_thread(db=db, thread_id=thread_id, doctor=current_user)
+        previous, successor, changed = handoff_thread(db=db, thread_id=thread_id, user=current_user, patient_requested=False)
     except ConsultationError as exc:
         _raise_http_error(exc)
 
-    thread_resp = build_thread_response(db, thread)
-    await ws_manager.publish_event(
-        event_type="queue_alert",
-        target_roles=["doctor"],
-        payload={
-            "thread": thread_resp.model_dump(mode="json"),
-            "message": None,
-        },
-    )
-    return thread_resp
+    if changed:
+        await _publish_handoff(db, successor, thread_id)
+    return build_thread_response(db, previous)
+
+
+@router.post("/consultations/threads/{thread_id}/change-doctor", response_model=ConsultationThreadResponse)
+async def change_consultation_doctor(
+    thread_id: UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    try:
+        _, thread, changed = handoff_thread(db=db, thread_id=thread_id, user=current_user, patient_requested=True)
+    except ConsultationError as exc:
+        _raise_http_error(exc)
+    if changed:
+        await _publish_handoff(db, thread, thread_id)
+    return build_thread_response(db, thread)
 
 
 @router.post(
@@ -431,6 +455,33 @@ def get_consultation_messages(
 
     items = [build_message_response(m) for m in rows]
     return ConsultationMessageListResponse(items=items, total=total, has_more=has_more)
+
+
+@router.get(
+    "/consultations/threads/{thread_id}/handoff-history",
+    response_model=ConsultationMessageListResponse,
+)
+def get_consultation_handoff_history(
+    thread_id: UUID,
+    response: Response,
+    limit: int = Query(default=50, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    try:
+        rows, total, has_more = list_handoff_history(
+            db=db, thread_id=thread_id, user=current_user, limit=limit, offset=offset
+        )
+    except ConsultationError as exc:
+        _raise_http_error(exc)
+
+    response.headers["Cache-Control"] = "no-store"
+    return ConsultationMessageListResponse(
+        items=[build_message_response(message) for message in rows],
+        total=total,
+        has_more=has_more,
+    )
 
 
 @router.post(
@@ -587,6 +638,7 @@ async def consultations_websocket(
                         content=payload.get("content"),
                         attachment_object_key=payload.get("attachment_object_key"),
                         biometric_snapshot=payload.get("biometric_snapshot"),
+                        priority_topic=payload.get("priority_topic"),
                     )
                 except (ValueError, ValidationError):
                     await _send_ws_error(

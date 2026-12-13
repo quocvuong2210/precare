@@ -359,6 +359,7 @@ def list_pregnancy_profiles(
                 patient_id=p.patient_id,
                 patient_name=p.patient.full_name if p.patient else "",
                 patient_phone=p.patient.phone_number if p.patient else None,
+                primary_doctor_id=p.primary_doctor_id,
                 primary_doctor_name=p.primary_doctor.full_name if p.primary_doctor else None,
                 edd=p.edd,
                 status=p.status,

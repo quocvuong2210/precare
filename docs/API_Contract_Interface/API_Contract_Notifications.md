@@ -35,7 +35,7 @@
   "unread_count": 3
 }
 ```
-- **Giá trị `type` hợp lệ:** `"checkup_reminder" | "new_analysis" | "system"`
+- **Giá trị `type` hợp lệ:** `"checkup_reminder" | "new_analysis" | "system" | "consultation_message"`
 
 ---
 

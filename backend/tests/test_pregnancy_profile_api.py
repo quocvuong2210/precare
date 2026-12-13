@@ -4,6 +4,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 import pytest
 from fastapi import HTTPException
+from pydantic import ValidationError
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.dialects.sqlite.base import SQLiteTypeCompiler
@@ -363,6 +364,33 @@ def test_update_pregnancy_profile(db_session, sample_users):
     assert updated.data.lmp == new_lmp
     assert updated.data.edd == new_lmp + timedelta(days=280)
     assert updated.data.current_gestational_age.days == 70
+
+
+def test_update_only_primary_doctor_with_historical_edd(db_session, sample_users):
+    doctor = sample_users["doctor"]
+    previous_edd = date.today() - timedelta(days=18)
+    profile = PregnancyProfile(patient_id=sample_users["patient1"].id, edd=previous_edd)
+    db_session.add(profile)
+    db_session.commit()
+
+    with pytest.raises(ValidationError, match="Ngày dự sinh"):
+        UpdatePregnancyProfileRequest(primary_doctor_id=doctor.id, override_edd=previous_edd)
+
+    result = update_pregnancy_profile(
+        profile_id=profile.id,
+        payload=UpdatePregnancyProfileRequest(primary_doctor_id=doctor.id),
+        request=None,
+        db=db_session,
+        current_user=doctor,
+    )
+    assert result.data.primary_doctor_id == doctor.id
+    assert result.data.edd == previous_edd
+
+    listed = list_pregnancy_profiles(
+        page=1, page_size=10, status=None, search=None, doctor_id=None,
+        db=db_session, current_user=doctor,
+    )
+    assert listed.data.items[0].primary_doctor_id == doctor.id
 
 
 # ==============================================================================

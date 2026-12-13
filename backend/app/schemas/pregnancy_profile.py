@@ -258,6 +258,7 @@ class PregnancyProfileListItemContract(BaseModel):
     patient_id: UUID
     patient_name: str
     patient_phone: Optional[str] = None
+    primary_doctor_id: Optional[UUID] = None
     primary_doctor_name: Optional[str] = None
     edd: date
     status: str

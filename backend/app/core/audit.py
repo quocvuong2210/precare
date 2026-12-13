@@ -10,7 +10,9 @@ def log_audit_event(
     action: str,
     target_table: str,
     target_id: uuid.UUID,
-    request: Optional[Request] = None
+    request: Optional[Request] = None,
+    *,
+    commit: bool = True,
 ):
     ip_address = request.client.host if request and request.client else "127.0.0.1"
     user_agent = request.headers.get("user-agent", "system") if request else "system"
@@ -24,4 +26,5 @@ def log_audit_event(
         user_agent=user_agent
     )
     db.add(audit_entry)
-    db.commit()
+    if commit:
+        db.commit()

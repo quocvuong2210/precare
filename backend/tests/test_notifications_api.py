@@ -136,3 +136,24 @@ def test_notification_api_handlers_and_ownership(db_session):
 
     res_after = get_notifications(unread_only=False, limit=30, offset=0, db=db_session, current_user=doc1)
     assert res_after.unread_count == 0
+
+
+def test_patient_can_list_and_read_consultation_notification(db_session):
+    patient = _create_user(db_session, role="pregnant_woman")
+    notification = create_notification(
+        db_session,
+        user_id=patient.id,
+        title="Phản hồi từ bác sĩ",
+        content="Bác sĩ đã phản hồi tin nhắn tư vấn của bạn.",
+        notification_type="consultation_message",
+        commit=True,
+    )
+    assert notification is not None
+
+    response = get_notifications(unread_only=False, limit=30, offset=0, db=db_session, current_user=patient)
+    assert response.unread_count == 1
+    assert [(item.id, item.type) for item in response.items] == [(notification.id, "consultation_message")]
+
+    updated = read_notification(notification_id=notification.id, db=db_session, current_user=patient)
+    assert updated.is_read is True
+    assert updated.type == "consultation_message"

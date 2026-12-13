@@ -39,6 +39,8 @@ class ConsultationThread(Base):
         index=True,
     )
     status = Column(String(30), default="waiting", nullable=False)
+    priority = Column(Integer, nullable=False, default=0, server_default="0")
+    previous_thread_id = Column(UUID(as_uuid=True), ForeignKey("consultation_threads.id"), unique=True)
     subject = Column(String(255), nullable=True)
     last_message_at = Column(
         DateTime(timezone=True), default=datetime.utcnow, nullable=False, index=True
@@ -72,6 +74,7 @@ class ConsultationThread(Base):
             "status IN ('waiting', 'active', 'closed')",
             name="chk_consultation_thread_status",
         ),
+        CheckConstraint("priority BETWEEN 0 AND 2", name="chk_consultation_thread_priority"),
         CheckConstraint(
             "patient_unread_count >= 0",
             name="chk_patient_unread_non_negative",
