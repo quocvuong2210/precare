@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
   ClipboardList,
-  HeartPulse,
   LayoutDashboard,
   Loader2,
   LogOut,
@@ -17,6 +16,7 @@ import { AdminAssignments } from '../../pages/admin/AdminAssignments';
 import { AdminAuditLogs } from '../../pages/admin/AdminAuditLogs';
 import { DeletionRequestsReview } from '../DeletionRequestsReview';
 import { NotificationBell } from '../NotificationBell';
+import precareIcon from '../../assets/precare-icon.png';
 
 interface AdminWorkspaceProps {
   storedUser: {
@@ -124,9 +124,11 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
             className="flex items-center gap-3 cursor-pointer select-none"
             onClick={() => navigateTab('overview')}
           >
-            <div className="w-10 h-10 rounded-xl bg-[#0F766E] flex items-center justify-center text-white shadow-sm">
-              <HeartPulse className="w-6 h-6 stroke-[2.2]" />
-            </div>
+            <img
+              src={precareIcon}
+              alt="PreCare Logo"
+              className="w-10 h-10 rounded-xl object-contain shrink-0 drop-shadow-xs"
+            />
             <div>
               <div className="text-xl font-bold text-slate-800 tracking-tight leading-tight">PreCare</div>
               <div className="text-[10px] font-bold tracking-wider text-teal-700 uppercase">ADMIN PORTAL</div>
