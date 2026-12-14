@@ -32,7 +32,7 @@ const envSiteKey = (import.meta as any).env?.VITE_RECAPTCHA_SITE_KEY;
 const SITE_KEY =
   envSiteKey && envSiteKey !== '6Lcd1u0tAAAAADpcltc_RK3NClzFw1CrpQW1cd_C'
     ? envSiteKey
-    : '6LeIxAcTAAAAAJcZVRqyHh71UMIEGNQ_MXjiZKhI';
+    : '6LdzD0cuAAAAABwdtY6IMdEx1XJDTmj9iGXYtY7m';
 
 export const Login: React.FC<LoginProps> = ({
   onSuccess,
