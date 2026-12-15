@@ -1259,7 +1259,7 @@ export async function fetchCheckupHistoryFromDB(
 }
 
 export type GrowthMetric = 'efw' | 'bpd' | 'hc' | 'ac' | 'fl';
-export type GrowthStandard = 'intergrowth_21st' | 'hadlock';
+export type GrowthStandard = 'intergrowth_21st' | 'hadlock' | 'who_2017';
 export type GrowthUnit = 'g' | 'mm';
 export type ClinicalWarningLevel = 'green' | 'yellow' | 'red';
 
@@ -1268,9 +1268,9 @@ export interface GrowthReferencePoint {
   metric: GrowthMetric;
   ga_days: number;
   unit: GrowthUnit;
-  l_value: number;
-  m_value: number;
-  s_value: number;
+  l_value: number | null;
+  m_value: number | null;
+  s_value: number | null;
   p3: number;
   p10: number;
   p50: number;

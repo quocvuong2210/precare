@@ -1,14 +1,15 @@
 export type BiometricMetric = 'crl' | 'bpd' | 'hc' | 'ac' | 'fl' | 'efw';
 export type GrowthStandard = 'intergrowth_21st' | 'hadlock';
+export type GrowthReferenceStandard = GrowthStandard | 'who_2017';
 
 export interface GrowthReferencePoint {
   id: string;
-  standard: GrowthStandard | string;
+  standard: GrowthReferenceStandard;
   metric: BiometricMetric | string;
   ga_days: number;
-  l_value: number;
-  m_value: number;
-  s_value: number;
+  l_value: number | null;
+  m_value: number | null;
+  s_value: number | null;
   p3: number;
   p10: number;
   p50: number;
@@ -53,7 +54,7 @@ export interface TrajectoryResponse {
   pregnancy_profile_id: string;
   patient_id: string;
   metric: BiometricMetric;
-  standard: GrowthStandard;
+  standard: GrowthReferenceStandard;
   unit: string;
   lms_version: string;
   measurements: TrajectoryPoint[];

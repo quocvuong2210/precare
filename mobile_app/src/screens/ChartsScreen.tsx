@@ -13,11 +13,11 @@ import { colors } from '../theme/colors';
 import {
   fetchCheckupHistoryFromDB,
   fetchClinicalRuleResults,
-  fetchGrowthReferenceCurve,
   fetchPregnancyProfileFromDB,
   fetchPregnancyTrajectory,
   type CheckupRecordFromDB,
   type ClinicalRuleResult,
+  type ClinicalWarningLevel,
   type GrowthMetric,
   type GrowthReferencePoint,
   type PregnancyTrajectory,
@@ -27,12 +27,17 @@ import {
   formatGrowthAge,
   formatGrowthValue,
   getClinicalResult,
-  getGrowthHorizon,
+  GROWTH_CHART_STANDARD,
   getGrowthMeasurements,
   getGrowthPosition,
-  getGrowthWarningLevel,
+  getGrowthTimeline,
+  getGrowthViewport,
+  getSharedReferenceDays,
+  getSharedReferenceWindow,
+  getGrowthMeasurementLevel,
+  getGrowthReviewLevel,
   getVerifiedTrajectoryDetails,
-  selectGrowthReferences,
+  indexGrowthReference,
 } from '../utils/fetalGrowth';
 
 const METRICS = [
@@ -57,14 +62,7 @@ type ReferenceData = RemoteData<{
 }>;
 const EMPTY_CLINICAL_RESULTS: readonly ClinicalRuleResult[] = [];
 
-const INTERGROWTH_TABLE_ROOT = 'https://intergrowth21.com/sites/default/files/2023-01/';
-const INTERGROWTH_TABLES: Record<GrowthMetric, string> = {
-  efw: 'grow_efw_ct_table_values.pdf',
-  bpd: 'grow_fetal-ct_bpd_table.pdf',
-  hc: 'grow_fetal-ct_hc_table.pdf',
-  ac: 'grow_fetal-ct_ac_table.pdf',
-  fl: 'grow_fetal-ct_fl_table.pdf',
-};
+const WHO_TABLES_URL = 'https://doi.org/10.1371/journal.pmed.1002220';
 
 const REFERENCES = [
   { title: 'ISUOG (2019)', vi: 'Hướng dẫn đọc sinh trắc và tăng trưởng theo tuổi thai', en: 'Guidance on fetal biometry and growth', url: 'https://doi.org/10.1002/uog.20272' },
@@ -75,21 +73,6 @@ const REFERENCES = [
   { title: 'Cole và Green (1992)', vi: 'Phương pháp LMS để tính đường phân vị', en: 'The LMS method for centile curves', url: 'https://pubmed.ncbi.nlm.nih.gov/1518992/' },
   { title: 'NIST', vi: 'Mốc z của phân phối chuẩn cho P5 và P95', en: 'Standard normal z-scores for P5 and P95', url: 'https://www.itl.nist.gov/div898/handbook/eda/section3/eda3671.htm' },
 ] as const;
-
-const CLINICAL_COPY = {
-  red: {
-    vi: { title: 'Cần bác sĩ xem sớm', body: 'Chỉ số hiện tại cần bác sĩ chuyên khoa xem sớm để tư vấn và theo dõi sát hơn cho mẹ và bé.' },
-    en: { title: 'Needs prompt clinical review', body: 'This measurement should be reviewed promptly by your doctor for closer follow-up.' },
-  },
-  yellow: {
-    vi: { title: 'Cần theo dõi thêm', body: 'Chỉ số hiện tại có chênh lệch nhẹ so với mức phổ biến. Mẹ hãy trao đổi thêm với bác sĩ khi khám.' },
-    en: { title: 'Needs follow-up', body: 'This measurement differs slightly from the typical range. Discuss it at your next visit.' },
-  },
-  green: {
-    vi: { title: 'Theo dõi định kỳ', body: 'Chỉ số hiện tại đang trong mức cần tiếp tục theo dõi cùng bác sĩ ở lần khám định kỳ.' },
-    en: { title: 'Routine follow-up', body: 'Current measurement is within the expected range for routine checkup follow-up.' },
-  },
-};
 
 const METRIC_GUIDE: Record<GrowthMetric, {
   vi: { cardTitle: string; summary: string; chartHint: string; modalTitle: string; whatTitle: string; whatBody: string };
@@ -198,6 +181,7 @@ export default function ChartsScreen({ navigation }: BottomTabScreenProps<MainTa
   const [references, setReferences] = useState<Partial<Record<GrowthMetric, ReferenceData>>>({});
   const [metricId, setMetricId] = useState<GrowthMetric | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [zoom, setZoom] = useState(1);
   const [showInfo, setShowInfo] = useState(false);
   const [showSources, setShowSources] = useState(false);
   const [sourceLinkError, setSourceLinkError] = useState(false);
@@ -254,109 +238,155 @@ export default function ChartsScreen({ navigation }: BottomTabScreenProps<MainTa
     return () => { active = false; };
   }, [refreshKey]));
 
-  const series = useMemo(() => {
+  const { series, visits } = useMemo(() => {
     const checkups = data.status === 'ready' ? data.checkups : [];
-    return METRICS.map((metric) => ({ metric, points: getGrowthMeasurements(checkups, metric.id) }));
+    const series = METRICS.map((metric) => ({ metric, points: getGrowthMeasurements(checkups, metric.id) }));
+    const plottedCheckups = new Set(series.flatMap(({ points }) => points.map(({ id }) => id)));
+    const visits = checkups
+      .filter(({ id }) => plottedCheckups.has(id))
+      .sort((a, b) => a.checkup_date.localeCompare(b.checkup_date) || a.created_at.localeCompare(b.created_at))
+      .map((visit) => ({ id: visit.id, date: visit.checkup_date, gaDays: visit.gestational_age.days }));
+    return { series, visits };
   }, [data]);
   const current = series.find(({ metric }) => metric.id === metricId)
     ?? series.find(({ points }) => points.length > 0)
     ?? series[0];
   const { metric, points } = current;
-  const selectedIndex = points.findIndex(({ id }) => id === selectedId);
-  const index = selectedIndex >= 0 ? selectedIndex : points.length - 1;
-  const selected = points[index];
-  const hasMeasurements = points.length > 0;
+  const selectedIndex = visits.findIndex(({ id }) => id === selectedId);
+  const index = selectedIndex >= 0 ? selectedIndex : visits.length - 1;
+  const selectedVisit = visits[index];
+  const selected = points.find(({ id }) => id === selectedVisit?.id);
+  const hasVisits = visits.length > 0;
+  const timeline = getGrowthTimeline(data.status === 'ready' ? data.currentGaDays : undefined, visits);
+  const throughGaDays = Math.max(timeline.throughGaDays, selectedVisit?.gaDays ?? 0);
+  const sharedReferenceDays = useMemo(() => {
+    const curves = METRICS.flatMap(({ id }) => {
+      const reference = references[id];
+      return reference?.status === 'ready' ? [reference.value.references] : [];
+    });
+    return getSharedReferenceDays(curves.length === METRICS.length ? curves : []);
+  }, [references]);
+  const referenceWindow = getSharedReferenceWindow(sharedReferenceDays, selectedVisit?.gaDays, throughGaDays);
+  const comparison = visits.reduce((window, visit) => ({
+    startDay: Math.min(window.startDay, visit.gaDays),
+    endDay: Math.max(window.endDay, visit.gaDays),
+  }), referenceWindow ?? timeline);
+  const viewport = getGrowthViewport(
+    comparison.startDay, comparison.endDay, selectedVisit?.gaDays ?? comparison.endDay, zoom,
+  );
   const reference = references[metric.id];
   const profileId = data.status === 'ready' ? data.profileId : undefined;
 
   useEffect(() => {
-    if (!profileId || !hasMeasurements || reference) return;
+    if (!profileId || !hasVisits) return;
     let active = true;
     const load = async () => {
-      const preferredTrajectory = await fetchPregnancyTrajectory(profileId, metric.id).catch(() => null);
-      if (!active) return;
-      const [preferred, fallback] = await Promise.all([
-        preferredTrajectory ? {
-          standard: preferredTrajectory.standard,
-          metric: preferredTrajectory.metric,
-          unit: preferredTrajectory.unit,
-          version: preferredTrajectory.lms_version,
-          points: preferredTrajectory.lms_curve,
-        } : fetchGrowthReferenceCurve('intergrowth_21st', metric.id),
-        fetchGrowthReferenceCurve('hadlock', metric.id, preferredTrajectory?.lms_version).catch(() => null),
-      ]);
-      if (!active) return;
-
-      const references = selectGrowthReferences(metric.id, points, preferred, fallback);
-      const standard = references.values().next().value?.standard;
-      const trajectory = standard === 'hadlock' && preferredTrajectory
-        ? await fetchPregnancyTrajectory(profileId, metric.id, standard, preferredTrajectory.lms_version).catch(() => null)
-        : preferredTrajectory;
-      if (active) setReferences((current) => ({ ...current, [metric.id]: { status: 'ready', value: { references, trajectory } } }));
+      const loaded = await Promise.all(METRICS.map(async ({ id }): Promise<[GrowthMetric, ReferenceData]> => {
+        try {
+          const trajectory = await fetchPregnancyTrajectory(profileId, id, GROWTH_CHART_STANDARD);
+          const references = indexGrowthReference(id, trajectory && {
+            standard: trajectory.standard,
+            metric: trajectory.metric,
+            unit: trajectory.unit,
+            version: trajectory.lms_version,
+            points: trajectory.lms_curve,
+          });
+          return [id, { status: 'ready', value: { references, trajectory } }];
+        } catch {
+          return [id, { status: 'error' }];
+        }
+      }));
+      if (active) setReferences(Object.fromEntries(loaded));
     };
-    void load().catch(() => {
-      if (active) setReferences((current) => ({ ...current, [metric.id]: { status: 'error' } }));
-    });
+    void load();
     return () => { active = false; };
-  }, [profileId, hasMeasurements, metric.id, points, reference, refreshKey]);
+  }, [profileId, hasVisits, refreshKey]);
 
   const chartReference = reference?.status === 'ready' ? reference.value : undefined;
   const curve = chartReference?.references;
   const trajectory = chartReference?.trajectory;
-  const trajectoryByCheckup = useMemo(() => {
-    const details = new Map<string, NonNullable<ReturnType<typeof getVerifiedTrajectoryDetails>>>();
-    if (!trajectory || !curve) return details;
-    for (const point of points) {
-      const detail = getVerifiedTrajectoryDetails(trajectory, point, points, curve);
-      if (detail) details.set(point.id, detail);
-    }
-    return details;
-  }, [trajectory, points, curve]);
-  const dropCheckups = useMemo(() => new Set(
-    [...trajectoryByCheckup].filter(([, detail]) => detail.dropAlert).map(([id]) => id),
-  ), [trajectoryByCheckup]);
-  const selectedTrajectory = selected && trajectoryByCheckup.get(selected.id);
-  const throughGaDays = getGrowthHorizon(data.status === 'ready' ? data.currentGaDays : undefined, points);
+  const selectedTrajectory = selected && trajectory && curve
+    ? getVerifiedTrajectoryDetails(trajectory, selected, points, curve)
+    : undefined;
   const band = selected && selected.gaDays <= throughGaDays ? curve?.get(selected.gaDays) : undefined;
   const position = selected && band ? getGrowthPosition(selected.value, band) : undefined;
+  const amberRange = { background: theme.badgeWarnBg, text: theme.badgeWarnText };
+  const redRange = { background: theme.dangerBackground, text: theme.danger };
+  const selectedRange = position === 'below' ? amberRange
+    : position === 'above' ? redRange
+    : { background: theme.tealSoft, text: theme.tealText };
   const clinicalResults = clinical.status === 'ready' ? clinical.value : EMPTY_CLINICAL_RESULTS;
   const savedResult = selected && getClinicalResult(clinicalResults, selected);
   const savedLevel = savedResult?.warning_level;
-  const hasEvaluatedBiometrics = savedResult && METRICS.some(({ id }) => Number.isFinite(savedResult[`${id}_percentile`]));
-  const validSavedLevel = savedLevel === 'green' && !hasEvaluatedBiometrics ? undefined : savedLevel;
-  const warningLevel = getGrowthWarningLevel(position, validSavedLevel, Boolean(band && selectedTrajectory?.dropAlert));
+  const measurementLevel = getGrowthMeasurementLevel(position);
+  const drop = selectedTrajectory?.dropAlert ? selectedTrajectory : undefined;
+  const reviewLevel = getGrowthReviewLevel(savedLevel, Boolean(drop));
   const isDark = preferences.darkMode;
-  const warningPalette = warningLevel === 'red'
-    ? {
-        bg: isDark ? '#2D171B' : '#FEF2F2',
-        border: isDark ? '#6E2B33' : '#FECACA',
-        iconBg: isDark ? '#452026' : '#FEE2E2',
-        text: isDark ? '#FCA5A5' : '#B91C1C',
-      }
-    : warningLevel === 'yellow'
-      ? {
-          bg: isDark ? '#2B2212' : '#FFFBEB',
-          border: isDark ? '#5E461D' : '#FDE68A',
-          iconBg: isDark ? '#3F3116' : '#FEF3C7',
-          text: isDark ? '#FCD34D' : '#92400E',
-        }
-      : warningLevel === 'green'
-        ? {
-            bg: isDark ? '#102A23' : '#ECFDF5',
-            border: isDark ? '#1E5242' : '#A7F3D0',
-            iconBg: isDark ? '#173E33' : '#D1FAE5',
-            text: isDark ? '#6EE7B7' : '#047857',
-          }
-        : undefined;
-  const warningStyle = warningPalette
-    ? { backgroundColor: warningPalette.bg, borderColor: warningPalette.border }
-    : undefined;
-  const warningColor = warningPalette ? warningPalette.text : theme.text;
-  const warningIconBg = warningPalette ? warningPalette.iconBg : theme.tealSoft;
-  const warningCopy = warningLevel && CLINICAL_COPY[warningLevel][language];
+  const noticePalettes = {
+    red: {
+      bg: isDark ? '#2D171B' : '#FEF2F2', border: isDark ? '#6E2B33' : '#FECACA',
+      iconBg: isDark ? '#452026' : '#FEE2E2', text: isDark ? '#FCA5A5' : '#B91C1C',
+      icon: 'alert-circle-outline',
+    },
+    yellow: {
+      bg: isDark ? '#2B2212' : '#FFFBEB', border: isDark ? '#5E461D' : '#FDE68A',
+      iconBg: isDark ? '#3F3116' : '#FEF3C7', text: isDark ? '#FCD34D' : '#92400E',
+      icon: 'warning-outline',
+    },
+    green: {
+      bg: isDark ? '#102A23' : '#ECFDF5', border: isDark ? '#1E5242' : '#A7F3D0',
+      iconBg: isDark ? '#173E33' : '#D1FAE5', text: isDark ? '#6EE7B7' : '#047857',
+      icon: 'checkmark-circle-outline',
+    },
+  } as const;
+
+  const notices: { id: string; level: ClinicalWarningLevel; title: string; lines: string[] }[] = [];
+  if (measurementLevel && selected && band) {
+    const value = formatGrowthValue(selected.value, isEn);
+    const low = formatGrowthValue(band.p10, isEn);
+    const high = formatGrowthValue(band.p90, isEn);
+    notices.push({
+      id: 'measurement',
+      level: measurementLevel,
+      title: measurementLevel === 'green'
+        ? (isEn ? 'Within the reference range' : 'Trong khoảng tham chiếu')
+        : measurementLevel === 'yellow'
+          ? (isEn ? 'Below the reference range' : 'Dưới khoảng tham chiếu')
+          : (isEn ? 'Above the reference range' : 'Trên khoảng tham chiếu'),
+      lines: [isEn
+        ? `${value} ${metric.unit} · Reference at this gestational age: ${low}–${high} ${metric.unit}.`
+        : `${value} ${metric.unit} · Khoảng tham chiếu ở tuổi thai này từ ${low} đến ${high} ${metric.unit}.`],
+    });
+  }
+  if (reviewLevel) {
+    const lines = [];
+    if (drop && drop.deltaPercentile != null && drop.previousPercentile != null) {
+      const previous = formatGrowthValue(drop.previousPercentile, isEn);
+      const current = formatGrowthValue(drop.percentile, isEn);
+      const points = formatGrowthValue(Math.abs(drop.deltaPercentile), isEn);
+      lines.push(isEn
+        ? `The percentile fell ${points} points from P${previous} to P${current}. Share both scans with your care team.`
+        : `Bách phân vị giảm ${points} điểm, từ P${previous} xuống P${current}. Mẹ hãy trao đổi với bác sĩ về hai lần siêu âm này.`);
+    }
+    if (savedLevel === 'red' || savedLevel === 'yellow') {
+      lines.push(savedLevel === 'red'
+        ? (isEn ? 'The saved assessment for this visit needs prompt clinical review.' : 'Đánh giá đã lưu cho lần khám này cần được bác sĩ xem sớm.')
+        : (isEn ? 'The saved assessment for this visit recommends further follow-up.' : 'Đánh giá đã lưu cho lần khám này đề nghị theo dõi thêm.'));
+    }
+    notices.push({
+      id: 'review',
+      level: reviewLevel,
+      title: reviewLevel === 'red'
+        ? (isEn ? 'Visit needs prompt review' : 'Lần khám cần được xem sớm')
+        : drop
+          ? (isEn ? 'Growth trend needs follow-up' : 'Xu hướng tăng trưởng cần theo dõi')
+          : (isEn ? 'Visit needs follow-up' : 'Lần khám cần theo dõi thêm'),
+      lines,
+    });
+  }
   const pending = data.status === 'ready' && data.checkups.some(({ biometric_data, checkup_date }) =>
     biometric_data?.status === 'pending_verification' && typeof biometric_data[metric.id] === 'number'
-    && (!selected || checkup_date >= selected.date),
+    && (!selectedVisit || checkup_date >= selectedVisit.date),
   );
 
   const titleStyle = [styles.title, fontStyle(16, { lineHeight: 22, min: 14, max: 20 }), { color: theme.text }];
@@ -368,12 +398,6 @@ export default function ChartsScreen({ navigation }: BottomTabScreenProps<MainTa
     setClinical({ status: 'loading' });
     setReferences({});
     setRefreshKey((key) => key + 1);
-  };
-
-  const selectMetric = (nextMetric: GrowthMetric) => {
-    const nextPoints = series.find((entry) => entry.metric.id === nextMetric)?.points;
-    setSelectedId(nextPoints?.some(({ id }) => id === selected?.id) ? selected.id : null);
-    setMetricId(nextMetric);
   };
 
   return (
@@ -406,7 +430,7 @@ export default function ChartsScreen({ navigation }: BottomTabScreenProps<MainTa
                 accessibilityRole="button"
                 accessibilityLabel={item[language]}
                 accessibilityState={{ selected: isSelected }}
-                onPress={() => { if (!isSelected) selectMetric(item.id); }}
+                onPress={() => setMetricId(item.id)}
                 style={({ pressed }) => [
                   styles.metricButton,
                   {
@@ -452,7 +476,7 @@ export default function ChartsScreen({ navigation }: BottomTabScreenProps<MainTa
               </>
             )}
           </View>
-        ) : !selected ? (
+        ) : !selectedVisit ? (
           <View style={[cardStyle, styles.state]} accessibilityLiveRegion="polite">
             <Text style={titleStyle}>{isEn ? 'No confirmed measurements for this metric' : 'Chưa có số đo đã xác nhận cho chỉ số này'}</Text>
             <Text style={bodyStyle}>
@@ -470,18 +494,23 @@ export default function ChartsScreen({ navigation }: BottomTabScreenProps<MainTa
                     {METRIC_GUIDE[metric.id][language].cardTitle}
                   </Text>
                   <Text style={[fontStyle(30, { min: 25, max: 35 }), styles.value, { color: theme.text }]}>
-                    {formatGrowthValue(selected.value, isEn)} {metric.unit}
+                    {selected ? `${formatGrowthValue(selected.value, isEn)} ${metric.unit}` : '—'}
                   </Text>
                   <Text style={[fontStyle(13, { lineHeight: 19, min: 12, max: 16 }), { color: theme.muted }]}>
-                    {formatGrowthAge(selected.gaDays, isEn)} · {isEn ? 'Scan' : 'Siêu âm'} {formatIsoToDmy(selected.date)}
+                    {formatGrowthAge(selectedVisit.gaDays, isEn)} · {isEn ? 'Scan' : 'Siêu âm'} {formatIsoToDmy(selectedVisit.date)}
                   </Text>
-                  {points.length > 1 && (
+                  {!selected && (
+                    <Text style={bodyStyle}>
+                      {isEn ? 'No confirmed value for this metric at this scan.' : 'Lần siêu âm này chưa có số đo đã xác nhận cho chỉ số này.'}
+                    </Text>
+                  )}
+                  {visits.length > 1 && (
                     <View style={styles.visitControls}>
                       {([
                         { offset: -1, label: isEn ? 'Previous scan' : 'Lần siêu âm trước', icon: 'chevron-back' },
                         { offset: 1, label: isEn ? 'Next scan' : 'Lần siêu âm sau', icon: 'chevron-forward' },
                       ] as const).map(({ offset, label, icon }) => {
-                        const visit = points[index + offset];
+                        const visit = visits[index + offset];
                         return (
                           <Pressable
                             key={offset}
@@ -497,7 +526,7 @@ export default function ChartsScreen({ navigation }: BottomTabScreenProps<MainTa
                         );
                       })}
                       <Text style={[fontStyle(12, { min: 11, max: 15 }), styles.visitCounter, { color: theme.muted }]}>
-                        {isEn ? `Scan ${index + 1}/${points.length}` : `Lần ${index + 1}/${points.length}`}
+                        {isEn ? `Scan ${index + 1}/${visits.length}` : `Lần ${index + 1}/${visits.length}`}
                       </Text>
                     </View>
                   )}
@@ -511,92 +540,51 @@ export default function ChartsScreen({ navigation }: BottomTabScreenProps<MainTa
               </View>
             </View>
 
-            <View
-              style={[
-                cardStyle,
-                styles.statusBanner,
-                warningStyle ?? { backgroundColor: isDark ? '#102A23' : '#ECFDF5', borderColor: isDark ? '#1E5242' : '#A7F3D0' },
-              ]}
-              accessibilityLiveRegion="polite"
-            >
-              <View
-                style={[
-                  styles.statusIconBox,
-                  {
-                    backgroundColor: warningIconBg,
-                    borderWidth: 0,
-                  },
-                ]}
-              >
-                <Ionicons
-                  name={warningLevel === 'red' ? 'alert-circle-outline' : warningLevel === 'yellow' ? 'warning-outline' : 'calendar-outline'}
-                  size={22}
-                  color={warningPalette ? warningColor : theme.tealText}
-                />
-              </View>
-              <View style={styles.statusContent}>
-                {warningCopy ? (
-                  <>
-                    <Text style={[fontStyle(16, { min: 14, max: 19 }), styles.title, { color: warningColor }]}>
-                      {warningCopy.title}
+            {notices.map(({ id, level, title, lines }) => {
+              const palette = noticePalettes[level];
+              return (
+                <View
+                  key={id}
+                  style={[cardStyle, styles.statusBanner, { backgroundColor: palette.bg, borderColor: palette.border }]}
+                  accessibilityLiveRegion="polite"
+                >
+                  <View style={[styles.statusIconBox, { backgroundColor: palette.iconBg, borderWidth: 0 }]}>
+                    <Ionicons name={palette.icon} size={22} color={palette.text} />
+                  </View>
+                  <View style={styles.statusContent}>
+                    <Text style={[fontStyle(16, { min: 14, max: 19 }), styles.title, { color: palette.text }]}>
+                      {title}
                     </Text>
-                    <Text style={bodyStyle}>{warningCopy.body}</Text>
-                    {warningLevel !== validSavedLevel && !selectedTrajectory?.dropAlert && (
-                      <Text style={bodyStyle}>
-                        {isEn ? 'This level reflects the position of the measurement in the reference band.' : 'Mức theo dõi này dựa trên vị trí số đo so với dải tham chiếu.'}
-                      </Text>
-                    )}
-                  </>
-                ) : savedResult ? (
-                  <Text style={bodyStyle}>
-                    {isEn ? 'The saved assessment has no biometric comparison for this visit.' : 'Đánh giá đã lưu chưa có đối chiếu số đo của lần khám này.'}
-                  </Text>
-                ) : (
-                  <Text style={bodyStyle}>
-                    {clinical.status === 'loading'
-                      ? (isEn ? 'Loading clinical assessment…' : 'Đang tải đánh giá lâm sàng…')
-                      : clinical.status === 'error'
-                        ? (isEn ? 'Couldn’t load the clinical assessment. Pull down to retry.' : 'Chưa thể tải đánh giá lâm sàng. Mẹ kéo xuống để thử lại.')
-                        : (isEn ? 'No saved clinical assessment for this visit yet.' : 'Lần khám này chưa có kết quả đánh giá lâm sàng đã lưu.')}
-                  </Text>
-                )}
-              </View>
-            </View>
+                    {lines.map((line) => <Text key={line} style={bodyStyle}>{line}</Text>)}
+                  </View>
+                </View>
+              );
+            })}
 
             <View style={cardStyle}>
               <Text accessibilityRole="header" style={[fontStyle(17, { min: 15, max: 20 }), styles.title, { color: theme.text }]}>
                 {isEn ? 'Baby’s growth progress' : 'Quá trình tăng trưởng của bé'}
               </Text>
+              <Text style={[fontStyle(12.5, { min: 11.5, max: 15 }), { color: theme.muted }]}>
+                {metric.id === 'bpd'
+                  ? (isEn ? 'WHO 2017 · Outer–inner BPD' : 'WHO 2017 · BPD đo ngoài–trong')
+                  : 'WHO 2017 · P10–P90'}
+              </Text>
               <FetalGrowthChart
-                key={metric.id}
                 unit={metric.unit}
                 measurements={points}
                 references={curve}
                 throughGaDays={throughGaDays}
-                clinicalResults={clinicalResults}
-                dropCheckups={dropCheckups}
-                selectedId={selected.id}
+                viewport={viewport}
+                zoom={zoom}
+                onZoomChange={setZoom}
+                selectedId={selectedVisit.id}
+                selectedGaDays={selectedVisit.gaDays}
                 onSelect={setSelectedId}
               />
-              {selectedTrajectory?.dropAlert && (
-                <Text style={[bodyStyle, { color: theme.badgeWarnText }]}>
-                  {isEn ? 'The percentile dropped by more than 20 points. Share these two scans with your care team.' : 'Bách phân vị giảm hơn 20 điểm. Mẹ hãy trao đổi với bác sĩ về hai lần siêu âm này.'}
-                </Text>
-              )}
-              {(!band || !position) && (
+              {reference?.status === 'error' && (
                 <Text style={bodyStyle} accessibilityLiveRegion="polite">
-                  {!reference || reference.status === 'loading'
-                    ? (isEn ? 'Loading growth reference…' : 'Đang tải vùng tham chiếu…')
-                    : reference.status === 'error'
-                      ? (isEn ? 'Couldn’t load the reference range. Pull down to retry.' : 'Chưa thể tải vùng tham chiếu. Mẹ kéo xuống để thử lại.')
-                      : !curve?.size
-                        ? (isEn ? 'Reference data is not available for this measurement.' : 'Bảng tham chiếu chưa có dữ liệu cho chỉ số này.')
-                        : (isEn ? 'No reference range at this gestational age.' : 'Chưa có vùng tham chiếu ở tuổi thai này.')}
-                </Text>
-              )}
-              {chartReference && !trajectory && (
-                <Text style={bodyStyle}>
-                  {isEn ? 'Change between scans is temporarily unavailable.' : 'Chưa tải được thay đổi giữa các lần siêu âm.'}
+                  {isEn ? 'Couldn’t load growth data. Pull down to retry.' : 'Tải dữ liệu tăng trưởng chưa thành công. Mẹ kéo xuống để thử lại.'}
                 </Text>
               )}
               {pending && (
@@ -700,29 +688,29 @@ export default function ChartsScreen({ navigation }: BottomTabScreenProps<MainTa
 
               <View style={styles.modalSection}>
                 <Text accessibilityRole="header" style={titleStyle}>
-                  {isEn ? '2. How to know if baby is doing well?' : '2. Nhìn thế nào để biết con khỏe?'}
+                  {isEn ? '2. How does this measurement compare?' : '2. So với khoảng tham chiếu ở tuổi thai này'}
                 </Text>
                 <View style={styles.zoneRow}>
-                  <View style={[styles.zoneBox, { backgroundColor: theme.dangerBackground, borderColor: theme.dangerBorder }]}>
-                    <View style={[styles.zoneDot, { backgroundColor: theme.danger }]} />
-                    <Text style={[fontStyle(12, { min: 11, max: 14 }), styles.zoneLabel, { color: theme.danger }]}>
+                  <View style={[styles.zoneBox, { backgroundColor: amberRange.background, borderColor: theme.border }]}>
+                    <View style={[styles.zoneDot, { backgroundColor: amberRange.text }]} />
+                    <Text style={[fontStyle(12, { min: 11, max: 14 }), styles.zoneLabel, { color: amberRange.text }]}>
                       {isEn ? 'Below range' : 'Nhỏ hơn chuẩn'}
                     </Text>
-                    <View style={[styles.zoneBar, { backgroundColor: position === 'below' ? theme.danger : theme.border }]} />
+                    <View style={[styles.zoneBar, { backgroundColor: position === 'below' ? amberRange.text : theme.border }]} />
                   </View>
                   <View style={[styles.zoneBox, styles.zoneBoxWide, { backgroundColor: theme.tealSoft, borderColor: theme.tealBorder }]}>
                     <View style={[styles.zoneDot, { backgroundColor: colors.primary }]} />
                     <Text style={[fontStyle(12, { min: 11, max: 14 }), styles.zoneLabel, { color: theme.tealText }]}>
-                      {isEn ? 'Normal (Most babies)' : 'Bình thường (Hầu hết các bé)'}
+                      {isEn ? 'Within range' : 'Trong khoảng tham chiếu'}
                     </Text>
                     <View style={[styles.zoneBar, { backgroundColor: position === 'within' ? colors.primary : theme.border }]} />
                   </View>
-                  <View style={[styles.zoneBox, { backgroundColor: theme.badgeWarnBg, borderColor: theme.badgeWarnBg }]}>
-                    <View style={[styles.zoneDot, { backgroundColor: theme.badgeWarnText }]} />
-                    <Text style={[fontStyle(12, { min: 11, max: 14 }), styles.zoneLabel, { color: theme.badgeWarnText }]}>
+                  <View style={[styles.zoneBox, { backgroundColor: redRange.background, borderColor: theme.dangerBorder }]}>
+                    <View style={[styles.zoneDot, { backgroundColor: redRange.text }]} />
+                    <Text style={[fontStyle(12, { min: 11, max: 14 }), styles.zoneLabel, { color: redRange.text }]}>
                       {isEn ? 'Above range' : 'Lớn hơn chuẩn'}
                     </Text>
-                    <View style={[styles.zoneBar, { backgroundColor: position === 'above' ? theme.badgeWarnText : theme.border }]} />
+                    <View style={[styles.zoneBar, { backgroundColor: position === 'above' ? redRange.text : theme.border }]} />
                   </View>
                 </View>
 
@@ -730,19 +718,14 @@ export default function ChartsScreen({ navigation }: BottomTabScreenProps<MainTa
                   <View style={[styles.pointerCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
                     <Text style={[fontStyle(14, { min: 13, max: 17 }), styles.pointerTitle, { color: theme.text }]}>
                       {isEn
-                        ? `Your baby (${formatGrowthValue(selected.value, true)} ${metric.unit}) · Week ${Math.floor(selected.gaDays / 7)}`
-                        : `Bé của mẹ (${formatGrowthValue(selected.value, false)} ${metric.unit}) · Tuần ${Math.floor(selected.gaDays / 7)}`}
+                        ? `Your baby (${formatGrowthValue(selected.value, true)} ${metric.unit}) · ${formatGrowthAge(selected.gaDays, true)}`
+                        : `Bé của mẹ (${formatGrowthValue(selected.value, false)} ${metric.unit}) · ${formatGrowthAge(selected.gaDays, false)}`}
                     </Text>
-                    <View
+                    {position && <View
                       style={[
                         styles.pointerStatusPill,
                         {
-                          backgroundColor:
-                            position === 'below'
-                              ? theme.dangerBackground
-                              : position === 'above'
-                                ? theme.badgeWarnBg
-                                : theme.tealSoft,
+                          backgroundColor: selectedRange.background,
                         },
                       ]}
                     >
@@ -751,12 +734,7 @@ export default function ChartsScreen({ navigation }: BottomTabScreenProps<MainTa
                           fontStyle(12, { min: 11, max: 15 }),
                           styles.pointerStatusText,
                           {
-                            color:
-                              position === 'below'
-                                ? theme.danger
-                                : position === 'above'
-                                  ? theme.badgeWarnText
-                                  : theme.tealText,
+                            color: selectedRange.text,
                           },
                         ]}
                       >
@@ -764,11 +742,9 @@ export default function ChartsScreen({ navigation }: BottomTabScreenProps<MainTa
                           ? (isEn ? 'CURRENTLY BELOW EXPECTED RANGE' : 'CHỈ SỐ ĐANG NHỎ HƠN CHUẨN')
                           : position === 'above'
                             ? (isEn ? 'CURRENTLY ABOVE EXPECTED RANGE' : 'CHỈ SỐ ĐANG LỚN HƠN CHUẨN')
-                            : position === 'within'
-                              ? (isEn ? 'BABY IS IN THE NORMAL RANGE!' : 'CON ĐANG Ở VÙNG BÌNH THƯỜNG!')
-                              : (isEn ? 'CHECKING REFERENCE RANGE' : 'ĐANG ĐỐI CHIẾU VÙNG THAM CHIẾU')}
+                            : (isEn ? 'WITHIN THE REFERENCE RANGE' : 'CHỈ SỐ TRONG KHOẢNG THAM CHIẾU')}
                       </Text>
-                    </View>
+                    </View>}
                   </View>
                 )}
 
@@ -776,8 +752,8 @@ export default function ChartsScreen({ navigation }: BottomTabScreenProps<MainTa
                   <Ionicons name="bulb-outline" size={18} color={theme.badgeWarnText} />
                   <Text style={[fontStyle(13, { lineHeight: 19, min: 12, max: 16 }), styles.tipText, { color: theme.text }]}>
                     {isEn
-                      ? 'Easy way to remember: Just like adults, babies naturally come in slightly smaller or larger builds. Being inside the green zone is reassuring!'
-                      : 'Nhớ nôm na: Cũng như người lớn có người gầy, người đầy đặn, các bé cũng thế. Miễn là con nằm trong vùng XANH LÁ là mẹ yên tâm nhé!'}
+                      ? 'These colors show how this measurement compares with the reference range at the time of the scan.'
+                      : 'Màu cho biết vị trí của số đo so với khoảng tham chiếu ở tuổi thai của lần siêu âm.'}
                   </Text>
                 </View>
               </View>
@@ -835,26 +811,19 @@ export default function ChartsScreen({ navigation }: BottomTabScreenProps<MainTa
                 <View style={[styles.sourcesContainer, { backgroundColor: theme.surfaceAlt, borderColor: theme.border }]}>
                   <Text style={bodyStyle}>
                     {isEn
-                      ? 'PreCare uses the versioned LMS table from its server (P5, P50, P95). Each chart uses one reference table.'
-                      : 'PreCare dùng bảng LMS có phiên bản từ máy chủ (P5, P50, P95). Mỗi biểu đồ dùng một bảng tham chiếu duy nhất.'}
+                      ? 'All five charts use the WHO 2017 reference. The shaded range is P10–P90.'
+                      : 'Cả 5 biểu đồ sử dụng bảng WHO 2017. Dải màu biểu thị khoảng P10–P90.'}
                   </Text>
                   <Pressable
                     accessibilityRole="link"
                     style={styles.sourceLink}
-                    onPress={() => openSource(INTERGROWTH_TABLE_ROOT + INTERGROWTH_TABLES[metric.id])}
+                    onPress={() => openSource(WHO_TABLES_URL)}
                   >
                     <Text style={[titleStyle, { color: theme.tealText }]}>
-                      {isEn ? 'Published INTERGROWTH-21st table' : 'Bảng công bố INTERGROWTH-21st'}
+                      {isEn ? 'Published WHO 2017 tables' : 'Các bảng công bố WHO 2017'}
                     </Text>
-                    <Text style={bodyStyle}>{metric[language]} · P5, P50, P95</Text>
+                    <Text style={bodyStyle}>{metric[language]} · P10–P90</Text>
                   </Pressable>
-                  {metric.id === 'efw' && (
-                    <Text style={bodyStyle}>
-                      {isEn
-                        ? 'Some weight centiles in the PreCare LMS table differ from the published INTERGROWTH-21st table.'
-                        : 'Một số mốc cân nặng trong bảng LMS PreCare chênh với bảng INTERGROWTH-21st công bố.'}
-                    </Text>
-                  )}
                   {REFERENCES.map((source) => (
                     <Pressable
                       key={source.url}

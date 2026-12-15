@@ -1,41 +1,56 @@
 import React from 'react';
-import { AlertCircle, AlertTriangle, CheckCircle2, TrendingDown, TrendingUp } from 'lucide-react';
-import { TrajectoryPoint } from '../types/trajectory.types';
+import { AlertTriangle, TrendingDown, TrendingUp } from 'lucide-react';
+import type { GrowthReferencePoint, TrajectoryPoint } from '../types/trajectory.types';
 import { useSettings } from '../context/SettingsContext';
+import { getMeasurementStatus, getPointFlagSeverity, type FlagSeverity } from '../lib/trajectoryStatus';
 
-export type FlagSeverity = 'red' | 'yellow' | 'green';
+const statusClasses: Record<FlagSeverity, string> = {
+  red: 'border-rose-200 bg-rose-50 text-rose-800',
+  yellow: 'border-amber-200 bg-amber-50 text-amber-800',
+  green: 'border-emerald-200 bg-emerald-50 text-emerald-800',
+  unclassified: 'border-slate-200 bg-slate-50 text-slate-600',
+};
 
-export function resolvePointSeverity(pt?: TrajectoryPoint | null): FlagSeverity {
-  if (!pt) return 'green';
-  if (pt.is_trajectory_drop_alert || pt.warning_level === 'red') return 'red';
-  if (pt.warning_level === 'yellow') return 'yellow';
-  return 'green';
+interface TrajectoryPointStatusProps {
+  point: TrajectoryPoint;
+  measurement: ReturnType<typeof getMeasurementStatus>;
+  isEn: boolean;
 }
 
-export function getClassificationLabel(classification: string | null, isEn = false): string {
-  switch (classification) {
-    case 'below_p3':
-      return isEn ? '< P3 (Severe FGR Risk)' : '< P3 (Nguy cơ FGR nặng)';
-    case 'below_p10':
-      return isEn ? 'P3–P10 (Monitor FGR)' : 'P3–P10 (Theo dõi FGR)';
-    case 'normal':
-      return isEn ? 'P10–P90 (Normal)' : 'P10–P90 (Bình thường)';
-    case 'above_p90':
-      return isEn ? 'P90–P97 (LGA)' : 'P90–P97 (Thai to / LGA)';
-    case 'above_p97':
-      return isEn ? '> P97 (Macrosomia Risk)' : '> P97 (Nguy cơ Macrosomia)';
-    default:
-      return isEn ? 'Unclassified' : 'Chưa phân loại';
-  }
+export function TrajectoryPointStatus({ point, measurement, isEn }: TrajectoryPointStatusProps) {
+  const badgeClass = 'inline-flex w-fit items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold';
+  const saved = point.warning_level;
+  return (
+    <div className="flex flex-col gap-1">
+      <span className={`${badgeClass} ${statusClasses[measurement.severity]}`}>
+        {measurement.label || (isEn ? 'No reference at this age' : 'Chưa có tham chiếu ở tuổi thai này')}
+      </span>
+      {point.is_trajectory_drop_alert && (
+        <span className={`${badgeClass} ${statusClasses.red}`}>
+          <AlertTriangle className="h-3 w-3" />
+          {isEn ? 'Trend: drop >20 percentile points' : 'Xu hướng giảm >20 điểm bách phân vị'}
+        </span>
+      )}
+      {(saved === 'red' || saved === 'yellow') && (
+        <span className={`${badgeClass} ${statusClasses[saved]}`}>
+          {saved === 'red'
+            ? (isEn ? 'Saved visit alert: red' : 'Đánh giá đã lưu: mức đỏ')
+            : (isEn ? 'Saved visit alert: yellow' : 'Đánh giá đã lưu: mức vàng')}
+        </span>
+      )}
+    </div>
+  );
 }
 
 interface TrajectoryDeltaTableProps {
   measurements: TrajectoryPoint[];
+  references: ReadonlyMap<number, GrowthReferencePoint>;
   unit: string;
 }
 
 export const TrajectoryDeltaTable: React.FC<TrajectoryDeltaTableProps> = ({
   measurements,
+  references,
   unit,
 }) => {
   const { preferences } = useSettings();
@@ -61,12 +76,13 @@ export const TrajectoryDeltaTable: React.FC<TrajectoryDeltaTableProps> = ({
             <th className="px-3 py-2.5">{isEn ? 'vs. P50' : 'So với P50'}</th>
             <th className="px-3 py-2.5">{isEn ? 'Prev. Delta' : 'Delta lần trước'}</th>
             <th className="px-3 py-2.5">{isEn ? '%ile Change' : 'Biến động %ile'}</th>
-            <th className="px-3 py-2.5">{isEn ? 'Alert & Classification' : 'Cảnh báo & Phân loại'}</th>
+            <th className="px-3 py-2.5">{isEn ? 'Reference range & alerts' : 'Khoảng tham chiếu và cảnh báo'}</th>
           </tr>
         </thead>
         <tbody className="divide-y divide-slate-100">
           {measurements.map((pt, index) => {
-            const severity = resolvePointSeverity(pt);
+            const measurement = getMeasurementStatus(pt.value, references.get(pt.ga_days));
+            const severity = getPointFlagSeverity(pt, measurement.severity);
             const rowBg =
               severity === 'red'
                 ? 'bg-rose-50/50 hover:bg-rose-50/80'
@@ -87,7 +103,7 @@ export const TrajectoryDeltaTable: React.FC<TrajectoryDeltaTableProps> = ({
                 <td className="px-3 py-2.5 whitespace-nowrap font-semibold text-slate-800">
                   {pt.ga_formatted}
                 </td>
-                <td className="px-3 py-2.5 whitespace-nowrap font-bold text-[#275248]">
+                <td className="px-3 py-2.5 whitespace-nowrap font-bold text-slate-800">
                   {pt.value} {unit}
                 </td>
                 <td className="px-3 py-2.5 whitespace-nowrap">
@@ -154,7 +170,7 @@ export const TrajectoryDeltaTable: React.FC<TrajectoryDeltaTableProps> = ({
                         pt.is_trajectory_drop_alert
                           ? 'text-rose-600'
                           : pt.delta_percentile_from_prev < 0
-                          ? 'text-amber-700'
+                          ? 'text-slate-700'
                           : 'text-emerald-700'
                       }`}
                     >
@@ -166,31 +182,7 @@ export const TrajectoryDeltaTable: React.FC<TrajectoryDeltaTableProps> = ({
                   )}
                 </td>
                 <td className="px-3 py-2.5">
-                  <div className="flex flex-col gap-1">
-                    {severity === 'red' ? (
-                      <span className="inline-flex w-fit items-center gap-1 rounded-full border border-rose-200 bg-rose-100 px-2 py-0.5 text-[11px] font-bold text-rose-800">
-                        <AlertTriangle className="h-3 w-3" />
-                        Red Flag
-                      </span>
-                    ) : severity === 'yellow' ? (
-                      <span className="inline-flex w-fit items-center gap-1 rounded-full border border-amber-200 bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-800">
-                        <AlertCircle className="h-3 w-3" />
-                        Yellow Flag
-                      </span>
-                    ) : (
-                      <span className="inline-flex w-fit items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">
-                        <CheckCircle2 className="h-3 w-3" />
-                        {isEn ? 'Normal' : 'Bình thường'}
-                      </span>
-                    )}
-                    <span className="text-[11px] text-slate-600">
-                      {pt.is_trajectory_drop_alert
-                        ? isEn
-                          ? 'Drop >20 %ile pts'
-                          : 'Tụt >20 điểm %ile'
-                        : getClassificationLabel(pt.classification, isEn)}
-                    </span>
-                  </div>
+                  <TrajectoryPointStatus point={pt} measurement={measurement} isEn={isEn} />
                 </td>
               </tr>
             );

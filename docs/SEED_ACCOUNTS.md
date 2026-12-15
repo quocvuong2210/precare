@@ -1,6 +1,6 @@
 # PreCare - Hướng Dẫn Sử Dụng Tài Khoản Demo & Dữ Liệu Seed
 
-Tài liệu này cung cấp danh sách đầy đủ các tài khoản mẫu (demo accounts), hồ sơ thai kỳ và các kịch bản kiểm thử lâm sàng đã được nạp tự động vào PostgreSQL thông qua script khởi tạo `init-db/01-init.sql`.
+PostgreSQL nạp dữ liệu mẫu từ `init-db/01-init.sql` khi tạo database mới. Docker Compose cục bộ chạy dịch vụ `pregnancy_seed` để nạp hồ sơ quý 2 vào cả database mới và database đã có dữ liệu.
 
 ---
 
@@ -12,15 +12,7 @@ Tất cả các tài khoản demo trong hệ thống đều được kích hoạ
 - **Cơ chế băm mật khẩu:** Chuẩn Bcrypt thông qua hàm `crypt('password123', gen_salt('bf', 10))` của extension PostgreSQL `pgcrypto`, tương thích 100% với hàm xác thực `verify_password` phía Backend FastAPI.
 
 > [!NOTE]
-> **Cách Reset / Nạp lại Dữ Liệu Mẫu:**
-> Khi cần làm sạch cơ sở dữ liệu và nạp lại toàn bộ dữ liệu seed từ đầu, hãy chạy lệnh:
-> ```bash
-> # Dừng container và xóa volume database cũ
-> docker compose down -v
-> 
-> # Khởi động lại container database (PostgreSQL sẽ tự động chạy init-db/01-init.sql)
-> docker compose up -d db
-> ```
+> Chạy `docker compose up --build -d` để nạp hồ sơ quý 2 và giữ dữ liệu đang có. Có thể chạy riêng bằng `docker compose run --rm pregnancy_seed`. Dịch vụ chỉ nạp file `init-db/seed/trimester-two.sql` vào database cục bộ.
 
 ---
 
@@ -62,6 +54,7 @@ Dùng để đăng nhập vào **Mobile App (Patient Companion)** hoặc tra c�
 | `quynhanh.dang@gmail.com` | `password123` | Đặng Quỳnh Anh | Chưa có hồ sơ | *Không có* | **Kiểm thử tạo mới hồ sơ:** Thai phụ chưa từng tạo hồ sơ thai kỳ, hiển thị ngay khi gọi API `GET /api/v1/pregnancy-profiles/eligible-patients`. |
 | `patient1@example.com` | `password123` | Nguyen Thi A (Test) | - | - | Phục vụ kiểm thử unit test Backend tự động |
 | `patient2@example.com` | `password123` | Le Thi B (Test) | - | - | Phục vụ kiểm thử unit test Backend tự động |
+| `hanhnguyen@example.com` | `password123` | Nguyễn Thị Hạnh | Quanh 26 tuần khi tạo | `active` | 8 lần khám giả lập, gồm 3 lần quý 2 có đủ 5 số đo đã xác nhận. Bác sĩ phụ trách là `doctor@example.com`. |
 
 ---
 

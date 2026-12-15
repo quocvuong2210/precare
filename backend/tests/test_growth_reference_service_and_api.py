@@ -143,6 +143,51 @@ def test_get_point_and_curves_handlers(db_session, fake_user):
     assert exc_422.value.status_code == 422
 
 
+@pytest.mark.parametrize(
+    ("metric", "median"),
+    [("bpd", 33), ("hc", 123), ("ac", 103), ("fl", 19), ("efw", 144)],
+)
+def test_who_reference_curves_cover_the_same_days(db_session, fake_user, metric, median):
+    result = get_growth_reference_curve(
+        standard="who_2017", metric=metric, min_ga_days=None, max_ga_days=None,
+        version=DEFAULT_VERSION, db=db_session, current_user=fake_user,
+    )
+    assert [point.ga_days for point in result.points] == list(range(98, 281))
+    point = result.points[112 - 98]
+    assert point.p50 == median
+    assert (point.l_value, point.m_value, point.s_value) == (None, None, None)
+
+
+def test_who_weight_percentile_uses_the_exam_day_and_keeps_unpublished_tails_null(db_session, fake_user):
+    point = get_growth_reference_point(
+        standard="who_2017", metric="efw", ga_days=115, version=DEFAULT_VERSION,
+        db=db_session, current_user=fake_user,
+    )
+    assert point.p50 == 159
+    assert point.p10 == pytest.approx(137.2857)
+    assert point.p90 == pytest.approx(183.5714)
+    for value, percentile, classification in [
+        (159, 50, "normal"),
+        (90, None, "below_p3"),
+        (250, None, "above_p97"),
+    ]:
+        result = evaluate_measurement(
+            payload=ZScoreEvaluateRequest(standard="who_2017", metric="efw", ga_days=115, value=value),
+            db=db_session, current_user=fake_user,
+        )
+        assert result["percentile"] == percentile
+        assert result["z_score"] == (0 if percentile == 50 else None)
+        assert result["classification"] == classification
+
+    # The published WHO BPD table ties P5 and P10 at 24 mm on this day.
+    boundary = evaluate_measurement(
+        payload=ZScoreEvaluateRequest(standard="who_2017", metric="bpd", ga_days=98, value=24),
+        db=db_session, current_user=fake_user,
+    )
+    assert boundary["percentile"] == 10
+    assert boundary["classification"] == "normal"
+
+
 def test_evaluate_measurement_handler(db_session, fake_user):
     point = get_growth_reference_point(
         standard="intergrowth_21st",

@@ -106,6 +106,7 @@ def _add_biometric_visit(
     efw: float,
     ac: float,
     is_deleted: bool = False,
+    status: str = "verified",
 ):
     checkup = Checkup(
         id=uuid.uuid4(),
@@ -127,7 +128,7 @@ def _add_biometric_visit(
         ac=Decimal(f"{ac:.2f}"),
         fl=Decimal("56.00"),
         efw=Decimal(f"{efw:.2f}"),
-        status="verified",
+        status=status,
         is_deleted=is_deleted,
     )
     session.add(bio)
@@ -219,6 +220,53 @@ def test_get_trajectory_chronological_deltas_and_lms_curve(db_session):
     assert len(res.lms_curve) > 0
     first_curve = res.lms_curve[0]
     assert first_curve.p3 < first_curve.p10 < first_curve.p50 < first_curve.p90 < first_curve.p97
+
+
+def test_trajectory_keeps_early_values_without_substituting_a_standard(db_session):
+    doctor, patient, _, profile = _seed_users_and_profile(db_session)
+    for ga_days, exam_date, efw, status in [
+        (140, date(2026, 3, 20), 325, "verified"),
+        (154, date(2026, 4, 3), 500, "verified"),
+        (155, date(2026, 4, 4), 700, "pending_verification"),
+        (161, date(2026, 4, 10), 597, "verified"),
+    ]:
+        _add_biometric_visit(
+            db_session, profile_id=profile.id, doctor_id=doctor.id, ga_days=ga_days,
+            checkup_date=exam_date, efw=efw, ac=150, status=status,
+        )
+
+    res = get_record_trajectory(
+        record_id=profile.id, metric="efw", standard="intergrowth_21st",
+        version=DEFAULT_VERSION, min_ga_days=None, max_ga_days=None,
+        db=db_session, current_user=patient,
+    )
+
+    assert [point.ga_days for point in res.measurements] == [140, 154, 161]
+    early, first_reference, latest = res.measurements
+    assert res.lms_curve[0].ga_days == 154
+    assert early.value == 325
+    assert early.percentile is None
+    assert early.classification is None
+    assert early.delta_from_median is None
+    assert first_reference.delta_value_from_prev == 175
+    assert first_reference.delta_percentile_from_prev is None
+    assert first_reference.is_trajectory_drop_alert is False
+    assert latest.classification == "normal"
+    assert latest.delta_value_from_prev == 97
+    assert latest.delta_percentile_from_prev > 0
+    assert res.summary.overall_delta_percentile == latest.delta_percentile_from_prev
+
+    who = get_record_trajectory(
+        record_id=profile.id, metric="efw", standard="who_2017",
+        version=DEFAULT_VERSION, min_ga_days=None, max_ga_days=None,
+        db=db_session, current_user=patient,
+    )
+    assert who.lms_curve[0].ga_days == 98
+    assert who.lms_curve[-1].ga_days == 280
+    assert who.measurements[0].percentile == pytest.approx(44.57)
+    assert who.measurements[0].delta_from_median == -5
+    assert who.measurements[-1].percentile == pytest.approx(68.6)
+    assert all(point.percentile is not None for point in who.measurements)
 
 
 def test_trajectory_rbac_idor_and_validation(db_session):

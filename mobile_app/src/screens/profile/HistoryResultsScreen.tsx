@@ -432,13 +432,13 @@ export default function HistoryResultsScreen({ navigation }: Props) {
                         <View
                           style={[
                             styles.efwHighlightCard,
-                            { backgroundColor: theme.tealSoft, borderColor: theme.tealBorder },
+                            { backgroundColor: theme.surfaceAlt, borderColor: theme.border },
                           ]}
                         >
-                          <Text style={[styles.efwLabel, fontStyle(14.5, { min: 13.5 }), { color: theme.tealText }]}>
+                          <Text style={[styles.efwLabel, fontStyle(14.5, { min: 13.5 }), { color: theme.muted }]}>
                             {isEn ? 'EFW · Estimated fetal weight' : 'EFW · Cân nặng thai ước tính'}
                           </Text>
-                          <Text style={[styles.efwValue, fontStyle(18, { min: 16.5, max: 21 }), { color: theme.tealText }]}>
+                          <Text style={[styles.efwValue, fontStyle(18, { min: 16.5, max: 21 }), { color: theme.text }]}>
                             {efwValue}
                           </Text>
                         </View>
