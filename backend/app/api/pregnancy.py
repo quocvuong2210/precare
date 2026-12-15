@@ -558,7 +558,7 @@ def claim_pregnancy_profile(
         PregnancyProfile.is_deleted == False,
     ).first()
 
-    if not profile:
+    if not profile or not profile.patient or not profile.patient.is_active or profile.patient.role != "pregnant_woman":
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail={"code": "PROFILE_NOT_FOUND", "message": "Không tìm thấy hồ sơ thai kỳ đang hoạt động."}

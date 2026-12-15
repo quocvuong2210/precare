@@ -742,7 +742,16 @@ def test_lookup_unassigned_profile_ignores_inactive_user_and_deleted_profile(db_
         phone_number="0911000222",
         is_active=True,
     )
-    db_session.add_all([doctor, inactive_patient, deleted_profile_patient])
+    completed_profile_patient = User(
+        id=uuid.uuid4(),
+        email="completed.prof@example.com",
+        password_hash="hash_p3",
+        full_name="Thai Phu DaSinh",
+        role="pregnant_woman",
+        phone_number="0911000333",
+        is_active=True,
+    )
+    db_session.add_all([doctor, inactive_patient, deleted_profile_patient, completed_profile_patient])
     db_session.commit()
 
     db_session.add_all([
@@ -764,10 +773,19 @@ def test_lookup_unassigned_profile_ignores_inactive_user_and_deleted_profile(db_
             status="active",
             is_deleted=True,
         ),
+        PregnancyProfile(
+            id=uuid.uuid4(),
+            patient_id=completed_profile_patient.id,
+            primary_doctor_id=None,
+            lmp=date.today() - timedelta(days=300),
+            edd=date.today() - timedelta(days=20),
+            status="completed",
+            is_deleted=False,
+        ),
     ])
     db_session.commit()
 
-    for contact in ["0911000111", "0911000222"]:
+    for contact in ["0911000111", "0911000222", "0911000333"]:
         with pytest.raises(HTTPException) as exc_info:
             lookup_unassigned_pregnancy_profile(
                 contact=contact,
@@ -845,3 +863,128 @@ def test_claim_pregnancy_profile_success_and_conflict(db_session):
             current_user=doctor2,
         )
     assert exc_info.value.status_code == 409
+
+
+def test_claim_pregnancy_profile_rejects_inactive_patient(db_session):
+    doctor = User(
+        id=uuid.uuid4(),
+        email="doc.claim.inactive@example.com",
+        password_hash="hash_d",
+        full_name="BS. CheckActive",
+        role="doctor",
+        is_active=True,
+    )
+    inactive_patient = User(
+        id=uuid.uuid4(),
+        email="inactive.claim@example.com",
+        password_hash="hash_p",
+        full_name="Thai Phu Khoa",
+        role="pregnant_woman",
+        phone_number="0955444333",
+        is_active=False,
+    )
+    db_session.add_all([doctor, inactive_patient])
+    db_session.commit()
+
+    profile = PregnancyProfile(
+        id=uuid.uuid4(),
+        patient_id=inactive_patient.id,
+        primary_doctor_id=None,
+        lmp=date.today() - timedelta(days=90),
+        edd=date.today() + timedelta(days=190),
+        status="active",
+        is_deleted=False,
+    )
+    db_session.add(profile)
+    db_session.commit()
+
+    with pytest.raises(HTTPException) as exc_info:
+        claim_pregnancy_profile(
+            profile_id=profile.id,
+            request=None,
+            db=db_session,
+            current_user=doctor,
+        )
+    assert exc_info.value.status_code == 404
+
+
+def test_unassigned_lookup_and_claim_http_routing_and_rbac():
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from sqlalchemy.pool import StaticPool
+    from app.api.deps import get_current_user, get_db
+    from app.api.pregnancy import router as pregnancy_router
+
+    http_engine = create_engine(
+        "sqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    HttpSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=http_engine)
+    Base.metadata.create_all(bind=http_engine)
+    db = HttpSessionLocal()
+
+    try:
+        doctor = User(
+            id=uuid.uuid4(),
+            email="http.doc@example.com",
+            password_hash="x",
+            full_name="BS. HTTP",
+            role="doctor",
+            is_active=True,
+        )
+        patient = User(
+            id=uuid.uuid4(),
+            email="http.pat@example.com",
+            password_hash="x",
+            full_name="Thai Phu HTTP",
+            role="pregnant_woman",
+            phone_number="0933444555",
+            is_active=True,
+        )
+        admin = User(
+            id=uuid.uuid4(),
+            email="http.admin@example.com",
+            password_hash="x",
+            full_name="Admin HTTP",
+            role="admin",
+            is_active=True,
+        )
+        db.add_all([doctor, patient, admin])
+        db.commit()
+
+        profile = PregnancyProfile(
+            id=uuid.uuid4(),
+            patient_id=patient.id,
+            primary_doctor_id=None,
+            lmp=date.today() - timedelta(days=90),
+            edd=date.today() + timedelta(days=190),
+            status="active",
+            is_deleted=False,
+        )
+        db.add(profile)
+        db.commit()
+
+        test_app = FastAPI()
+        test_app.include_router(pregnancy_router, prefix="/api/v1/pregnancy-profiles")
+        active_user = {"user": doctor}
+        test_app.dependency_overrides[get_db] = lambda: db
+        test_app.dependency_overrides[get_current_user] = lambda: active_user["user"]
+
+        client = TestClient(test_app)
+
+        # Route ordering check: /unassigned/lookup must NOT be captured by /{profile_id} (422)
+        res_doc = client.get("/api/v1/pregnancy-profiles/unassigned/lookup", params={"contact": "0933444555"})
+        assert res_doc.status_code == 200
+        assert res_doc.json()["data"]["profile_id"] == str(profile.id)
+
+        # RBAC check: pregnant_woman & admin get 403 on lookup and claim
+        for non_doc in (patient, admin):
+            active_user["user"] = non_doc
+            r1 = client.get("/api/v1/pregnancy-profiles/unassigned/lookup", params={"contact": "0933444555"})
+            r2 = client.post(f"/api/v1/pregnancy-profiles/{profile.id}/claim")
+            assert r1.status_code == 403
+            assert r2.status_code == 403
+    finally:
+        db.close()
+        http_engine.dispose()
