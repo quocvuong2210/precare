@@ -473,4 +473,52 @@ export interface CalculateGestationalAgeResponse {
 
 ---
 
+### 4.4 Tra cứu & Tiếp nhận Hồ sơ Thai kỳ Chưa Phân công (Bác sĩ)
+
+#### 1. `GET /api/v1/pregnancy-profiles/unassigned/lookup`
+- **Mục đích:** Cho phép bác sĩ tra cứu chính xác một hồ sơ thai kỳ đang `active` và chưa có bác sĩ phụ trách (`primary_doctor_id IS NULL`) bằng số điện thoại hoặc email của thai phụ.
+- **Phân quyền:** `doctor`
+- **Query Parameters:**
+  - `contact` (`string`, bắt buộc, độ dài 3–255): Số điện thoại hoặc email chính xác của thai phụ.
+- **Response `200 OK`:**
+```json
+{
+  "success": true,
+  "data": {
+    "profile_id": "uuid",
+    "patient": {
+      "id": "uuid",
+      "full_name": "Nguyễn Thị Lan",
+      "phone_number": "0909123456",
+      "email": "lan.nguyen@example.com"
+    },
+    "edd": "2027-06-23",
+    "current_gestational_age": {
+      "days": 90,
+      "weeks": 12,
+      "remaining_days": 6,
+      "formatted": "12w6d",
+      "trimester": 1,
+      "trimester_name": "Quý 1",
+      "days_until_edd": 190
+    },
+    "created_at": "2026-12-15T10:00:00Z"
+  },
+  "message": "Tìm thấy hồ sơ thai kỳ chưa có bác sĩ phụ trách"
+}
+```
+- **Lỗi:**
+  - `404 Not Found` (`UNASSIGNED_PROFILE_NOT_FOUND`): Không tìm thấy hoặc hồ sơ đã thuộc bác sĩ khác (bảo mật thông tin bệnh nhân).
+  - `409 Conflict` (`PROFILE_ALREADY_ASSIGNED_TO_YOU`): Hồ sơ đã thuộc danh sách phụ trách của chính bác sĩ đang tra cứu.
+
+#### 2. `POST /api/v1/pregnancy-profiles/{profile_id}/claim`
+- **Mục đích:** Bác sĩ tiếp nhận hồ sơ thai kỳ chưa có bác sĩ phụ trách (`primary_doctor_id = current_user.id`), ghi audit log `CLAIM_PROFILE` và gửi thông báo hệ thống cho thai phụ.
+- **Phân quyền:** `doctor`
+- **Response `200 OK`:** Trả về `PregnancyProfileDetailResponse` với `primary_doctor` là thông tin của bác sĩ vừa tiếp nhận.
+- **Lỗi:**
+  - `404 Not Found` (`PROFILE_NOT_FOUND`): Không tìm thấy hồ sơ thai kỳ đang hoạt động.
+  - `409 Conflict` (`PROFILE_ALREADY_CLAIMED`): Hồ sơ đã có bác sĩ phụ trách trước đó.
+
+---
+
 *Tài liệu này được thiết kế tương thích tuyệt đối với PostgreSQL 11 core tables, kiến trúc FastAPI monorepo gateway và luồng nghiệp vụ y tế của dự án PreCare.*
