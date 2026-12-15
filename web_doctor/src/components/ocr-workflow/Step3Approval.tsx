@@ -51,6 +51,25 @@ export const Step3Approval: React.FC<Step3ApprovalProps> = ({
   const [isPreviewModalOpen, setIsPreviewModalOpen] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
 
+  const currentDoctorName = (() => {
+    try {
+      const raw = typeof window !== 'undefined' ? localStorage.getItem('precare_user') : null;
+      if (!raw) return isEn ? 'Attending doctor' : 'Bác sĩ phụ trách';
+      const parsed = JSON.parse(raw) as { full_name?: string; fullName?: string; email?: string };
+      return parsed.full_name || parsed.fullName || parsed.email || (isEn ? 'Attending doctor' : 'Bác sĩ phụ trách');
+    } catch {
+      return isEn ? 'Attending doctor' : 'Bác sĩ phụ trách';
+    }
+  })();
+
+  const doctorInitials = (() => {
+    const parts = currentDoctorName.trim().split(/\s+/).filter(Boolean);
+    if (parts.length >= 2) {
+      return `${parts[parts.length - 2][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+    }
+    return currentDoctorName.slice(0, 2).toUpperCase() || 'BS';
+  })();
+
   const vitalsFilledCount = [
     extractionData.vitals.bloodPressureSystolic > 0 && extractionData.vitals.bloodPressureDiastolic > 0,
     extractionData.vitals.weightKg > 0,
@@ -509,37 +528,69 @@ export const Step3Approval: React.FC<Step3ApprovalProps> = ({
               gaDays,
             );
             const hasAnyBio = extractionData.biometrics.some((b) => b.value > 0);
-            if (!hasAnyBio && flags.length === 0) return null;
             const hasFlags = flags.length > 0;
             return (
               <div
                 className={`rounded-2xl p-5 border shadow-xs space-y-2.5 ${
                   hasFlags
                     ? 'bg-rose-50/80 border-rose-300'
-                    : 'bg-emerald-50/70 border-emerald-200'
+                    : hasAnyBio
+                      ? 'bg-emerald-50/70 border-emerald-200'
+                      : 'bg-slate-50/80 border-slate-200'
                 }`}
               >
                 <div
                   className={`flex items-center justify-between pb-2 border-b ${
-                    hasFlags ? 'border-rose-200' : 'border-emerald-200'
+                    hasFlags
+                      ? 'border-rose-200'
+                      : hasAnyBio
+                        ? 'border-emerald-200'
+                        : 'border-slate-200'
                   }`}
                 >
                   <div className="flex items-center gap-2">
                     {hasFlags ? (
                       <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
                     ) : (
-                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                      <CheckCircle2
+                        className={`w-4 h-4 shrink-0 ${
+                          hasAnyBio ? 'text-emerald-600' : 'text-slate-500'
+                        }`}
+                      />
                     )}
                     <h3
                       className={`text-xs font-bold uppercase tracking-tight ${
-                        hasFlags ? 'text-rose-900' : 'text-emerald-900'
+                        hasFlags
+                          ? 'text-rose-900'
+                          : hasAnyBio
+                            ? 'text-emerald-900'
+                            : 'text-slate-800'
                       }`}
                     >
                       {hasFlags
-                        ? 'CẢNH BÁO RULE ENGINE LÂM SÀNG'
-                        : 'RULE ENGINE: CHƯA PHÁT HIỆN CỜ ĐỎ'}
+                        ? isEn
+                          ? 'CLINICAL RULE ENGINE ALERT'
+                          : 'CẢNH BÁO RULE ENGINE LÂM SÀNG'
+                        : hasAnyBio
+                          ? isEn
+                            ? 'RULE ENGINE: VALUES WITHIN THRESHOLDS'
+                            : 'RULE ENGINE: CHƯA PHÁT HIỆN CỜ ĐỎ'
+                          : isEn
+                            ? 'RULE ENGINE: NO BIOMETRICS TO EVALUATE'
+                            : 'RULE ENGINE: CHƯA CÓ CHỈ SỐ SINH TRẮC'}
                     </h3>
                   </div>
+                  <span
+                    className={`text-[10px] font-black tracking-wider px-2 py-0.5 rounded shrink-0 ${
+                      hasFlags
+                        ? 'bg-rose-200 text-rose-900'
+                        : hasAnyBio
+                          ? 'bg-emerald-200 text-emerald-900'
+                          : 'bg-slate-200 text-slate-700'
+                    }`}
+                  >
+                    Rule Engine
+                  </span>
                 </div>
                 {hasFlags ? (
                   <ul className="space-y-1.5 text-[11px] text-rose-900 font-medium list-disc pl-4">
@@ -547,91 +598,50 @@ export const Step3Approval: React.FC<Step3ApprovalProps> = ({
                       <li key={idx}>{flag}</li>
                     ))}
                   </ul>
-                ) : (
+                ) : hasAnyBio ? (
                   <p className="text-[11px] text-emerald-800">
-                    Các chỉ số sinh trắc đã xác minh nằm trong ngưỡng tham chiếu chuẩn theo tuổi thai.
+                    {isEn
+                      ? 'Verified biometric measurements are within standard reference thresholds for gestational age.'
+                      : 'Các chỉ số sinh trắc đã xác minh nằm trong ngưỡng tham chiếu chuẩn theo tuổi thai.'}
+                  </p>
+                ) : (
+                  <p className="text-[11px] text-slate-600">
+                    {isEn
+                      ? 'No biometric measurements were extracted on this document to evaluate against clinical rules.'
+                      : 'Chưa có chỉ số sinh trắc học được trích xuất trên phiếu này để đánh giá theo Rule Engine.'}
                   </p>
                 )}
+                <p className="text-[10px] text-slate-500 italic pt-1">
+                  {isEn
+                    ? 'Note: Automated Rule Engine screening supports clinical reference only and does not replace a specialist diagnosis.'
+                    : 'Lưu ý: Đánh giá Rule Engine hỗ trợ tham khảo lâm sàng, không thay thế chẩn đoán của bác sĩ chuyên khoa.'}
+                </p>
               </div>
             );
           })()}
 
-          {/* Card 1: RACA-Net Clinical Alert Card (Matching Image 3) */}
-          <div className="bg-[#FFFBEB] rounded-2xl p-5 border border-amber-300 shadow-xs space-y-3">
-            <div className="flex items-center justify-between pb-2 border-b border-amber-200">
-              <div className="flex items-center gap-2">
-                <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
-                <h3 className="text-xs font-bold text-amber-900 uppercase tracking-tight">
-                  {isEn ? "CLINICAL ADVISORY (ORANGE)" : "LƯU Ý LÂM SÀNG (MỨC CAM)"}
-                </h3>
-              </div>
-              <span className="text-[10px] font-black tracking-wider px-2 py-0.5 rounded bg-amber-200 text-amber-900">
-                RACA-Net
-              </span>
-            </div>
-
-            <p className="text-xs text-slate-800 leading-relaxed font-medium">
-              {extractionData.racaNetAlert.summary}
-            </p>
-
-            <div className="p-3 bg-amber-100/70 rounded-xl text-xs text-amber-950 space-y-1">
-              <div className="font-bold flex items-center gap-1.5">
-                <Stethoscope className="w-3.5 h-3.5 text-amber-800" />
-                <span>{isEn ? "Suggested further assessment:" : "Đề xuất đánh giá bổ sung:"}</span>
-              </div>
-              <p className="leading-relaxed text-[11px]">
-                {extractionData.racaNetAlert.recommendation.replace(
-                  'Đề xuất bác sĩ đánh giá bổ sung: ',
-                  ''
-                )}
-              </p>
-            </div>
-
-            <p className="text-[10px] text-amber-900/80 italic">
-              {extractionData.racaNetAlert.disclaimer}
-            </p>
-          </div>
-
-          {/* Card 2: Phân quyền & Chữ ký điện tử duyệt hồ sơ (Matching Image 3) */}
+          {/* Card 2: Phân quyền & Chữ ký điện tử duyệt hồ sơ */}
           <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs space-y-4">
             <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wider pb-2 border-b border-slate-100">
               {isEn ? "Authorization and digital approval" : "Phân quyền & Chữ ký điện tử duyệt hồ sơ"}
             </h3>
 
-            {/* Doctor 1 Item */}
+            {/* Logged-in Approving Doctor */}
             <div className="p-3 rounded-xl border border-teal-200 bg-teal-50/40 flex items-center justify-between gap-3">
               <div className="flex items-center gap-2.5 min-w-0">
                 <div className="w-9 h-9 rounded-full bg-emerald-100 text-emerald-800 font-black text-xs flex items-center justify-center shrink-0 border border-emerald-300">
-                  LM
+                  {doctorInitials}
                 </div>
                 <div className="min-w-0">
                   <div className="text-xs font-bold text-slate-900 truncate">
-                    BS. Lê Minh
+                    {currentDoctorName}
                   </div>
                   <div className="text-[10px] text-slate-500 truncate">
-                    {isEn ? "Approving doctor • Biometric verification complete" : "Bác sĩ ký duyệt • Đã xác thực sinh trắc học"}
+                    {isEn ? "Approving doctor • Current signed-in session" : "Bác sĩ ký duyệt • Phiên đăng nhập hiện tại"}
                   </div>
                 </div>
               </div>
               <ShieldCheck className="w-5 h-5 text-emerald-700 shrink-0" />
-            </div>
-
-            {/* Doctor 2 Item */}
-            <div className="p-3 rounded-xl border border-slate-200 bg-slate-50/60 flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <div className="w-9 h-9 rounded-full bg-teal-50 text-teal-800 font-bold text-xs flex items-center justify-center shrink-0 border border-teal-200">
-                  TV
-                </div>
-                <div className="min-w-0">
-                  <div className="text-xs font-bold text-slate-900 truncate">
-                    BS. CKI. Trần Ngọc Thảo Vy
-                  </div>
-                  <div className="text-[10px] text-slate-500 truncate">
-                    {isEn ? "Ultrasound and reporting doctor • Recorded" : "Bác sĩ siêu âm & lập phiếu • Đã ghi nhận"}
-                  </div>
-                </div>
-              </div>
-              <Check className="w-4 h-4 text-slate-400 shrink-0" />
             </div>
 
             {/* Checkboxes */}
@@ -724,32 +734,6 @@ export const Step3Approval: React.FC<Step3ApprovalProps> = ({
         >
           <span>{isEn ? "Review the OCR comparison" : "Xem lại đối chiếu OCR"}</span>
         </button>
-
-        {(() => {
-          const docGaDays = parseGestationalAgeDays(
-            extractionData.gestationalAgeFormatted || '',
-          );
-          const expectedGaDays =
-            computeExpectedGaDays(profileEdd, extractionData.visitDate) ??
-            parseGestationalAgeDays(profileGestationalAge || '');
-          const hasMismatch = evaluateGaMismatch(docGaDays, expectedGaDays) !== null;
-          const disabled = !isChecked1 || (hasMismatch && !gaMismatchConfirmed) || isSaving;
-          return (
-            <button
-              type="button"
-              onClick={handleSave}
-              disabled={disabled}
-              className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl text-xs font-bold text-white bg-[#275248] hover:bg-[#1f423a] disabled:opacity-50 disabled:cursor-not-allowed shadow-sm transition-all cursor-pointer"
-            >
-              <CheckCircle2 className="w-4 h-4" />
-              <span>
-                {isSaving
-                  ? (isEn ? 'Saving to the medical record…' : 'Đang lưu vào hồ sơ...')
-                  : (isEn ? 'Confirm and save record' : 'Xác nhận & Lưu hồ sơ')}
-              </span>
-            </button>
-          );
-        })()}
       </div>
 
       {/* Modal Preview Document (When clicking "Xem file gốc") */}
