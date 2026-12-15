@@ -21,6 +21,7 @@ from app.schemas.report import (
     ReportType,
 )
 from app.services.pdf_report_service import generate_pregnancy_report_pdf
+from app.services.pregnancy_access import get_accessible_profile
 from app.services.storage_service import storage_service
 from app.services.trajectory_service import get_pregnancy_trajectory
 
@@ -65,8 +66,9 @@ def get_record_trajectory(
             detail="min_ga_days không được lớn hơn max_ga_days.",
         )
 
+    get_accessible_profile(db, record_id, current_user)
     try:
-        profile, trajectory = get_pregnancy_trajectory(
+        _, trajectory = get_pregnancy_trajectory(
             db=db,
             pregnancy_profile_id=record_id,
             metric=metric,
@@ -80,12 +82,6 @@ def get_record_trajectory(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Không tìm thấy hồ sơ thai kỳ.",
         ) from exc
-
-    if current_user.role == "pregnant_woman" and profile.patient_id != current_user.id:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Bạn không có quyền xem quỹ đạo tăng trưởng của hồ sơ này.",
-        )
 
     return trajectory
 
@@ -105,6 +101,7 @@ def export_record_pdf(
 ):
     report_id = uuid4()
     effective_report_type = _resolve_report_type(current_user, payload.report_type)
+    get_accessible_profile(db, record_id, current_user)
     try:
         pdf_bytes, trajectory = generate_pregnancy_report_pdf(
             db=db,
@@ -119,12 +116,6 @@ def export_record_pdf(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Không tìm thấy hồ sơ thai kỳ.",
         ) from exc
-
-    if current_user.role == "pregnant_woman" and trajectory.patient_id != current_user.id:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Bạn không có quyền xuất báo cáo của hồ sơ này.",
-        )
 
     try:
         storage_key = storage_service.upload_clinical_report_pdf(
@@ -183,8 +174,9 @@ def download_record_pdf(
 ):
     report_id = uuid4()
     effective_report_type = _resolve_report_type(current_user, report_type)
+    get_accessible_profile(db, record_id, current_user)
     try:
-        pdf_bytes, trajectory = generate_pregnancy_report_pdf(
+        pdf_bytes, _ = generate_pregnancy_report_pdf(
             db=db,
             pregnancy_profile_id=record_id,
             report_id=report_id,
@@ -197,12 +189,6 @@ def download_record_pdf(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Không tìm thấy hồ sơ thai kỳ.",
         ) from exc
-
-    if current_user.role == "pregnant_woman" and trajectory.patient_id != current_user.id:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Bạn không có quyền tải báo cáo của hồ sơ này.",
-        )
 
     return StreamingResponse(
         io.BytesIO(pdf_bytes),
@@ -225,25 +211,7 @@ def list_record_reports(
     db: Session = Depends(get_db),
     current_user: User = Depends(RoleChecker(["doctor", "admin", "pregnant_woman"])),
 ):
-    try:
-        profile, _ = get_pregnancy_trajectory(
-            db=db,
-            pregnancy_profile_id=record_id,
-            metric="efw",
-            standard="intergrowth_21st",
-            version=DEFAULT_VERSION,
-        )
-    except LookupError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Không tìm thấy hồ sơ thai kỳ.",
-        ) from exc
-
-    if current_user.role == "pregnant_woman" and profile.patient_id != current_user.id:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Bạn không có quyền xem lịch sử báo cáo của hồ sơ này.",
-        )
+    profile = get_accessible_profile(db, record_id, current_user)
 
     try:
         raw_items = storage_service.list_clinical_report_pdfs(

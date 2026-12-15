@@ -8,16 +8,15 @@ from app.core.audit import log_audit_event
 from app.services.clinical_rule_engine import evaluate_and_save_biometric_rules
 from app.services.notification_service import create_notification
 from app.models.user import User
-from app.models.pregnancy_profile import PregnancyProfile
 from app.models.checkup import Checkup
 from app.models.biometric_data import BiometricData
 from app.services.checkup_service import (
     evaluate_blood_pressure,
     get_checkup_file_for_submission,
-    get_checkup_profile,
     get_patient_checkup_doctor,
     stage_checkup,
 )
+from app.services.pregnancy_access import get_accessible_profile
 from app.schemas.checkup import (
     CreateCheckupRequest,
     CheckupResponse,
@@ -45,15 +44,7 @@ def list_profile_checkups(
        Thai phụ chỉ xem được hồ sơ của chính mình
        Bác sĩ và quản trị viên có thể xem hồ sơ theo quyền của họ.
     """
-    profile = db.query(PregnancyProfile).filter(
-        PregnancyProfile.id == pregnancy_profile_id,
-        PregnancyProfile.is_deleted == False,
-    ).first()
-    if not profile:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Không tìm thấy hồ sơ thai kỳ.")
-
-    if current_user.role == "pregnant_woman" and profile.patient_id != current_user.id:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Bạn không có quyền xem hồ sơ này.")
+    profile = get_accessible_profile(db, pregnancy_profile_id, current_user)
 
     checkups = db.query(Checkup).filter(
         Checkup.pregnancy_profile_id == profile.id,
@@ -123,7 +114,7 @@ def create_checkup(
     db: Session = Depends(get_db),
     current_user: User = Depends(RoleChecker(["doctor", "pregnant_woman"])),
 ):
-    profile = get_checkup_profile(db, payload.pregnancy_profile_id, current_user)
+    profile = get_accessible_profile(db, payload.pregnancy_profile_id, current_user)
     uploaded_file = None
     if payload.uploaded_file_id is not None:
         uploaded_file = get_checkup_file_for_submission(db, payload.uploaded_file_id, profile.id)

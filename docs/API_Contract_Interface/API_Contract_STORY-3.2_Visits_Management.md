@@ -203,6 +203,8 @@ stateDiagram-v2
 
 ### 4.1 Danh sách Endpoints
 
+Bác sĩ chỉ có thể đọc và cập nhật lần khám, dữ liệu sinh trắc và dòng thời gian thuộc hồ sơ có `primary_doctor_id` trùng với tài khoản đăng nhập. API trả `403 Forbidden` khi mở trực tiếp dữ liệu ngoài phạm vi.
+
 | Method | Endpoint | Quyền hạn (RBAC) | Mô tả tóm tắt |
 | :--- | :--- | :--- | :--- |
 | `POST` | `/api/v1/checkups` | `doctor`, `pregnant_woman` (chủ hồ sơ) | Thêm lần khám mới, gồm sinh hiệu, sinh trắc và tài liệu OCR nguồn nếu có |

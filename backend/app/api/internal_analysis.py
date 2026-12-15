@@ -17,6 +17,7 @@ from app.services.analysis_client import (
     check_analysis_service_health,
     evaluate_with_fallback,
 )
+from app.services.pregnancy_access import get_accessible_profile, require_biometric_access
 from app.services.safety_fusion_service import (
     fuse_and_save_analysis_result,
     list_analysis_results_by_version,
@@ -39,6 +40,8 @@ def evaluate_internal_analysis(
     Internal REST API kết nối Analysis Service (/api/v1/predict)
     kèm cơ chế Rule-only Fallback và tầng L5 Safety Fusion max(rule, model).
     """
+    if payload.biometric_data_id is not None:
+        require_biometric_access(db, payload.biometric_data_id, current_user)
     return evaluate_with_fallback(req=payload, db=db)
 
 
@@ -56,6 +59,7 @@ def fuse_and_save_l5_analysis(
     Tầng L5: Kết hợp cảnh báo max(rule, model) và lưu kết quả vào `analysis_results`
     kèm truy vết đầy đủ `model_version` và `rules_version`.
     """
+    require_biometric_access(db, payload.biometric_data_id, current_user)
     try:
         record, _, _ = fuse_and_save_analysis_result(
             db=db,
@@ -97,8 +101,11 @@ def list_analysis_version_traceability(
     Truy vết lịch sử kết quả phân tích theo `model_version`, `rules_version`,
     `pregnancy_profile_id` hoặc `warning_level`.
     """
+    if pregnancy_profile_id is not None:
+        get_accessible_profile(db, pregnancy_profile_id, current_user)
     return list_analysis_results_by_version(
         db=db,
+        doctor_id=current_user.id if current_user.role == "doctor" else None,
         pregnancy_profile_id=pregnancy_profile_id,
         model_version=model_version,
         rules_version=rules_version,

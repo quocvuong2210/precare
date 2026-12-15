@@ -17,6 +17,7 @@ def _compile_jsonb_sqlite(type_, compiler, **kw):
     return "JSON"
 
 from app.core.database import Base
+from app.core.exceptions import RecordAccessError
 from app.models.analysis_result import AnalysisResult
 from app.models.audit_log import AuditLog
 from app.models.biometric_data import BiometricData
@@ -185,7 +186,7 @@ def test_export_record_pdf_api_minio_upload_and_idor(db_session, monkeypatch):
     monkeypatch.setattr("app.api.records.storage_service", mock_storage)
 
     # 1. IDOR: other_patient must be rejected with 403
-    with pytest.raises(HTTPException) as exc_403:
+    with pytest.raises(RecordAccessError) as exc_403:
         export_record_pdf(
             record_id=profile.id,
             payload=ReportExportRequest(),
@@ -196,7 +197,7 @@ def test_export_record_pdf_api_minio_upload_and_idor(db_session, monkeypatch):
     assert exc_403.value.status_code == 403
 
     # 2. Missing profile -> 404
-    with pytest.raises(HTTPException) as exc_404:
+    with pytest.raises(RecordAccessError) as exc_404:
         export_record_pdf(
             record_id=uuid.uuid4(),
             payload=ReportExportRequest(),
