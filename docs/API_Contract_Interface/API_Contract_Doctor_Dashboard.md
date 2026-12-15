@@ -7,6 +7,8 @@
 - **Purpose:** Trả về toàn bộ dữ liệu tổng quan của **Doctor Dashboard** trong một request duy nhất (tránh N+1 API calls từ Frontend).
 
 ## Query Parameters
+
+Với tài khoản bác sĩ, KPI, cảnh báo và hàng đợi OCR chỉ dùng dữ liệu của hồ sơ có `primary_doctor_id` trùng với tài khoản đăng nhập. Tài khoản quản trị giữ phạm vi tổng quan hiện có.
 | Name | Type | Default | Constraints | Description |
 | :--- | :--- | :--- | :--- | :--- |
 | `alerts_limit` | `integer` | `8` | `1 <= alerts_limit <= 50` | Số lượng tối đa bản ghi trong hàng đợi cảnh báo bất thường gần đây |

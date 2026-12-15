@@ -12,6 +12,7 @@ import {
 import { useNotify } from '../context/NotificationContext';
 import { useSettings } from '../context/SettingsContext';
 import {
+  localizeNotificationText,
   NotificationTargetTab,
   resolveNotificationTarget,
 } from '../lib/notificationNavigation';
@@ -159,7 +160,7 @@ export const NotificationsPage: React.FC<NotificationsPageProps> = ({
                             : 'font-bold text-slate-900'
                         }`}
                       >
-                        {item.title}
+                        {localizeNotificationText(item.title, isEn, item.type, 'title')}
                       </h3>
                       <span className="text-[11px] text-slate-400 shrink-0">
                         {new Date(item.created_at).toLocaleString(
@@ -169,7 +170,7 @@ export const NotificationsPage: React.FC<NotificationsPageProps> = ({
                     </div>
 
                     <p className="text-xs text-slate-600 mt-1.5 leading-relaxed whitespace-pre-line break-words">
-                      {item.content}
+                      {localizeNotificationText(item.content, isEn, item.type, 'content')}
                     </p>
 
                     <div className="mt-3 flex flex-wrap items-center gap-2">

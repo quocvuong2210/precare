@@ -28,6 +28,7 @@ def get_dashboard_summary(
     """
     data = get_doctor_dashboard_summary(
         db=db,
+        doctor_id=current_user.id if current_user.role == "doctor" else None,
         alerts_limit=alerts_limit,
         queue_limit=queue_limit,
     )

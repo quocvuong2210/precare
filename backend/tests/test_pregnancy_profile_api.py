@@ -87,9 +87,18 @@ def sample_users(db_session):
         full_name="System Admin",
         role="admin"
     )
-    db_session.add_all([patient1, patient2, doctor, admin])
+    other_doctor = User(
+        email="other.doctor@example.com",
+        password_hash="unused",
+        full_name="Doctor B",
+        role="doctor",
+    )
+    db_session.add_all([patient1, patient2, doctor, other_doctor, admin])
     db_session.commit()
-    return {"patient1": patient1, "patient2": patient2, "doctor": doctor, "admin": admin}
+    return {
+        "patient1": patient1, "patient2": patient2, "doctor": doctor,
+        "other_doctor": other_doctor, "admin": admin,
+    }
 
 
 # ==============================================================================
@@ -164,6 +173,18 @@ def test_doctor_creates_profile_with_q1_ultrasound(db_session, sample_users):
         q1_gestational_weeks=11,
         q1_gestational_days=3
     )
+
+    with pytest.raises(HTTPException) as unassigned:
+        create_pregnancy_profile(payload, None, db_session, doctor)
+    assert unassigned.value.status_code == 404
+
+    db_session.add(PregnancyProfile(
+        patient_id=patient.id,
+        primary_doctor_id=doctor.id,
+        edd=date.today() - timedelta(days=30),
+        status="completed",
+    ))
+    db_session.commit()
 
     response = create_pregnancy_profile(
         payload=payload,
@@ -249,7 +270,9 @@ def test_get_profile_detail_and_idor_protection(db_session, sample_users):
 
     lmp_date = date.today() - timedelta(days=70)
     created = create_pregnancy_profile(
-        payload=CreatePregnancyProfileRequest(calculation_method="lmp", lmp=lmp_date),
+        payload=CreatePregnancyProfileRequest(
+            calculation_method="lmp", lmp=lmp_date, primary_doctor_id=doctor.id,
+        ),
         request=None,
         db=db_session,
         current_user=patient1
@@ -289,6 +312,10 @@ def test_get_profile_detail_and_idor_protection(db_session, sample_users):
     assert exc_info.value.status_code == 403
     assert exc_info.value.detail["code"] == "PERMISSION_DENIED"
 
+    with pytest.raises(HTTPException) as doctor_denied:
+        get_pregnancy_profile_detail(profile_id, None, None, db_session, sample_users["other_doctor"])
+    assert doctor_denied.value.status_code == 403
+
 
 # ==============================================================================
 # 4. TEST GET /api/v1/pregnancy-profiles (Danh sách phân trang & bộ lọc)
@@ -301,13 +328,18 @@ def test_list_pregnancy_profiles(db_session, sample_users):
 
     # Tạo 2 hồ sơ
     create_pregnancy_profile(
-        payload=CreatePregnancyProfileRequest(calculation_method="lmp", lmp=date.today() - timedelta(days=40)),
+        payload=CreatePregnancyProfileRequest(
+            calculation_method="lmp", lmp=date.today() - timedelta(days=40), primary_doctor_id=doctor.id,
+        ),
         request=None,
         db=db_session,
         current_user=patient1
     )
     create_pregnancy_profile(
-        payload=CreatePregnancyProfileRequest(calculation_method="lmp", lmp=date.today() - timedelta(days=50)),
+        payload=CreatePregnancyProfileRequest(
+            calculation_method="lmp", lmp=date.today() - timedelta(days=50),
+            primary_doctor_id=sample_users["other_doctor"].id,
+        ),
         request=None,
         db=db_session,
         current_user=patient2
@@ -317,7 +349,7 @@ def test_list_pregnancy_profiles(db_session, sample_users):
         page=1,
         page_size=10,
         status="active",
-        search="Nguyen Thi A",
+        search=None,
         doctor_id=None,
         db=db_session,
         current_user=doctor
@@ -327,6 +359,11 @@ def test_list_pregnancy_profiles(db_session, sample_users):
     assert len(list_res.data.items) == 1
     assert list_res.data.items[0].patient_name == "Nguyen Thi A"
     assert list_res.data.pagination.total_items == 1
+    other_doctor_id = sample_users["other_doctor"].id
+    filtered = list_pregnancy_profiles(1, 10, "active", None, other_doctor_id, db_session, doctor)
+    assert filtered.data.pagination.total_items == 0
+    directory = list_pregnancy_profiles(1, 10, "active", None, None, db_session, sample_users["admin"])
+    assert directory.data.pagination.total_items == 2
 
 
 # ==============================================================================
@@ -369,7 +406,9 @@ def test_update_pregnancy_profile(db_session, sample_users):
 def test_update_only_primary_doctor_with_historical_edd(db_session, sample_users):
     doctor = sample_users["doctor"]
     previous_edd = date.today() - timedelta(days=18)
-    profile = PregnancyProfile(patient_id=sample_users["patient1"].id, edd=previous_edd)
+    profile = PregnancyProfile(
+        patient_id=sample_users["patient1"].id, primary_doctor_id=doctor.id, edd=previous_edd,
+    )
     db_session.add(profile)
     db_session.commit()
 
@@ -523,8 +562,5 @@ def test_get_eligible_patients(db_session):
     res = get_eligible_patients(db=db_session, current_user=doctor)
 
     assert res.success is True
-    assert res.total == 2
-    returned_ids = {p.id for p in res.data}
-    assert patient2.id in returned_ids
-    assert patient3.id in returned_ids
-    assert patient1.id not in returned_ids
+    assert res.total == 1
+    assert {p.id for p in res.data} == {patient3.id}

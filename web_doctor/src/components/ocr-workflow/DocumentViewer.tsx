@@ -1,3 +1,4 @@
+import { useSettings } from '../../context/SettingsContext';
 import React, { useState } from 'react';
 import {
   ZoomIn,
@@ -27,6 +28,8 @@ export const DocumentViewer: React.FC<DocumentViewerProps> = ({
   isModal = false,
   onClose,
 }) => {
+  const { preferences } = useSettings();
+  const isEn = preferences.language === 'en';
   const [zoom, setZoom] = useState<number>(100);
   const [rotation, setRotation] = useState<number>(0);
   const [currentPage, setCurrentPage] = useState<number>(1);
@@ -60,7 +63,7 @@ export const DocumentViewer: React.FC<DocumentViewerProps> = ({
               {data?.fileName || 'Phieu_kham_thai_32W.pdf'}
             </div>
             <div className="text-[10px] text-slate-400 font-medium">
-              Tài liệu gốc lưu trữ MinIO • SHA-256 xác thực
+              {isEn ? "Original document in MinIO • SHA-256 verified" : "Tài liệu gốc lưu trữ MinIO • SHA-256 xác thực"}
             </div>
           </div>
         </div>
@@ -74,7 +77,7 @@ export const DocumentViewer: React.FC<DocumentViewerProps> = ({
               onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
               disabled={currentPage <= 1}
               className="p-0.5 hover:text-slate-900 disabled:opacity-30 cursor-pointer"
-              title="Trang trước"
+              title={isEn ? "Previous page" : "Trang trước"}
             >
               <ChevronLeft className="w-3.5 h-3.5" />
             </button>
@@ -86,7 +89,7 @@ export const DocumentViewer: React.FC<DocumentViewerProps> = ({
               onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
               disabled={currentPage >= totalPages}
               className="p-0.5 hover:text-slate-900 disabled:opacity-30 cursor-pointer"
-              title="Trang sau"
+              title={isEn ? "Next page" : "Trang sau"}
             >
               <ChevronRight className="w-3.5 h-3.5" />
             </button>
@@ -99,7 +102,7 @@ export const DocumentViewer: React.FC<DocumentViewerProps> = ({
             type="button"
             onClick={handleZoomOut}
             className="p-1.5 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
-            title="Thu nhỏ"
+            title={isEn ? "Zoom out" : "Thu nhỏ"}
           >
             <ZoomOut className="w-3.5 h-3.5" />
           </button>
@@ -110,7 +113,7 @@ export const DocumentViewer: React.FC<DocumentViewerProps> = ({
             type="button"
             onClick={handleZoomIn}
             className="p-1.5 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
-            title="Phóng to"
+            title={isEn ? "Zoom in" : "Phóng to"}
           >
             <ZoomIn className="w-3.5 h-3.5" />
           </button>
@@ -118,7 +121,7 @@ export const DocumentViewer: React.FC<DocumentViewerProps> = ({
             type="button"
             onClick={handleResetZoom}
             className="p-1.5 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
-            title="Đặt lại 100%"
+            title={isEn ? "Reset to 100%" : "Đặt lại 100%"}
           >
             <RotateCcw className="w-3.5 h-3.5" />
           </button>
@@ -126,7 +129,7 @@ export const DocumentViewer: React.FC<DocumentViewerProps> = ({
             type="button"
             onClick={handleRotate}
             className="p-1.5 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
-            title="Xoay 90 độ"
+            title={isEn ? "Rotate 90 degrees" : "Xoay 90 độ"}
           >
             <RotateCw className="w-3.5 h-3.5" />
           </button>
@@ -134,7 +137,7 @@ export const DocumentViewer: React.FC<DocumentViewerProps> = ({
             type="button"
             onClick={() => setIsFullscreen(!isFullscreen)}
             className="p-1.5 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
-            title={isFullscreen ? 'Thu nhỏ cửa sổ' : 'Toàn màn hình'}
+            title={isFullscreen ? (isEn ? 'Exit full screen' : 'Thu nhỏ cửa sổ') : (isEn ? 'Full screen' : 'Toàn màn hình')}
           >
             {isFullscreen ? (
               <Minimize2 className="w-3.5 h-3.5" />

@@ -905,13 +905,13 @@ export const Settings: React.FC = () => {
                 <div>
                   <h4 className="text-sm font-bold text-slate-900">
                     {pendingLanguage === 'en'
-                      ? 'Xác nhận chuyển sang Tiếng Anh?'
-                      : 'Confirm switching to Vietnamese?'}
+                      ? 'Confirm switching to English?'
+                      : 'Xác nhận chuyển sang Tiếng Anh?'}
                   </h4>
                   <p className="text-xs text-slate-600 mt-1 leading-relaxed">
                     {pendingLanguage === 'en'
-                      ? 'Giao diện điều hướng, thanh tiêu đề và trang cài đặt sẽ được chuyển sang English và lưu vào tài khoản của bạn.'
-                      : 'Navigation, headers, and settings labels will switch to Vietnamese and sync to your account.'}
+                      ? 'Navigation, headers, and settings labels will switch to English and sync to your account.'
+                      : 'Giao diện điều hướng, thanh tiêu đề và trang cài đặt sẽ chuyển sang Tiếng Việt và đồng bộ với tài khoản.'}
                   </p>
                 </div>
               </div>

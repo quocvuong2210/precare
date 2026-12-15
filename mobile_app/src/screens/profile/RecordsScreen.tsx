@@ -17,12 +17,14 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { StatusBar } from 'expo-status-bar';
 import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useFocusEffect } from '@react-navigation/native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import ScreenHeader from '../../components/ScreenHeader';
 import { useAppSettings } from '../../context/AppSettingsContext';
 import type { MainTabParamList } from '../../navigation/MainTabs';
+import type { RootStackParamList } from '../../navigation/AppNavigator';
 import { colors } from '../../theme/colors';
 import {
   ACCOUNT_EMAIL_MAX_LENGTH,
@@ -212,14 +214,7 @@ export default function RecordsScreen({ navigation, route }: BottomTabScreenProp
   const [doctorName, setDoctorName] = useState('');
   const [rawStatus, setRawStatus] = useState('');
 
-  const goToHistoryScreen = useCallback(() => {
-    const rootNav = navigation.getParent() as any;
-    if (rootNav) {
-      rootNav.navigate('HistoryResults');
-    } else {
-      (navigation as any).navigate('HistoryResults');
-    }
-  }, [navigation]);
+  const rootNavigation = navigation.getParent<NativeStackNavigationProp<RootStackParamList>>();
 
   const applyDbRecordToState = useCallback(
     async (dbRecord: any, resolvedAccount: UserAccountInfo | null) => {
@@ -572,7 +567,7 @@ export default function RecordsScreen({ navigation, route }: BottomTabScreenProp
         </Text>
         <Pressable
           accessibilityRole="button"
-          onPress={goToHistoryScreen}
+          onPress={() => rootNavigation?.navigate('HistoryResults')}
           style={({ pressed }) => [
             styles.card,
             styles.historyCard,
@@ -595,6 +590,27 @@ export default function RecordsScreen({ navigation, route }: BottomTabScreenProp
             </Text>
           </View>
 
+          <Ionicons name="chevron-forward" size={18} color={theme.muted} />
+        </Pressable>
+
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => rootNavigation?.navigate('PregnancyReport')}
+          style={({ pressed }) => [
+            styles.card,
+            styles.historyCard,
+            { backgroundColor: theme.surface, borderColor: theme.border },
+            pressed && styles.pressed,
+          ]}
+        >
+          <View style={[styles.iconBox, { backgroundColor: theme.tealSoft }]}>
+            <Ionicons name="download-outline" size={20} color={theme.tealText} />
+          </View>
+          <View style={styles.contactText}>
+            <Text style={[styles.cardTitle, fontStyle(15, { lineHeight: 21, min: 15 }), { color: theme.text }]}>
+              {isEn ? 'Export pregnancy report (PDF)' : 'Xuất báo cáo thai kỳ (PDF)'}
+            </Text>
+          </View>
           <Ionicons name="chevron-forward" size={18} color={theme.muted} />
         </Pressable>
       </ScrollView>

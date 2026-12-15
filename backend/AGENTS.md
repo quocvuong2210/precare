@@ -59,6 +59,7 @@ $$\text{API Router (app/api/)} \longrightarrow \text{Domain Service (app/service
 - Use standard HTTP status codes: `200 OK` for reads, `201 Created` for resource creation, `202 Accepted` when a background Celery digitization job is queued, and `422 Unprocessable Entity` for schema/medical range validation errors.
 - **API Contract Enforcement (`docs/API_Contract_Interface/`):** Whenever a new API endpoint is created and has not yet been pushed to the remote repository, you **MUST** create (or update) its corresponding contract file in `docs/API_Contract_Interface/` (following `API_Contract_STORY-<X.Y>_<Module>.md`) before pushing.
 - **Logging & Security:** Use structured logging (`logger.info(..., extra={"record_id": str(record_id)})`). Obey zero-PII rules: **never log patient names, phone numbers, or national IDs.**
+- **Pregnancy record access:** Scope doctor reads, writes, and aggregate queries to `PregnancyProfile.primary_doctor_id`. Use `pregnancy_access.py` for object-level checks before reading linked data or issuing signed URLs. Patients can access their own records, and administrators manage assignments.
 
 ---
 

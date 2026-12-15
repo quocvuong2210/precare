@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { useSettings } from '../../context/SettingsContext';
 import { createPortal } from 'react-dom';
 import {
   ChevronLeft,
@@ -86,6 +87,8 @@ export const Step2Review: React.FC<Step2ReviewProps> = ({
   profileEdd = null,
   profileGestationalAge = '',
 }) => {
+  const { preferences } = useSettings();
+  const isEn = preferences.language === 'en';
   // Collapsible sections state
   const [openSection, setOpenSection] = useState<'vitals' | 'biometrics' | 'labs' | 'conclusions'>('biometrics');
   const [hasModified, setHasModified] = useState(false);
@@ -278,7 +281,7 @@ export const Step2Review: React.FC<Step2ReviewProps> = ({
   }, [activeFileId, extractionData.gestationalAgeFormatted, lmsValuesKey]);
 
   const formattedVisitDate = (() => {
-    if (!extractionData.visitDate) return 'Chưa rõ ngày';
+    if (!extractionData.visitDate) return (isEn ? "Unknown date" : "Chưa rõ ngày");
     const m = extractionData.visitDate.match(/^(\d{4})-(\d{2})-(\d{2})$/);
     return m ? `${m[3]}/${m[2]}/${m[1]}` : extractionData.visitDate;
   })();
@@ -354,7 +357,7 @@ export const Step2Review: React.FC<Step2ReviewProps> = ({
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold text-slate-700 bg-white border border-slate-200/80 hover:bg-slate-50 transition-colors shadow-2xs cursor-pointer"
             >
               <ChevronLeft className="w-4 h-4 text-slate-500" />
-              <span>Quay lại hàng đợi</span>
+              <span>{isEn ? "Back to queue" : "Quay lại hàng đợi"}</span>
             </button>
           )}
           <button
@@ -363,7 +366,7 @@ export const Step2Review: React.FC<Step2ReviewProps> = ({
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold text-slate-700 bg-white border border-slate-200/80 hover:bg-slate-50 transition-colors shadow-2xs cursor-pointer"
           >
             <RotateCcw className="w-3.5 h-3.5 text-slate-500" />
-            <span>{onBackToQueue ? 'Thay thế / Tải lại tệp (Bước 1)' : 'Quay lại Bước 1 (Tải tệp)'}</span>
+            <span>{onBackToQueue ? (isEn ? "Replace or reupload file (step 1)" : "Thay thế / Tải lại tệp (Bước 1)") : (isEn ? "Back to step 1 (upload)" : "Quay lại Bước 1 (Tải tệp)")}</span>
           </button>
           {onDeleteFile && (
             <button
@@ -373,7 +376,7 @@ export const Step2Review: React.FC<Step2ReviewProps> = ({
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold text-rose-700 bg-rose-50/80 border border-rose-200 hover:bg-rose-100 transition-colors shadow-2xs cursor-pointer disabled:opacity-50"
             >
               <Trash2 className="w-3.5 h-3.5 text-rose-600" />
-              <span>Xóa phiếu này</span>
+              <span>{isEn ? "Delete this document" : "Xóa phiếu này"}</span>
             </button>
           )}
         </div>
@@ -382,7 +385,7 @@ export const Step2Review: React.FC<Step2ReviewProps> = ({
           {extractionData.isManualEntry ? (
             <span className="px-3 py-1 rounded-full text-xs font-bold bg-rose-50 text-rose-800 border border-rose-200 flex items-center gap-1.5">
               <Edit3 className="w-3.5 h-3.5 text-rose-600" />
-              Chế độ nhập tay (OCR thất bại)
+              {isEn ? "Manual entry (OCR failed)" : "Chế độ nhập tay (OCR thất bại)"}
             </span>
           ) : (() => {
             const badge = getExtractionBadgeInfo(
@@ -407,7 +410,7 @@ export const Step2Review: React.FC<Step2ReviewProps> = ({
           })()}
           <span className="px-3 py-1 rounded-full text-xs font-bold bg-amber-50 text-amber-800 border border-amber-200 flex items-center gap-1">
             <Edit3 className="w-3.5 h-3.5 text-amber-600" />
-            {extractionData.isManualEntry ? 'Chờ bác sĩ nhập liệu' : 'Chờ bác sĩ đối chiếu'}
+            {extractionData.isManualEntry ? (isEn ? "Awaiting manual entry" : "Chờ bác sĩ nhập liệu") : (isEn ? "Awaiting physician review" : "Chờ bác sĩ đối chiếu")}
           </span>
         </div>
       </div>
@@ -416,13 +419,13 @@ export const Step2Review: React.FC<Step2ReviewProps> = ({
       <div>
         <h2 className="text-2xl font-black text-slate-900 tracking-tight">
           {extractionData.isManualEntry
-            ? 'Nhập tay chỉ số khám thai (OCR thất bại)'
-            : 'Đối chiếu dữ liệu trích xuất AI'}
+            ? (isEn ? "Enter prenatal measurements manually (OCR failed)" : "Nhập tay chỉ số khám thai (OCR thất bại)")
+            : (isEn ? "Review AI-extracted data" : "Đối chiếu dữ liệu trích xuất AI")}
         </h2>
         <p className="text-xs text-slate-500 mt-1">
           {extractionData.isManualEntry
-            ? 'Quan sát tài liệu gốc bên trái và nhập đầy đủ sinh hiệu, sinh trắc học thai nhi, xét nghiệm & kết luận trước khi lưu.'
-            : 'Kiểm tra trực tiếp kết quả bóc tách tự động so với tài liệu gốc trước khi đồng bộ vào bệnh án điện tử.'}
+            ? (isEn ? "Use the original document on the left to enter vital signs, fetal biometry, lab results, and findings before saving." : "Quan sát tài liệu gốc bên trái và nhập đầy đủ sinh hiệu, sinh trắc học thai nhi, xét nghiệm & kết luận trước khi lưu.")
+            : (isEn ? "Compare the extracted results with the original document before syncing to the medical record." : "Kiểm tra trực tiếp kết quả bóc tách tự động so với tài liệu gốc trước khi đồng bộ vào bệnh án điện tử.")}
         </p>
       </div>
 
@@ -434,8 +437,8 @@ export const Step2Review: React.FC<Step2ReviewProps> = ({
             ✓
           </div>
           <div className="min-w-0">
-            <div className="text-xs font-bold text-slate-800">1. Chọn &amp; tải tệp</div>
-            <div className="text-[10px] text-emerald-700 font-semibold truncate">Đã xong ({files.length} tệp)</div>
+            <div className="text-xs font-bold text-slate-800">{isEn ? "1. Choose and upload files" : "1. Chọn & tải tệp"}</div>
+            <div className="text-[10px] text-emerald-700 font-semibold truncate">{isEn ? `Complete (${files.length} files)` : `Đã xong (${files.length} tệp)`}</div>
           </div>
         </div>
 
@@ -445,8 +448,8 @@ export const Step2Review: React.FC<Step2ReviewProps> = ({
             2
           </div>
           <div className="min-w-0">
-            <div className="text-xs font-bold text-[#275248]">2. Xử lý &amp; đối chiếu tài liệu</div>
-            <div className="text-[10px] text-slate-500 truncate">Đối chiếu OCR &amp; RACA-Net</div>
+            <div className="text-xs font-bold text-[#275248]">{isEn ? "2. Process and reconcile files" : "2. Xử lý & đối chiếu tài liệu"}</div>
+            <div className="text-[10px] text-slate-500 truncate">{isEn ? "OCR and RACA-Net review" : "Đối chiếu OCR & RACA-Net"}</div>
           </div>
         </div>
 
@@ -456,8 +459,8 @@ export const Step2Review: React.FC<Step2ReviewProps> = ({
             3
           </div>
           <div className="min-w-0">
-            <div className="text-xs font-bold text-slate-700">3. Kiểm tra &amp; xác nhận</div>
-            <div className="text-[10px] text-slate-400 truncate">Ký số &amp; đồng bộ bệnh án</div>
+            <div className="text-xs font-bold text-slate-700">{isEn ? "3. Review and confirm" : "3. Kiểm tra & xác nhận"}</div>
+            <div className="text-[10px] text-slate-400 truncate">{isEn ? "Sign and sync the medical record" : "Ký số & đồng bộ bệnh án"}</div>
           </div>
         </div>
       </div>
@@ -469,11 +472,11 @@ export const Step2Review: React.FC<Step2ReviewProps> = ({
             <div className="flex items-center gap-2">
               <Layers className="w-4 h-4 text-teal-700" />
               <span className="font-bold text-slate-800">
-                Chế độ duyệt hàng loạt (Batch Review)
+                {isEn ? "Batch review" : "Chế độ duyệt hàng loạt (Batch Review)"}
               </span>
               <span className="text-slate-400">•</span>
               <span className="text-slate-600 font-medium">
-                Đang xử lý tệp {activeFileIndex + 1} / {files.length}
+                {isEn ? 'File' : 'Đang xử lý tệp'} {activeFileIndex + 1} / {files.length}
               </span>
             </div>
 
@@ -485,7 +488,7 @@ export const Step2Review: React.FC<Step2ReviewProps> = ({
                 disabled={activeFileIndex === 0}
                 className="px-2.5 py-1 rounded-lg text-xs font-medium text-slate-600 border border-slate-200 hover:bg-slate-50 disabled:opacity-30 cursor-pointer"
               >
-                Tệp trước
+                {isEn ? "Previous file" : "Tệp trước"}
               </button>
               <button
                 type="button"
@@ -495,7 +498,7 @@ export const Step2Review: React.FC<Step2ReviewProps> = ({
                 disabled={activeFileIndex >= files.length - 1}
                 className="px-2.5 py-1 rounded-lg text-xs font-medium text-slate-600 border border-slate-200 hover:bg-slate-50 disabled:opacity-30 cursor-pointer"
               >
-                Tệp sau
+                {isEn ? "Next file" : "Tệp sau"}
               </button>
             </div>
           </div>
@@ -558,16 +561,16 @@ export const Step2Review: React.FC<Step2ReviewProps> = ({
               <div className="flex items-center gap-2">
                 <Calendar className="w-4 h-4 text-[#275248]" />
                 <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wider">
-                  Quy tắc ghép phiên khám (Visit Grouping)
+                  {isEn ? "Group with a visit" : "Quy tắc ghép phiên khám (Visit Grouping)"}
                 </h3>
               </div>
               <div className="flex items-center gap-2">
                 <label className="text-[11px] font-semibold text-slate-600">
-                  Ngày khám:
+                  {isEn ? "Visit date:" : "Ngày khám:"}
                 </label>
                 <input
                   type="date"
-                  aria-label="Ngày khám thực hiện"
+                  aria-label={isEn ? "Visit date" : "Ngày khám thực hiện"}
                   max={new Date().toISOString().slice(0, 10)}
                   value={extractionData.visitDate}
                   onChange={(e) =>
@@ -603,10 +606,10 @@ export const Step2Review: React.FC<Step2ReviewProps> = ({
                 />
                 <div>
                   <div className="font-bold text-slate-900">
-                    Ghép vào lần khám hiện tại
+                    {isEn ? "Link to the current visit" : "Ghép vào lần khám hiện tại"}
                   </div>
                   <div className="text-[10px] text-slate-500 font-normal mt-0.5">
-                    {formattedVisitDate} • {extractionData.gestationalAgeFormatted || 'Chưa xác định tuổi thai'}
+                    {formattedVisitDate} • {extractionData.gestationalAgeFormatted || (isEn ? "Gestational age unknown" : "Chưa xác định tuổi thai")}
                   </div>
                 </div>
               </label>
@@ -632,10 +635,10 @@ export const Step2Review: React.FC<Step2ReviewProps> = ({
                 />
                 <div>
                   <div className="font-bold text-slate-900">
-                    Tạo phiên khám mới độc lập
+                    {isEn ? "Create a new visit" : "Tạo phiên khám mới độc lập"}
                   </div>
                   <div className="text-[10px] text-slate-500 font-normal mt-0.5">
-                    Ghi nhận như một lượt khám lâm sàng riêng biệt
+                    {isEn ? "Save as a separate clinical visit" : "Ghi nhận như một lượt khám lâm sàng riêng biệt"}
                   </div>
                 </div>
               </label>
@@ -719,8 +722,8 @@ export const Step2Review: React.FC<Step2ReviewProps> = ({
                       }`}
                     >
                       {hasFlags
-                        ? 'CẢNH BÁO RULE ENGINE LÂM SÀNG'
-                        : 'RULE ENGINE: CHỈ SỐ TRONG NGƯỠNG AN TOÀN'}
+                        ? (isEn ? "CLINICAL RULE ENGINE ALERT" : "CẢNH BÁO RULE ENGINE LÂM SÀNG")
+                        : (isEn ? "RULE ENGINE: VALUES WITHIN THRESHOLDS" : "RULE ENGINE: CHỈ SỐ TRONG NGƯỠNG AN TOÀN")}
                     </h3>
                   </div>
                   <span
@@ -742,7 +745,7 @@ export const Step2Review: React.FC<Step2ReviewProps> = ({
                   </ul>
                 ) : (
                   <p className="text-xs text-emerald-900 leading-relaxed font-medium">
-                    Các chỉ số sinh trắc học hiện tại không ghi nhận cờ đỏ ngưỡng cấp tính (NT, AFI, FHR). Phân tích bách phân vị Hadlock IV &amp; RACA-Net đầy đủ sẽ được thực hiện khi xác nhận lưu ở Bước 3.
+                    {isEn ? "No acute red flags were found for NT, AFI, or FHR. Full Hadlock IV percentile and RACA-Net analysis runs after confirmation in step 3." : "Các chỉ số sinh trắc học hiện tại không ghi nhận cờ đỏ ngưỡng cấp tính (NT, AFI, FHR). Phân tích bách phân vị Hadlock IV & RACA-Net đầy đủ sẽ được thực hiện khi xác nhận lưu ở Bước 3."}
                   </p>
                 )}
               </div>
@@ -766,16 +769,16 @@ export const Step2Review: React.FC<Step2ReviewProps> = ({
                   </span>
                   <div>
                     <h4 className="text-xs font-bold text-slate-900 uppercase tracking-wider">
-                      Thông tin khám &amp; Chỉ số sinh hiệu
+                      {isEn ? "Visit details and vital signs" : "Thông tin khám & Chỉ số sinh hiệu"}
                     </h4>
                     <span className="text-[10px] text-slate-500 font-normal">
-                      Huyết áp, cân nặng, mạch, thân nhiệt, BMI
+                      {isEn ? "Blood pressure, weight, pulse, temperature, BMI" : "Huyết áp, cân nặng, mạch, thân nhiệt, BMI"}
                     </span>
                   </div>
                 </div>
                 <div className="flex items-center gap-2">
                   <span className="text-[10px] font-bold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded">
-                    {vitalsFilledCount}/5 chỉ số đã có
+                    {vitalsFilledCount}/5 {isEn ? 'values available' : 'chỉ số đã có'}
                   </span>
                   {openSection === 'vitals' ? (
                     <ChevronUp className="w-4 h-4 text-slate-400" />
@@ -790,7 +793,7 @@ export const Step2Review: React.FC<Step2ReviewProps> = ({
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
                       <label className="text-[11px] font-bold text-slate-600 block mb-1">
-                        Ngày khám thực hiện
+                        {isEn ? "Visit date" : "Ngày khám thực hiện"}
                       </label>
                       <input
                         type="date"
@@ -806,7 +809,7 @@ export const Step2Review: React.FC<Step2ReviewProps> = ({
                     </div>
                     <div>
                       <label className="text-[11px] font-bold text-slate-600 block mb-1">
-                        Bác sĩ thực hiện siêu âm
+                        {isEn ? "Ultrasound clinician" : "Bác sĩ thực hiện siêu âm"}
                       </label>
                       <input
                         type="text"
@@ -826,12 +829,12 @@ export const Step2Review: React.FC<Step2ReviewProps> = ({
                     {/* Huyết áp (Tâm thu / Tâm trương) */}
                     <div>
                       <label className="text-[11px] font-bold text-slate-600 block mb-1 whitespace-nowrap">
-                        Huyết áp (Tâm thu / Tâm trương)
+                        {isEn ? "Blood pressure (systolic / diastolic)" : "Huyết áp (Tâm thu / Tâm trương)"}
                       </label>
                       <div className="flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-white focus-within:border-[#275248] focus-within:ring-1 focus-within:ring-[#275248] transition-colors">
                         <input
                           type="number"
-                          aria-label="Huyết áp tâm thu"
+                          aria-label={isEn ? "Systolic blood pressure" : "Huyết áp tâm thu"}
                           value={extractionData.vitals.bloodPressureSystolic}
                           onChange={(e) =>
                             handleVitalChange(
@@ -844,7 +847,7 @@ export const Step2Review: React.FC<Step2ReviewProps> = ({
                         <span className="text-slate-300 font-bold select-none">/</span>
                         <input
                           type="number"
-                          aria-label="Huyết áp tâm trương"
+                          aria-label={isEn ? "Diastolic blood pressure" : "Huyết áp tâm trương"}
                           value={extractionData.vitals.bloodPressureDiastolic}
                           onChange={(e) =>
                             handleVitalChange(
@@ -863,13 +866,13 @@ export const Step2Review: React.FC<Step2ReviewProps> = ({
                     {/* Cân nặng */}
                     <div>
                       <label className="text-[11px] font-bold text-slate-600 block mb-1 whitespace-nowrap">
-                        Cân nặng
+                        {isEn ? "Weight" : "Cân nặng"}
                       </label>
                       <div className="flex items-center gap-2 px-3 py-2 rounded-xl border border-slate-200 bg-white focus-within:border-[#275248] focus-within:ring-1 focus-within:ring-[#275248] transition-colors">
                         <input
                           type="number"
                           step="0.1"
-                          aria-label="Cân nặng"
+                          aria-label={isEn ? "Weight" : "Cân nặng"}
                           value={extractionData.vitals.weightKg}
                           onChange={(e) =>
                             handleVitalChange('weightKg', Number(e.target.value))
@@ -885,12 +888,12 @@ export const Step2Review: React.FC<Step2ReviewProps> = ({
                     {/* Mạch */}
                     <div>
                       <label className="text-[11px] font-bold text-slate-600 block mb-1 whitespace-nowrap">
-                        Mạch
+                        {isEn ? "Pulse" : "Mạch"}
                       </label>
                       <div className="flex items-center gap-2 px-3 py-2 rounded-xl border border-slate-200 bg-white focus-within:border-[#275248] focus-within:ring-1 focus-within:ring-[#275248] transition-colors">
                         <input
                           type="number"
-                          aria-label="Mạch"
+                          aria-label={isEn ? "Pulse" : "Mạch"}
                           value={extractionData.vitals.heartRateBpm}
                           onChange={(e) =>
                             handleVitalChange(
@@ -909,13 +912,13 @@ export const Step2Review: React.FC<Step2ReviewProps> = ({
                     {/* Thân nhiệt */}
                     <div>
                       <label className="text-[11px] font-bold text-slate-600 block mb-1 whitespace-nowrap">
-                        Thân nhiệt
+                        {isEn ? "Temperature" : "Thân nhiệt"}
                       </label>
                       <div className="flex items-center gap-2 px-3 py-2 rounded-xl border border-slate-200 bg-white focus-within:border-[#275248] focus-within:ring-1 focus-within:ring-[#275248] transition-colors">
                         <input
                           type="number"
                           step="0.1"
-                          aria-label="Thân nhiệt"
+                          aria-label={isEn ? "Temperature" : "Thân nhiệt"}
                           value={extractionData.vitals.temperatureC}
                           onChange={(e) =>
                             handleVitalChange(
@@ -934,13 +937,13 @@ export const Step2Review: React.FC<Step2ReviewProps> = ({
                     {/* BMI */}
                     <div>
                       <label className="text-[11px] font-bold text-slate-600 block mb-1 whitespace-nowrap">
-                        Chỉ số BMI
+                        {isEn ? "BMI" : "Chỉ số BMI"}
                       </label>
                       <div className="flex items-center gap-2 px-3 py-2 rounded-xl border border-slate-200 bg-white focus-within:border-[#275248] focus-within:ring-1 focus-within:ring-[#275248] transition-colors">
                         <input
                           type="number"
                           step="0.1"
-                          aria-label="Chỉ số BMI"
+                          aria-label={isEn ? "BMI" : "Chỉ số BMI"}
                           value={extractionData.vitals.bmi}
                           onChange={(e) =>
                             handleVitalChange('bmi', Number(e.target.value))
@@ -974,7 +977,7 @@ export const Step2Review: React.FC<Step2ReviewProps> = ({
                   </span>
                   <div>
                     <h4 className="text-xs font-bold text-slate-900 uppercase tracking-wider">
-                      Sinh trắc học thai nhi (Siêu âm 4D Tuần 32)
+                      {isEn ? "Fetal biometry (32-week 4D ultrasound)" : "Sinh trắc học thai nhi (Siêu âm 4D Tuần 32)"}
                     </h4>
                     <span className="text-[10px] text-slate-500 font-normal">
                       BPD, HC, AC, FL, EFW (Hadlock IV), AFI
@@ -983,7 +986,7 @@ export const Step2Review: React.FC<Step2ReviewProps> = ({
                 </div>
                 <div className="flex items-center gap-2">
                   <span className="text-[10px] font-bold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded">
-                    {bioFilledCount}/{extractionData.biometrics.length} chỉ số đã trích xuất
+                    {bioFilledCount}/{extractionData.biometrics.length} {isEn ? 'values extracted' : 'chỉ số đã trích xuất'}
                   </span>
                   {openSection === 'biometrics' ? (
                     <ChevronUp className="w-4 h-4 text-slate-400" />
@@ -999,10 +1002,10 @@ export const Step2Review: React.FC<Step2ReviewProps> = ({
                     <table className="w-full text-left border-collapse text-xs">
                       <thead>
                         <tr className="border-b border-slate-100 text-slate-500 text-[11px] font-semibold">
-                          <th className="py-2.5 px-2">Chỉ số sinh trắc</th>
-                          <th className="py-2.5 px-2 text-center">Giá trị hiệu chỉnh</th>
-                          <th className="py-2.5 px-2 text-center">Khoảng chuẩn</th>
-                          <th className="py-2.5 px-2 text-center">Bách phân vị</th>
+                          <th className="py-2.5 px-2">{isEn ? "Biometric measurement" : "Chỉ số sinh trắc"}</th>
+                          <th className="py-2.5 px-2 text-center">{isEn ? "Reviewed value" : "Giá trị hiệu chỉnh"}</th>
+                          <th className="py-2.5 px-2 text-center">{isEn ? "Reference range" : "Khoảng chuẩn"}</th>
+                          <th className="py-2.5 px-2 text-center">{isEn ? "Percentile" : "Bách phân vị"}</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
@@ -1064,16 +1067,16 @@ export const Step2Review: React.FC<Step2ReviewProps> = ({
                   </span>
                   <div>
                     <h4 className="text-xs font-bold text-slate-900 uppercase tracking-wider">
-                      Xét nghiệm huyết học &amp; Sinh hóa nước tiểu
+                      {isEn ? "Blood tests and urinalysis" : "Xét nghiệm huyết học & Sinh hóa nước tiểu"}
                     </h4>
                     <span className="text-[10px] text-slate-500 font-normal">
-                      Huyết sắc tố, đường huyết, protein niệu, pH, bạch cầu
+                      {isEn ? "Hemoglobin, blood glucose, urine protein, pH, leukocytes" : "Huyết sắc tố, đường huyết, protein niệu, pH, bạch cầu"}
                     </span>
                   </div>
                 </div>
                 <div className="flex items-center gap-2">
                   <span className="text-[10px] font-bold text-amber-800 bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
-                    {labsFilledCount}/{extractionData.labs.length} chỉ số đã có
+                    {labsFilledCount}/{extractionData.labs.length} {isEn ? 'values available' : 'chỉ số đã có'}
                   </span>
                   {openSection === 'labs' ? (
                     <ChevronUp className="w-4 h-4 text-slate-400" />
@@ -1157,16 +1160,16 @@ export const Step2Review: React.FC<Step2ReviewProps> = ({
                   </span>
                   <div>
                     <h4 className="text-xs font-bold text-slate-900 uppercase tracking-wider">
-                      Kết luận chuyên môn &amp; Dặn dò điều trị
+                      {isEn ? "Clinical findings and care instructions" : "Kết luận chuyên môn & Dặn dò điều trị"}
                     </h4>
                     <span className="text-[10px] text-slate-500 font-normal">
-                      Tình trạng thai, theo dõi huyết áp &amp; lịch tái khám
+                      {isEn ? "Fetal status, blood pressure monitoring, and follow-up" : "Tình trạng thai, theo dõi huyết áp & lịch tái khám"}
                     </span>
                   </div>
                 </div>
                 <div className="flex items-center gap-2">
                   <span className="text-[10px] font-bold text-teal-800 bg-teal-50 px-2 py-0.5 rounded">
-                    Đã chuẩn hóa
+                    {isEn ? "Normalized" : "Đã chuẩn hóa"}
                   </span>
                   {openSection === 'conclusions' ? (
                     <ChevronUp className="w-4 h-4 text-slate-400" />
@@ -1180,7 +1183,7 @@ export const Step2Review: React.FC<Step2ReviewProps> = ({
                 <div className="p-5 space-y-3.5 border-t border-slate-100 text-xs">
                   <div>
                     <label className="text-[11px] font-bold text-slate-700 block mb-1">
-                      1. Tình trạng thai &amp; Bánh nhau
+                      {isEn ? "1. Fetal and placental status" : "1. Tình trạng thai & Bánh nhau"}
                     </label>
                     <textarea
                       rows={2}
@@ -1194,7 +1197,7 @@ export const Step2Review: React.FC<Step2ReviewProps> = ({
 
                   <div>
                     <label className="text-[11px] font-bold text-slate-700 block mb-1">
-                      2. Lưu ý y khoa &amp; Hướng dẫn mẹ bầu
+                      {isEn ? "2. Medical notes and patient guidance" : "2. Lưu ý y khoa & Hướng dẫn mẹ bầu"}
                     </label>
                     <textarea
                       rows={2}
@@ -1208,7 +1211,7 @@ export const Step2Review: React.FC<Step2ReviewProps> = ({
 
                   <div>
                     <label className="text-[11px] font-bold text-slate-700 block mb-1">
-                      3. Hẹn tái khám &amp; Dấu hiệu cảnh báo
+                      {isEn ? "3. Follow-up and warning signs" : "3. Hẹn tái khám & Dấu hiệu cảnh báo"}
                     </label>
                     <input
                       type="text"
@@ -1238,10 +1241,10 @@ export const Step2Review: React.FC<Step2ReviewProps> = ({
                 </div>
                 <div>
                   <h3 className="text-sm font-bold text-slate-900">
-                    Xóa phiếu khỏi hàng đợi tiếp nhận?
+                    {isEn ? "Remove this document from the queue?" : "Xóa phiếu khỏi hàng đợi tiếp nhận?"}
                   </h3>
                   <p className="text-[11px] text-slate-500 mt-0.5">
-                    Thao tác này sẽ xóa tệp gốc và dữ liệu trích xuất chưa phê duyệt.
+                    {isEn ? "This removes the original file and its unapproved extraction data." : "Thao tác này sẽ xóa tệp gốc và dữ liệu trích xuất chưa phê duyệt."}
                   </p>
                 </div>
               </div>
@@ -1269,7 +1272,7 @@ export const Step2Review: React.FC<Step2ReviewProps> = ({
                 disabled={isDeletingFile}
                 className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100 transition-colors cursor-pointer disabled:opacity-50"
               >
-                Hủy
+                {isEn ? "Cancel" : "Hủy"}
               </button>
               <button
                 type="button"
@@ -1283,12 +1286,12 @@ export const Step2Review: React.FC<Step2ReviewProps> = ({
                 {isDeletingFile ? (
                   <>
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    <span>Đang xóa...</span>
+                    <span>{isEn ? "Deleting…" : "Đang xóa..."}</span>
                   </>
                 ) : (
                   <>
                     <Trash2 className="w-3.5 h-3.5" />
-                    <span>Xác nhận xóa</span>
+                    <span>{isEn ? "Confirm deletion" : "Xác nhận xóa"}</span>
                   </>
                 )}
               </button>
@@ -1306,13 +1309,13 @@ export const Step2Review: React.FC<Step2ReviewProps> = ({
           className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 transition-colors cursor-pointer"
         >
           <ChevronLeft className="w-4 h-4" />
-          <span>Quay lại Bước 1 (Tải tệp)</span>
+          <span>{isEn ? "Back to step 1 (upload)" : "Quay lại Bước 1 (Tải tệp)"}</span>
         </button>
 
         <div className="flex items-center gap-3">
           {hasModified && (
             <span className="text-[11px] text-amber-700 font-medium">
-              * Có thông số đã được bác sĩ hiệu chỉnh thủ công
+              {isEn ? "* Some values were manually edited by the doctor" : "* Có thông số đã được bác sĩ hiệu chỉnh thủ công"}
             </span>
           )}
 
@@ -1321,7 +1324,7 @@ export const Step2Review: React.FC<Step2ReviewProps> = ({
             onClick={onProceedToStep3}
             className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl text-xs font-bold text-white bg-[#275248] hover:bg-[#1f423a] shadow-sm transition-all cursor-pointer"
           >
-            <span>Tiếp tục: Kiểm tra &amp; Xác nhận (Bước 3)</span>
+            <span>{isEn ? "Continue to step 3 (review and confirm)" : "Tiếp tục: Kiểm tra & Xác nhận (Bước 3)"}</span>
             <ArrowRight className="w-4 h-4" />
           </button>
         </div>

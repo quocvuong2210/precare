@@ -2,7 +2,6 @@ from datetime import date
 from typing import Dict, List, Optional
 from uuid import UUID
 
-from sqlalchemy import func
 from sqlalchemy.orm import Session, joinedload
 
 from app.models.analysis_result import AnalysisResult
@@ -64,6 +63,8 @@ def get_doctor_dashboard_summary(
     db: Session,
     alerts_limit: int = 8,
     queue_limit: int = 8,
+    *,
+    doctor_id: UUID | None = None,
 ) -> DashboardSummaryData:
     """
     Tổng hợp dữ liệu Doctor Dashboard từ PostgreSQL trong một lần gọi API:
@@ -71,68 +72,29 @@ def get_doctor_dashboard_summary(
     - Hàng đợi 1: danh sách thai phụ có cảnh báo bất thường gần đây (Red trước Yellow).
     - Hàng đợi 2: danh sách phiếu khám mới tải lên chờ xác nhận OCR.
     """
-    total_pregnancies_count = (
-        db.query(func.count(PregnancyProfile.id))
-        .filter(PregnancyProfile.is_deleted == False)
-        .scalar()
-        or 0
+    profiles = db.query(PregnancyProfile).filter(PregnancyProfile.is_deleted.is_(False))
+    files = db.query(UploadedFile).join(UploadedFile.pregnancy_profile).filter(
+        PregnancyProfile.is_deleted.is_(False),
     )
+    if doctor_id is not None:
+        profiles = profiles.filter(PregnancyProfile.primary_doctor_id == doctor_id)
+        files = files.filter(PregnancyProfile.primary_doctor_id == doctor_id)
 
-    active_profiles: List[PregnancyProfile] = (
-        db.query(PregnancyProfile)
-        .options(joinedload(PregnancyProfile.patient))
-        .filter(
-            PregnancyProfile.is_deleted == False,
-            PregnancyProfile.status == "active",
-        )
+    total_pregnancies_count = profiles.count()
+    active_profiles = (
+        profiles.options(joinedload(PregnancyProfile.patient))
+        .filter(PregnancyProfile.status == "active")
         .all()
     )
     active_pregnancies_count = len(active_profiles)
 
-    # OCR verification counts (only non-deleted profiles)
-    pending_ocr_count = (
-        db.query(func.count(UploadedFile.id))
-        .join(
-            PregnancyProfile,
-            UploadedFile.pregnancy_profile_id == PregnancyProfile.id,
-        )
-        .filter(
-            PregnancyProfile.is_deleted == False,
-            UploadedFile.status != "verified",
-        )
-        .scalar()
-        or 0
-    )
-
-    verified_ocr_count = (
-        db.query(func.count(UploadedFile.id))
-        .join(
-            PregnancyProfile,
-            UploadedFile.pregnancy_profile_id == PregnancyProfile.id,
-        )
-        .filter(
-            PregnancyProfile.is_deleted == False,
-            UploadedFile.status == "verified",
-        )
-        .scalar()
-        or 0
-    )
-
-    pending_files: List[UploadedFile] = (
-        db.query(UploadedFile)
-        .options(
-            joinedload(UploadedFile.pregnancy_profile).joinedload(
-                PregnancyProfile.patient
-            ),
+    pending = files.filter(UploadedFile.status != "verified")
+    pending_ocr_count = pending.count()
+    verified_ocr_count = files.filter(UploadedFile.status == "verified").count()
+    pending_files = (
+        pending.options(
+            joinedload(UploadedFile.pregnancy_profile).joinedload(PregnancyProfile.patient),
             joinedload(UploadedFile.uploader),
-        )
-        .join(
-            PregnancyProfile,
-            UploadedFile.pregnancy_profile_id == PregnancyProfile.id,
-        )
-        .filter(
-            PregnancyProfile.is_deleted == False,
-            UploadedFile.status != "verified",
         )
         .order_by(UploadedFile.created_at.desc())
         .limit(queue_limit)
@@ -233,7 +195,7 @@ def get_doctor_dashboard_summary(
                 if best_severity == "red"
                 else "Cảnh báo Vàng từ phân tích AI/Rule"
             )
-            best_detail_en = summary_text or (
+            best_detail_en = (
                 "Red Flag from AI/Rule analysis"
                 if best_severity == "red"
                 else "Yellow Flag from AI/Rule analysis"

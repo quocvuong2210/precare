@@ -14,6 +14,7 @@ if not hasattr(SQLiteTypeCompiler, "visit_JSONB"):
 
 from app.api.records import get_record_trajectory, router as records_router
 from app.core.database import Base
+from app.core.exceptions import RecordAccessError
 from app.models.analysis_result import AnalysisResult
 from app.models.biometric_data import BiometricData
 from app.models.checkup import Checkup
@@ -224,7 +225,7 @@ def test_trajectory_rbac_idor_and_validation(db_session):
     doctor, _, other_patient, profile = _seed_users_and_profile(db_session)
 
     # Other patient -> 403
-    with pytest.raises(HTTPException) as exc_403:
+    with pytest.raises(RecordAccessError) as exc_403:
         get_record_trajectory(
             record_id=profile.id,
             metric="efw",
@@ -238,7 +239,7 @@ def test_trajectory_rbac_idor_and_validation(db_session):
     assert exc_403.value.status_code == 403
 
     # Missing profile -> 404
-    with pytest.raises(HTTPException) as exc_404:
+    with pytest.raises(RecordAccessError) as exc_404:
         get_record_trajectory(
             record_id=uuid.uuid4(),
             metric="efw",

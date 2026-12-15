@@ -126,6 +126,8 @@ sequenceDiagram
 
 ### 3.1 Danh sách Endpoints
 
+`GET /api/v1/ingest/queue` lấy phiếu và đếm phân trang theo hồ sơ thai kỳ do bác sĩ đăng nhập phụ trách. API kiểm tra cùng phạm vi khi tải lên, truy vấn trạng thái OCR, mở phiếu, sinh liên kết xem tệp, duyệt hoặc sửa phiếu. Truy cập trực tiếp phiếu ngoài phạm vi trả `403 Forbidden`.
+
 | Method | Endpoint | Quyền hạn (RBAC) | Mô tả tóm tắt |
 | :--- | :--- | :--- | :--- |
 | `POST` | `/api/v1/ingest/upload` | `doctor`, `pregnant_woman` | **Tải lên đơn lẻ phiếu khám cận lâm sàng & sinh task xử lý** |

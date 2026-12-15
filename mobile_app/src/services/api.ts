@@ -86,7 +86,7 @@ async function getStoredRefreshToken(): Promise<string> {
   return (await SecureStore.getItemAsync(REFRESH_TOKEN_KEY)) || '';
 }
 
-async function fetchWithTimeout(
+export async function fetchWithTimeout(
   url: string,
   options: RequestInit,
   timeoutMs = 8000
@@ -337,15 +337,20 @@ function refreshRequestToken(revision: number): Promise<string | null> {
   return result;
 }
 
-export async function requestAuthenticatedJson<T>(path: string, method: 'GET' | 'PATCH' = 'GET'): Promise<T> {
+export async function requestAuthenticated<T>(
+  path: string,
+  options: Omit<RequestInit, 'headers'> & { headers?: Record<string, string> },
+  readResponse: (response: Response) => Promise<T>,
+  timeoutMs?: number,
+): Promise<T> {
   const revision = sessionRevision;
   const token = currentAccessToken || await getStoredAccessToken();
   const send = (accessToken: string) => {
     if (!accessToken || revision !== sessionRevision) throw new Error('Session unavailable');
     return fetchWithTimeout(`${API_BASE_URL}${path}`, {
-      method,
-      headers: { Accept: 'application/json', Authorization: `Bearer ${accessToken}` },
-    });
+      ...options,
+      headers: { ...options.headers, Authorization: `Bearer ${accessToken}` },
+    }, timeoutMs);
   };
 
   let response = await send(token);
@@ -356,9 +361,14 @@ export async function requestAuthenticatedJson<T>(path: string, method: 'GET' | 
     if (renewedToken) response = await send(renewedToken);
   }
 
-  const result: T = await handleResponse(response);
+  if (revision !== sessionRevision) throw new Error('Session unavailable');
+  const result = await readResponse(response);
   if (revision !== sessionRevision) throw new Error('Session unavailable');
   return result;
+}
+
+export function requestAuthenticatedJson<T>(path: string, method: 'GET' | 'PATCH' = 'GET'): Promise<T> {
+  return requestAuthenticated<T>(path, { method, headers: { Accept: 'application/json' } }, handleResponse);
 }
 
 export async function resolvePostAuthDestination(
