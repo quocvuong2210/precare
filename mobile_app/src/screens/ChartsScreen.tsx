@@ -318,8 +318,7 @@ export default function ChartsScreen({ navigation }: BottomTabScreenProps<MainTa
   const savedResult = selected && getClinicalResult(clinicalResults, selected);
   const savedLevel = savedResult?.warning_level;
   const measurementLevel = getGrowthMeasurementLevel(position);
-  const drop = selectedTrajectory?.dropAlert ? selectedTrajectory : undefined;
-  const reviewLevel = getGrowthReviewLevel(savedLevel, Boolean(drop));
+  const reviewLevel = getGrowthReviewLevel(savedLevel, selectedTrajectory?.dropAlert);
   const noticeLevel = measurementLevel ?? reviewLevel;
   const isDark = preferences.darkMode;
   const noticePalettes = {
@@ -336,42 +335,33 @@ export default function ChartsScreen({ navigation }: BottomTabScreenProps<MainTa
     green: {
       bg: isDark ? '#102A23' : '#ECFDF5', border: isDark ? '#1E5242' : '#A7F3D0',
       iconBg: isDark ? '#173E33' : '#D1FAE5', text: isDark ? '#6EE7B7' : '#047857',
-      icon: 'checkmark-circle-outline',
+      icon: 'calendar-outline',
     },
   } as const;
 
   const noticePalette = noticeLevel ? noticePalettes[noticeLevel] : undefined;
-  const noticeLines: string[] = [];
-  let noticeTitle: string;
-  if (measurementLevel && selected && band) {
-    const value = formatGrowthValue(selected.value, isEn);
-    const low = formatGrowthValue(band.p10, isEn);
-    const high = formatGrowthValue(band.p90, isEn);
-    noticeTitle = measurementLevel === 'green'
-      ? (isEn ? 'Within the reference range' : 'Trong khoảng tham chiếu')
-      : measurementLevel === 'yellow'
-        ? (isEn ? 'Below the reference range' : 'Dưới khoảng tham chiếu')
-        : (isEn ? 'Above the reference range' : 'Trên khoảng tham chiếu');
-    noticeLines.push(isEn
-      ? `${value} ${metric.unit} · Reference at this gestational age: ${low}–${high} ${metric.unit}.`
-      : `${value} ${metric.unit} · Khoảng tham chiếu ở tuổi thai này từ ${low} đến ${high} ${metric.unit}.`);
-  } else {
-    noticeTitle = reviewLevel === 'red'
-      ? (isEn ? 'Visit needs prompt review' : 'Lần khám cần được xem sớm')
-      : (isEn ? 'Visit needs follow-up' : 'Lần khám cần theo dõi thêm');
-  }
-  if (savedLevel === 'red' || savedLevel === 'yellow') {
-    noticeLines.push(savedLevel === 'red'
-      ? (isEn ? 'The saved assessment for this visit needs prompt clinical review.' : 'Đánh giá đã lưu cho lần khám này cần được bác sĩ xem sớm.')
-      : (isEn ? 'The saved assessment for this visit recommends further follow-up.' : 'Đánh giá đã lưu cho lần khám này đề nghị theo dõi thêm.'));
-  }
-  if (drop && drop.deltaPercentile != null && drop.previousPercentile != null) {
-    const previous = formatGrowthValue(drop.previousPercentile, isEn);
-    const current = formatGrowthValue(drop.percentile, isEn);
-    const difference = formatGrowthValue(Math.abs(drop.deltaPercentile), isEn);
-    noticeLines.push(isEn
-      ? `The percentile fell ${difference} points from P${previous} to P${current}. Share both scans with your care team.`
-      : `Bách phân vị giảm ${difference} điểm, từ P${previous} xuống P${current}. Mẹ hãy trao đổi với bác sĩ về hai lần siêu âm này.`);
+  const reviewTitle = reviewLevel === 'red'
+    ? (isEn ? 'Your care team should review this soon' : 'Bác sĩ cần xem lại kết quả sớm')
+    : (isEn ? 'Follow-up recommended' : 'Cần theo dõi thêm');
+  const reviewBody = reviewLevel === 'red'
+    ? (isEn ? 'Contact your care team to review this scan.' : 'Mẹ hãy liên hệ bác sĩ để xem lại kết quả siêu âm này.')
+    : (isEn
+      ? 'Bring your scan results so your care team can review how your baby has grown between visits.'
+      : 'Mẹ hãy mang kết quả các lần siêu âm để bác sĩ xem bé phát triển thế nào qua từng lần khám.');
+  let noticeTitle = isEn ? 'Routine follow-up' : 'Theo dõi định kỳ';
+  let noticeBody = isEn
+    ? 'This measurement is in the usual range for this stage of pregnancy.'
+    : 'Chỉ số này nằm trong mức thường gặp ở tuổi thai hiện tại.';
+  if (position === 'below' || position === 'above') {
+    noticeTitle = position === 'below'
+      ? (isEn ? 'Follow-up recommended' : 'Cần theo dõi thêm')
+      : (isEn ? 'Higher than the usual range' : 'Chỉ số cao hơn mức thường gặp');
+    noticeBody = isEn
+      ? 'Share this scan result with your care team.'
+      : 'Mẹ hãy trao đổi với bác sĩ về kết quả siêu âm này.';
+  } else if (!measurementLevel && reviewLevel) {
+    noticeTitle = reviewTitle;
+    noticeBody = reviewBody;
   }
   const pending = data.status === 'ready' && data.checkups.some(({ biometric_data, checkup_date }) =>
     biometric_data?.status === 'pending_verification' && typeof biometric_data[metric.id] === 'number'
@@ -541,7 +531,7 @@ export default function ChartsScreen({ navigation }: BottomTabScreenProps<MainTa
                   <Text style={[fontStyle(16, { min: 14, max: 19 }), styles.title, { color: noticePalette.text }]}>
                     {noticeTitle}
                   </Text>
-                  {noticeLines.map((line) => <Text key={line} style={bodyStyle}>{line}</Text>)}
+                  <Text style={bodyStyle}>{noticeBody}</Text>
                 </View>
               </View>
             )}
@@ -604,7 +594,9 @@ export default function ChartsScreen({ navigation }: BottomTabScreenProps<MainTa
                 style={[styles.deepDiveButton, { backgroundColor: theme.tealSoft }]}
               >
                 <Text style={[fontStyle(14, { min: 13, max: 17 }), styles.deepDiveLabel, { color: theme.tealText }]}>
-                  {isEn ? 'View detailed guide' : 'Xem thông tin chuyên sâu'}
+                  {measurementLevel && reviewLevel
+                    ? (isEn ? 'View scan details' : 'Xem chi tiết lần khám')
+                    : (isEn ? 'View detailed guide' : 'Xem thông tin chuyên sâu')}
                 </Text>
                 <Ionicons name="chevron-forward" size={18} color={theme.tealText} />
               </Pressable>
@@ -659,6 +651,15 @@ export default function ChartsScreen({ navigation }: BottomTabScreenProps<MainTa
             </View>
 
             <ScrollView contentContainerStyle={styles.guideContent} showsVerticalScrollIndicator={false}>
+              {measurementLevel && reviewLevel && (
+                <View style={[styles.warningBanner, { backgroundColor: noticePalettes[reviewLevel].bg }]}>
+                  <View style={styles.warningBannerHeader}>
+                    <Ionicons name={noticePalettes[reviewLevel].icon} size={18} color={noticePalettes[reviewLevel].text} />
+                    <Text style={[titleStyle, { color: noticePalettes[reviewLevel].text }]}>{reviewTitle}</Text>
+                  </View>
+                  <Text style={bodyStyle}>{reviewBody}</Text>
+                </View>
+              )}
               <View style={styles.modalSection}>
                 <Text accessibilityRole="header" style={titleStyle}>
                   {METRIC_GUIDE[metric.id][language].whatTitle}

@@ -504,7 +504,7 @@ Gọi **P_hiện_tại** là bách phân vị lần khám này, **P_trước** l
 ```
 
 #### 2) Đoạn code trong dự án
-- Mobile dùng `getGrowthMeasurementLevel` để tô cùng màu cho điểm đo và thẻ trạng thái. Thông tin xu hướng hoặc đánh giá đã lưu xuất hiện dưới dạng chữ trong cùng thẻ. Khi thiếu tham chiếu, thẻ theo dõi dùng màu do `getGrowthReviewLevel` xác định. [`fetalGrowth.ts`](src/utils/fetalGrowth.ts)
+- Mobile dùng `getGrowthMeasurementLevel` để chọn nội dung thẻ trạng thái và tô cùng màu cho điểm đo. Cảnh báo xu hướng hoặc đánh giá đã lưu nằm trong chi tiết lần khám. Khi thiếu tham chiếu, thẻ theo dõi dùng màu do `getGrowthReviewLevel` xác định. [`fetalGrowth.ts`](src/utils/fetalGrowth.ts)
 - **Trên Analysis Service ([`rule_engine.py`](file:///d:/HOC-TAP/NCKH/precare/precare/analysis_service/app/engines/rule_engine.py#L54-L89)):**
 ```python
 if efw_p is not None and efw_p < 3.0:
