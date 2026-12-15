@@ -1,14 +1,17 @@
 import uuid
 import pytest
-from fastapi import HTTPException
+from fastapi import FastAPI, HTTPException
+from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
+from app.api.deps import get_current_user, get_db
 from app.api.growth_reference import (
     evaluate_measurement,
     get_growth_reference_curve,
     get_growth_reference_point,
+    router as growth_reference_router,
 )
 from app.core.database import Base
 from app.models.growth_reference import GrowthReference
@@ -190,3 +193,103 @@ def test_evaluate_measurement_handler(db_session, fake_user):
         current_user=fake_user,
     )
     assert res_high["classification"] == "above_p97"
+
+
+@pytest.fixture()
+def api_client(db_session, fake_user):
+    test_app = FastAPI()
+    test_app.include_router(growth_reference_router, prefix="/api/v1/growth-references")
+
+    def _override_get_db():
+        try:
+            yield db_session
+        finally:
+            pass
+
+    test_app.dependency_overrides[get_db] = _override_get_db
+    test_app.dependency_overrides[get_current_user] = lambda: fake_user
+
+    with TestClient(test_app) as client:
+        yield client
+
+    test_app.dependency_overrides.clear()
+
+
+def test_evaluate_batch_32w_returns_ranges_and_percentiles(api_client):
+    response = api_client.post(
+        "/api/v1/growth-references/evaluate-batch",
+        json={
+            "ga_days": 226,
+            "standard": "intergrowth_21st",
+            "metrics": {
+                "crl": None,
+                "bpd": 76.33,
+                "hc": 277.5,
+                "ac": 258.3,
+                "fl": 55.43,
+                "efw": 1461,
+            },
+        },
+    )
+    assert response.status_code == 200
+    data = response.json()
+    assert data["ga_days"] == 226
+    assert data["standard"] == "intergrowth_21st"
+
+    bpd = data["results"]["bpd"]
+    assert bpd["available"] is True
+    assert bpd["unit"] == "mm"
+    assert bpd["p3"] < bpd["p10"] < bpd["p50"] < bpd["p90"] < bpd["p97"]
+    assert bpd["percentile"] is not None
+    assert bpd["z_score"] is not None
+    assert bpd["classification"] in {"below_p3", "p3_to_p10", "normal", "above_p90", "above_p97"}
+
+    efw = data["results"]["efw"]
+    assert efw["available"] is True
+    assert efw["unit"] == "g"
+    assert efw["percentile"] is not None
+
+    crl = data["results"]["crl"]
+    assert crl["available"] is False
+
+
+def test_evaluate_batch_first_trimester_crl(api_client):
+    response = api_client.post(
+        "/api/v1/growth-references/evaluate-batch",
+        json={
+            "ga_days": 70,
+            "standard": "intergrowth_21st",
+            "metrics": {
+                "crl": 35.0,
+                "efw": None,
+            },
+        },
+    )
+    assert response.status_code == 200
+    data = response.json()
+    crl = data["results"]["crl"]
+    assert crl["available"] is True
+    assert crl["unit"] == "mm"
+    assert crl["percentile"] is not None
+
+    efw = data["results"]["efw"]
+    assert efw["available"] is False
+
+    # Omitted metric within window still returns reference range without z_score/percentile
+    assert "bpd" in data["results"]
+    if data["results"]["bpd"]["available"]:
+        assert data["results"]["bpd"]["p10"] < data["results"]["bpd"]["p90"]
+        assert data["results"]["bpd"]["z_score"] is None
+        assert data["results"]["bpd"]["percentile"] is None
+
+
+def test_evaluate_batch_invalid_ga_returns_422(api_client):
+    response = api_client.post(
+        "/api/v1/growth-references/evaluate-batch",
+        json={
+            "ga_days": 5,
+            "standard": "intergrowth_21st",
+            "metrics": {"bpd": 50.0},
+        },
+    )
+    assert response.status_code == 422

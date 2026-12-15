@@ -5,6 +5,8 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_current_user, get_db
 from app.models.user import User
 from app.schemas.growth_reference import (
+    BatchGrowthEvaluateRequest,
+    BatchGrowthEvaluateResponse,
     BiometricMetric,
     GrowthReferenceCurveResponse,
     GrowthReferenceItemResponse,
@@ -15,6 +17,7 @@ from app.schemas.growth_reference import (
 from app.services.growth_reference_seeder import DEFAULT_VERSION
 from app.services.growth_reference_service import (
     evaluate_biometric_zscore,
+    evaluate_biometrics_batch,
     get_reference_point,
     list_reference_curve,
 )
@@ -110,3 +113,23 @@ def evaluate_measurement(
             ),
         )
     return result
+
+
+@router.post("/evaluate-batch", response_model=BatchGrowthEvaluateResponse)
+def evaluate_measurements_batch(
+    payload: BatchGrowthEvaluateRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Đánh giá hàng loạt khoảng chuẩn (P3..P97) và Z-score/Percentile cho các chỉ số LMS tại một tuổi thai."""
+    results = evaluate_biometrics_batch(
+        db=db,
+        standard=payload.standard,
+        ga_days=payload.ga_days,
+        metrics=payload.metrics,
+    )
+    return {
+        "ga_days": payload.ga_days,
+        "standard": payload.standard,
+        "results": results,
+    }

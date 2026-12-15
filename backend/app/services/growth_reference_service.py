@@ -185,3 +185,65 @@ def evaluate_biometric_zscore(
         "classification": classify_percentile(percentile),
         "reference": ref,
     }
+
+
+_BATCH_METRICS = ("crl", "bpd", "hc", "ac", "fl", "efw")
+
+
+def evaluate_biometrics_batch(
+    db: Session,
+    standard: str,
+    ga_days: int,
+    metrics: Dict[str, Optional[float]],
+    version: str = DEFAULT_VERSION,
+) -> Dict[str, dict]:
+    """
+    Evaluate all standard LMS biometric metrics in one batch for a given gestational age.
+
+    Returns a dictionary keyed by metric name; out-of-window metrics yield `{"available": False}`
+    instead of raising an error.
+    """
+    results: Dict[str, dict] = {}
+    for metric in _BATCH_METRICS:
+        ref = get_reference_point(
+            db=db,
+            standard=standard,
+            metric=metric,
+            ga_days=ga_days,
+            version=version,
+        )
+        if ref is None:
+            results[metric] = {"available": False}
+            continue
+
+        entry: Dict[str, object] = {
+            "available": True,
+            "unit": ref.unit,
+            "p3": float(ref.p3),
+            "p10": float(ref.p10),
+            "p50": float(ref.p50),
+            "p90": float(ref.p90),
+            "p97": float(ref.p97),
+            "z_score": None,
+            "percentile": None,
+            "classification": None,
+        }
+
+        value = metrics.get(metric)
+        if value is not None and value > 0:
+            eval_res = evaluate_biometric_zscore(
+                db=db,
+                standard=standard,
+                metric=metric,
+                ga_days=ga_days,
+                value=value,
+                version=version,
+            )
+            if eval_res is not None:
+                entry["z_score"] = eval_res["z_score"]
+                entry["percentile"] = eval_res["percentile"]
+                entry["classification"] = eval_res["classification"]
+
+        results[metric] = entry
+
+    return results

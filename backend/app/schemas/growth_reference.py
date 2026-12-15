@@ -1,4 +1,4 @@
-from typing import List, Literal, Optional
+from typing import Dict, List, Literal, Optional
 from pydantic import BaseModel, ConfigDict, Field
 
 GrowthStandard = Literal["intergrowth_21st", "hadlock"]
@@ -56,3 +56,28 @@ class ZScoreEvaluateResponse(BaseModel):
     percentile: float
     classification: PercentileClassification
     reference: GrowthReferenceItemResponse
+
+
+class BatchGrowthEvaluateRequest(BaseModel):
+    ga_days: int = Field(..., ge=14, le=310)
+    standard: GrowthStandard = "intergrowth_21st"
+    metrics: Dict[BiometricMetric, Optional[float]] = Field(default_factory=dict)
+
+
+class BatchMetricEvaluateResult(BaseModel):
+    available: bool
+    unit: Optional[BiometricUnit] = None
+    p3: Optional[float] = None
+    p10: Optional[float] = None
+    p50: Optional[float] = None
+    p90: Optional[float] = None
+    p97: Optional[float] = None
+    z_score: Optional[float] = None
+    percentile: Optional[float] = None
+    classification: Optional[PercentileClassification] = None
+
+
+class BatchGrowthEvaluateResponse(BaseModel):
+    ga_days: int
+    standard: GrowthStandard
+    results: Dict[BiometricMetric, BatchMetricEvaluateResult]
