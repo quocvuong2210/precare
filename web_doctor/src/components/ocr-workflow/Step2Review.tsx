@@ -89,6 +89,11 @@ export const Step2Review: React.FC<Step2ReviewProps> = ({
   const onUpdateRef = useRef(onUpdateExtractionData);
   onUpdateRef.current = onUpdateExtractionData;
 
+  const commitExtractionUpdate = (next: DocumentExtractionData) => {
+    latestExtractionRef.current = next;
+    onUpdateRef.current(next);
+  };
+
   const lmsValuesKey = LMS_METRIC_CODES.map((code) => {
     const bio = extractionData.biometrics.find((b) => b.code === code);
     return `${code}:${bio?.value ?? ''}`;
@@ -125,7 +130,7 @@ export const Step2Review: React.FC<Step2ReviewProps> = ({
     });
 
     if (changed) {
-      onUpdateRef.current({
+      commitExtractionUpdate({
         ...current,
         biometrics: nextBiometrics,
       });
@@ -138,17 +143,17 @@ export const Step2Review: React.FC<Step2ReviewProps> = ({
     const gaDays = parseGestationalAgeDays(current.gestationalAgeFormatted || '');
 
     if (gaDays === null || gaDays < 14 || gaDays > 310) {
+      const nextRange = gaDays === null ? 'Cần tuổi thai' : 'Ngoài cửa sổ đo';
+      const nextPct = '--';
       let changed = false;
       const nextBiometrics = current.biometrics.map((m) => {
         if (!isLmsCode(m.code)) return m;
-        const nextRange = 'Cần tuổi thai';
-        const nextPct = '--';
         if (m.standardRange === nextRange && m.percentile === nextPct) return m;
         changed = true;
         return { ...m, standardRange: nextRange, percentile: nextPct };
       });
       if (changed) {
-        onUpdateRef.current({ ...current, biometrics: nextBiometrics });
+        commitExtractionUpdate({ ...current, biometrics: nextBiometrics });
       }
       return;
     }
@@ -161,7 +166,7 @@ export const Step2Review: React.FC<Step2ReviewProps> = ({
       return { ...m, standardRange: 'Đang tính...' };
     });
     if (loadingChanged) {
-      onUpdateRef.current({ ...current, biometrics: loadingBiometrics });
+      commitExtractionUpdate({ ...current, biometrics: loadingBiometrics });
     }
 
     const controller = new AbortController();
@@ -216,7 +221,7 @@ export const Step2Review: React.FC<Step2ReviewProps> = ({
         });
 
         if (changed) {
-          onUpdateRef.current({ ...latest, biometrics: nextBiometrics });
+          commitExtractionUpdate({ ...latest, biometrics: nextBiometrics });
         }
       } catch (err: unknown) {
         if (
@@ -239,7 +244,7 @@ export const Step2Review: React.FC<Step2ReviewProps> = ({
           return { ...m, standardRange: nextRange, percentile: nextPct };
         });
         if (changed) {
-          onUpdateRef.current({ ...latest, biometrics: nextBiometrics });
+          commitExtractionUpdate({ ...latest, biometrics: nextBiometrics });
         }
       }
     }, 300);
