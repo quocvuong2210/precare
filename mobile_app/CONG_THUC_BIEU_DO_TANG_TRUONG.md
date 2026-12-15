@@ -504,7 +504,7 @@ Gọi **P_hiện_tại** là bách phân vị lần khám này, **P_trước** l
 ```
 
 #### 2) Đoạn code trong dự án
-- Mobile dùng `getGrowthMeasurementLevel` để tô màu điểm đo và thông báo vị trí của số đo. `getGrowthReviewLevel` chọn mức của thông báo theo dõi dựa trên đánh giá đã lưu và dữ liệu xu hướng từ API. [`fetalGrowth.ts`](src/utils/fetalGrowth.ts)
+- Mobile dùng `getGrowthMeasurementLevel` để tô cùng màu cho điểm đo và thẻ trạng thái. Thông tin xu hướng hoặc đánh giá đã lưu xuất hiện dưới dạng chữ trong cùng thẻ. Khi thiếu tham chiếu, thẻ theo dõi dùng màu do `getGrowthReviewLevel` xác định. [`fetalGrowth.ts`](src/utils/fetalGrowth.ts)
 - **Trên Analysis Service ([`rule_engine.py`](file:///d:/HOC-TAP/NCKH/precare/precare/analysis_service/app/engines/rule_engine.py#L54-L89)):**
 ```python
 if efw_p is not None and efw_p < 3.0:
@@ -522,7 +522,7 @@ else:
     elif any(p is not None and (p < 5.0 or p > 95.0) for p in [bpd_p, hc_p, fl_p]):
         is_yellow = True
 ```
-- Màn hình hiển thị trạng thái số đo và thông báo theo dõi của lần khám khi có. [`ChartsScreen.tsx`](src/screens/ChartsScreen.tsx), [`FetalGrowthChart.tsx`](src/components/FetalGrowthChart.tsx)
+- Màn hình hiển thị một thẻ trạng thái cho chỉ số của lần khám đang chọn. [`ChartsScreen.tsx`](src/screens/ChartsScreen.tsx), [`FetalGrowthChart.tsx`](src/components/FetalGrowthChart.tsx)
 - **Tài liệu chứng minh (Download PDF chính thức miễn phí):**
   - **ISUOG Practice Guidelines (2019):** https://www.isuog.org/resource/ultrasound-assessment-of-fetal-biometry-and-growth.html
 - **Cách nói dễ hiểu khi phản biện:** *"Hệ thống không chỉ nhìn một lần đo đứng yên mà xét cả tốc độ lớn qua nhiều lần khám. Nếu cân nặng (EFW) hoặc vòng bụng (AC) nằm dưới P3 sẽ báo Đỏ; nếu nằm ngoài P10–P90 hoặc tụt hơn 20 điểm bách phân vị so với lần trước (ví dụ từ P70 tụt xuống P45) sẽ báo Vàng để bác sĩ kiểm tra sớm."*

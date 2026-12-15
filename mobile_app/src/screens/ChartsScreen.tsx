@@ -17,7 +17,6 @@ import {
   fetchPregnancyTrajectory,
   type CheckupRecordFromDB,
   type ClinicalRuleResult,
-  type ClinicalWarningLevel,
   type GrowthMetric,
   type GrowthReferencePoint,
   type PregnancyTrajectory,
@@ -321,6 +320,7 @@ export default function ChartsScreen({ navigation }: BottomTabScreenProps<MainTa
   const measurementLevel = getGrowthMeasurementLevel(position);
   const drop = selectedTrajectory?.dropAlert ? selectedTrajectory : undefined;
   const reviewLevel = getGrowthReviewLevel(savedLevel, Boolean(drop));
+  const noticeLevel = measurementLevel ?? reviewLevel;
   const isDark = preferences.darkMode;
   const noticePalettes = {
     red: {
@@ -340,49 +340,38 @@ export default function ChartsScreen({ navigation }: BottomTabScreenProps<MainTa
     },
   } as const;
 
-  const notices: { id: string; level: ClinicalWarningLevel; title: string; lines: string[] }[] = [];
+  const noticePalette = noticeLevel ? noticePalettes[noticeLevel] : undefined;
+  const noticeLines: string[] = [];
+  let noticeTitle: string;
   if (measurementLevel && selected && band) {
     const value = formatGrowthValue(selected.value, isEn);
     const low = formatGrowthValue(band.p10, isEn);
     const high = formatGrowthValue(band.p90, isEn);
-    notices.push({
-      id: 'measurement',
-      level: measurementLevel,
-      title: measurementLevel === 'green'
-        ? (isEn ? 'Within the reference range' : 'Trong khoảng tham chiếu')
-        : measurementLevel === 'yellow'
-          ? (isEn ? 'Below the reference range' : 'Dưới khoảng tham chiếu')
-          : (isEn ? 'Above the reference range' : 'Trên khoảng tham chiếu'),
-      lines: [isEn
-        ? `${value} ${metric.unit} · Reference at this gestational age: ${low}–${high} ${metric.unit}.`
-        : `${value} ${metric.unit} · Khoảng tham chiếu ở tuổi thai này từ ${low} đến ${high} ${metric.unit}.`],
-    });
+    noticeTitle = measurementLevel === 'green'
+      ? (isEn ? 'Within the reference range' : 'Trong khoảng tham chiếu')
+      : measurementLevel === 'yellow'
+        ? (isEn ? 'Below the reference range' : 'Dưới khoảng tham chiếu')
+        : (isEn ? 'Above the reference range' : 'Trên khoảng tham chiếu');
+    noticeLines.push(isEn
+      ? `${value} ${metric.unit} · Reference at this gestational age: ${low}–${high} ${metric.unit}.`
+      : `${value} ${metric.unit} · Khoảng tham chiếu ở tuổi thai này từ ${low} đến ${high} ${metric.unit}.`);
+  } else {
+    noticeTitle = reviewLevel === 'red'
+      ? (isEn ? 'Visit needs prompt review' : 'Lần khám cần được xem sớm')
+      : (isEn ? 'Visit needs follow-up' : 'Lần khám cần theo dõi thêm');
   }
-  if (reviewLevel) {
-    const lines = [];
-    if (drop && drop.deltaPercentile != null && drop.previousPercentile != null) {
-      const previous = formatGrowthValue(drop.previousPercentile, isEn);
-      const current = formatGrowthValue(drop.percentile, isEn);
-      const points = formatGrowthValue(Math.abs(drop.deltaPercentile), isEn);
-      lines.push(isEn
-        ? `The percentile fell ${points} points from P${previous} to P${current}. Share both scans with your care team.`
-        : `Bách phân vị giảm ${points} điểm, từ P${previous} xuống P${current}. Mẹ hãy trao đổi với bác sĩ về hai lần siêu âm này.`);
-    }
-    if (savedLevel === 'red' || savedLevel === 'yellow') {
-      lines.push(savedLevel === 'red'
-        ? (isEn ? 'The saved assessment for this visit needs prompt clinical review.' : 'Đánh giá đã lưu cho lần khám này cần được bác sĩ xem sớm.')
-        : (isEn ? 'The saved assessment for this visit recommends further follow-up.' : 'Đánh giá đã lưu cho lần khám này đề nghị theo dõi thêm.'));
-    }
-    notices.push({
-      id: 'review',
-      level: reviewLevel,
-      title: reviewLevel === 'red'
-        ? (isEn ? 'Visit needs prompt review' : 'Lần khám cần được xem sớm')
-        : drop
-          ? (isEn ? 'Growth trend needs follow-up' : 'Xu hướng tăng trưởng cần theo dõi')
-          : (isEn ? 'Visit needs follow-up' : 'Lần khám cần theo dõi thêm'),
-      lines,
-    });
+  if (savedLevel === 'red' || savedLevel === 'yellow') {
+    noticeLines.push(savedLevel === 'red'
+      ? (isEn ? 'The saved assessment for this visit needs prompt clinical review.' : 'Đánh giá đã lưu cho lần khám này cần được bác sĩ xem sớm.')
+      : (isEn ? 'The saved assessment for this visit recommends further follow-up.' : 'Đánh giá đã lưu cho lần khám này đề nghị theo dõi thêm.'));
+  }
+  if (drop && drop.deltaPercentile != null && drop.previousPercentile != null) {
+    const previous = formatGrowthValue(drop.previousPercentile, isEn);
+    const current = formatGrowthValue(drop.percentile, isEn);
+    const difference = formatGrowthValue(Math.abs(drop.deltaPercentile), isEn);
+    noticeLines.push(isEn
+      ? `The percentile fell ${difference} points from P${previous} to P${current}. Share both scans with your care team.`
+      : `Bách phân vị giảm ${difference} điểm, từ P${previous} xuống P${current}. Mẹ hãy trao đổi với bác sĩ về hai lần siêu âm này.`);
   }
   const pending = data.status === 'ready' && data.checkups.some(({ biometric_data, checkup_date }) =>
     biometric_data?.status === 'pending_verification' && typeof biometric_data[metric.id] === 'number'
@@ -540,26 +529,22 @@ export default function ChartsScreen({ navigation }: BottomTabScreenProps<MainTa
               </View>
             </View>
 
-            {notices.map(({ id, level, title, lines }) => {
-              const palette = noticePalettes[level];
-              return (
-                <View
-                  key={id}
-                  style={[cardStyle, styles.statusBanner, { backgroundColor: palette.bg, borderColor: palette.border }]}
-                  accessibilityLiveRegion="polite"
-                >
-                  <View style={[styles.statusIconBox, { backgroundColor: palette.iconBg, borderWidth: 0 }]}>
-                    <Ionicons name={palette.icon} size={22} color={palette.text} />
-                  </View>
-                  <View style={styles.statusContent}>
-                    <Text style={[fontStyle(16, { min: 14, max: 19 }), styles.title, { color: palette.text }]}>
-                      {title}
-                    </Text>
-                    {lines.map((line) => <Text key={line} style={bodyStyle}>{line}</Text>)}
-                  </View>
+            {noticePalette && (
+              <View
+                style={[cardStyle, styles.statusBanner, { backgroundColor: noticePalette.bg, borderColor: noticePalette.border }]}
+                accessibilityLiveRegion="polite"
+              >
+                <View style={[styles.statusIconBox, { backgroundColor: noticePalette.iconBg, borderWidth: 0 }]}>
+                  <Ionicons name={noticePalette.icon} size={22} color={noticePalette.text} />
                 </View>
-              );
-            })}
+                <View style={styles.statusContent}>
+                  <Text style={[fontStyle(16, { min: 14, max: 19 }), styles.title, { color: noticePalette.text }]}>
+                    {noticeTitle}
+                  </Text>
+                  {noticeLines.map((line) => <Text key={line} style={bodyStyle}>{line}</Text>)}
+                </View>
+              </View>
+            )}
 
             <View style={cardStyle}>
               <Text accessibilityRole="header" style={[fontStyle(17, { min: 15, max: 20 }), styles.title, { color: theme.text }]}>
