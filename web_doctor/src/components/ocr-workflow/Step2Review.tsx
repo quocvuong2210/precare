@@ -29,7 +29,9 @@ import {
   isFastPathExtraction,
 } from '../../lib/extractionDisplay';
 import {
+  computeExpectedGaDays,
   computeRuleEngineFlags,
+  evaluateGaMismatch,
   evaluateLmsClassification,
   evaluateNonLmsMetric,
   formatPercentileLabel,
@@ -65,6 +67,8 @@ interface Step2ReviewProps {
   isDeletingFile?: boolean;
   onProceedToStep3: () => void;
   patientName?: string;
+  profileEdd?: string | null;
+  profileGestationalAge?: string;
 }
 
 export const Step2Review: React.FC<Step2ReviewProps> = ({
@@ -79,6 +83,8 @@ export const Step2Review: React.FC<Step2ReviewProps> = ({
   isDeletingFile = false,
   onProceedToStep3,
   patientName,
+  profileEdd = null,
+  profileGestationalAge = '',
 }) => {
   // Collapsible sections state
   const [openSection, setOpenSection] = useState<'vitals' | 'biometrics' | 'labs' | 'conclusions'>('biometrics');
@@ -635,6 +641,44 @@ export const Step2Review: React.FC<Step2ReviewProps> = ({
               </label>
             </div>
           </div>
+
+          {/* 1.5. GA Mismatch Warning Banner (Profile GA vs OCR Document GA) */}
+          {(() => {
+            const docGaDays = parseGestationalAgeDays(
+              extractionData.gestationalAgeFormatted || '',
+            );
+            const expectedGaDays =
+              computeExpectedGaDays(profileEdd, extractionData.visitDate) ??
+              parseGestationalAgeDays(profileGestationalAge || '');
+            const mismatch = evaluateGaMismatch(docGaDays, expectedGaDays);
+            if (!mismatch) return null;
+            const isHigh = mismatch.severity === 'high';
+            return (
+              <div
+                className={`rounded-2xl p-4 border shadow-xs space-y-2 ${
+                  isHigh
+                    ? 'bg-rose-50 border-rose-300 text-rose-900'
+                    : 'bg-amber-50 border-amber-300 text-amber-900'
+                }`}
+              >
+                <div className="flex items-center gap-2 font-bold text-xs uppercase tracking-tight">
+                  <AlertTriangle
+                    className={`w-4 h-4 shrink-0 ${
+                      isHigh ? 'text-rose-600' : 'text-amber-600'
+                    }`}
+                  />
+                  <span>
+                    {isHigh
+                      ? 'CẢNH BÁO LỆCH TUỔI THAI NGHIÊM TRỌNG (KHÁC QUÝ / >= 4 TUẦN)'
+                      : 'LƯU Ý LỆCH TUỔI THAI (> 2 TUẦN)'}
+                  </span>
+                </div>
+                <p className="text-[11px] leading-relaxed font-medium">
+                  {mismatch.message}
+                </p>
+              </div>
+            );
+          })()}
 
           {/* 2. Rule Engine Clinical Screening Card (Deterministic Hadlock/Obstetric Rules) */}
           {(() => {

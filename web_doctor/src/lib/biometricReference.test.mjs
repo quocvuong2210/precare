@@ -5,6 +5,8 @@ import {
   evaluateNonLmsMetric,
   formatStandardRange,
   formatPercentileLabel,
+  computeExpectedGaDays,
+  evaluateGaMismatch,
 } from './biometricReference.ts';
 
 test('parseGestationalAgeDays parses Vietnamese, English, and shorthand formats', () => {
@@ -78,4 +80,24 @@ test('formatStandardRange and formatPercentileLabel format LMS outputs', () => {
   assert.equal(formatPercentileLabel(49.4, 1950), '49th percentile');
   assert.equal(formatPercentileLabel(null, 1950), '--');
   assert.equal(formatPercentileLabel(50, 0), '--');
+});
+
+test('computeExpectedGaDays and evaluateGaMismatch flag trimester and >14d discrepancies', () => {
+  // EDD 2027-06-24, visit date 2026-12-15 -> ~191 days left -> ~89 days GA (12w5d, Quý 1)
+  const expected = computeExpectedGaDays('2027-06-24', '2026-12-15');
+  assert.equal(expected, 89);
+
+  // Within <= 14 days -> no mismatch
+  assert.equal(evaluateGaMismatch(95, 89), null);
+
+  // Quý 3 scan (224 days, 32w0d) on Quý 1 profile (89 days, 12w5d) -> high severity
+  const mismatch = evaluateGaMismatch(224, 89);
+  assert.notEqual(mismatch, null);
+  assert.equal(mismatch?.severity, 'high');
+  assert.equal(mismatch?.docTrimester, 3);
+  assert.equal(mismatch?.expectedTrimester, 1);
+
+  // Same trimester, 16 days diff -> moderate severity
+  const moderate = evaluateGaMismatch(170, 154);
+  assert.equal(moderate?.severity, 'moderate');
 });
