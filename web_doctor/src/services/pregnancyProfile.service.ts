@@ -16,6 +16,8 @@ import {
 import {
   PregnancyProfileBackend,
   PregnancyProfileListItemBackend,
+  UnassignedProfileLookupBackend,
+  UnassignedProfileLookupItem,
   CreatePregnancyProfileRequest,
   UpdatePregnancyProfileRequest,
   UpdatePregnancyStatusRequest,
@@ -661,6 +663,54 @@ export async function fetchEligiblePatientsApi(): Promise<EligiblePatient[]> {
     console.warn('Không thể tải danh sách thai phụ chưa có hồ sơ từ API:', err);
     return [];
   }
+}
+
+/**
+ * 9. GET /api/v1/pregnancy-profiles/unassigned/lookup — Tra cứu hồ sơ chưa phân công theo SĐT/Email
+ */
+export async function lookupUnassignedProfileApi(
+  contact: string
+): Promise<UnassignedProfileLookupItem> {
+  const response = await apiClient.get<ApiResponse<UnassignedProfileLookupBackend>>(
+    '/pregnancy-profiles/unassigned/lookup',
+    { params: { contact: contact.trim() } }
+  );
+  const raw = response.data?.data;
+  if (!raw) {
+    throw new Error('Không nhận được dữ liệu hồ sơ từ máy chủ.');
+  }
+  const ga = raw.current_gestational_age;
+  const gaDisplay = ga
+    ? `${ga.weeks} tuần${ga.remaining_days ? ` ${ga.remaining_days} ngày` : ''}`
+    : '';
+  return {
+    profileId: raw.profile_id,
+    patientId: raw.patient?.id || '',
+    patientName: raw.patient?.full_name || 'Thai phụ',
+    phoneNumber: raw.patient?.phone_number || '',
+    email: raw.patient?.email || '',
+    edd: raw.edd,
+    displayEdd: formatDateToDisplay(raw.edd),
+    gestationalAgeDisplay: gaDisplay,
+    gestationalAgeFormatted: ga?.formatted || '',
+    createdAt: raw.created_at,
+  };
+}
+
+/**
+ * 10. POST /api/v1/pregnancy-profiles/{profile_id}/claim — Bác sĩ tiếp nhận hồ sơ chưa phân công
+ */
+export async function claimPregnancyProfileApi(
+  profileId: string
+): Promise<PregnancyRecordItem> {
+  const response = await apiClient.post<ApiResponse<PregnancyProfileBackend>>(
+    `/pregnancy-profiles/${encodeURIComponent(profileId)}/claim`
+  );
+  const raw = response.data?.data;
+  if (!raw) {
+    throw new Error('Không nhận được dữ liệu hồ sơ sau khi tiếp nhận.');
+  }
+  return mapBackendToRecordItem(raw);
 }
 
 
