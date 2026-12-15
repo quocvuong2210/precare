@@ -1,16 +1,21 @@
 import json
 from datetime import date, timedelta
 from types import SimpleNamespace
+from unittest.mock import Mock
 from urllib.parse import urlsplit
 from uuid import uuid4
 
 import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.dialects.sqlite.base import SQLiteTypeCompiler
 from sqlalchemy.orm import Session
+from sqlalchemy.pool import StaticPool
 
 from app.api.checkup import create_checkup
-from app.core.exceptions import RecordAccessError
+from app.api.deps import get_current_user, get_db
+from app.core.exceptions import RecordAccessError, handle_record_access_error
 from app.models.audit_log import AuditLog
 from app.models.biometric_data import BiometricData
 from app.models.checkup import Checkup
@@ -34,7 +39,7 @@ def ingest_api(monkeypatch):
 @pytest.fixture
 def records(monkeypatch):
     monkeypatch.setattr(SQLiteTypeCompiler, "visit_JSONB", lambda *args, **kwargs: "JSON", raising=False)
-    engine = create_engine("sqlite://")
+    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
     User.metadata.create_all(engine, tables=[
         User.__table__, PregnancyProfile.__table__, Checkup.__table__, UploadedFile.__table__,
         BiometricData.__table__, DeletionRequest.__table__, AuditLog.__table__,
@@ -154,6 +159,49 @@ def test_cannot_submit_file_from_a_different_profile(records):
         create_checkup(payload, None, records.db, records.other_patient)
     assert mismatch.value.status_code == 404
     assert records.db.query(Checkup).count() == 0
+
+
+def test_doctor_worklist_and_document_access_follow_assignment(records, ingest_api, monkeypatch):
+    other_doctor = User(
+        email="reviewer.b@example.test", full_name="Reviewer B", password_hash="unused", role="doctor",
+    )
+    records.db.add(other_doctor)
+    records.db.flush()
+    records.other_profile.primary_doctor_id = other_doctor.id
+    other_file = UploadedFile(
+        pregnancy_profile_id=records.other_profile.id,
+        uploaded_by=records.other_patient.id,
+        file_name="sample-b.pdf",
+        file_url="sample-b.pdf",
+        file_type="application/pdf",
+        status="extracted",
+    )
+    records.db.add(other_file)
+    records.db.commit()
+
+    presign = Mock(return_value="https://storage.example.test/sample.pdf")
+    monkeypatch.setattr(ingest_api.storage_service, "generate_presigned_view_url", presign)
+    app = FastAPI()
+    app.add_exception_handler(RecordAccessError, handle_record_access_error)
+    app.include_router(ingest_api.router, prefix="/ingest")
+    app.dependency_overrides[get_db] = lambda: records.db
+    app.dependency_overrides[get_current_user] = lambda: records.doctor
+
+    with TestClient(app) as client:
+        queue = client.get("/ingest/queue").json()["data"]
+        assert queue["pagination"]["total_items"] == 1
+        assert [item["id"] for item in queue["items"]] == [str(records.uploaded_file.id)]
+
+        assert client.get(f"/ingest/files/{other_file.id}").status_code == 403
+        presign.assert_not_called()
+        assert client.get(f"/ingest/files/{records.uploaded_file.id}").status_code == 200
+        presign.assert_called_once()
+
+        records.profile.primary_doctor_id = other_doctor.id
+        records.db.commit()
+        queue = client.get("/ingest/queue").json()["data"]
+        assert queue["pagination"]["total_items"] == 0
+        assert client.get(f"/ingest/files/{records.uploaded_file.id}").status_code == 403
 
 
 @pytest.mark.parametrize(

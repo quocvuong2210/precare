@@ -106,6 +106,8 @@ Theo hướng dẫn của Hiệp hội Sản Phụ khoa Hoa Kỳ (ACOG Committee
 
 ### 3.1 Danh sách Endpoints
 
+Bác sĩ chỉ xem và cập nhật hồ sơ có `primary_doctor_id` trùng với tài khoản đang đăng nhập. API giới hạn kết quả và số lượng phân trang theo phạm vi này trước khi áp dụng các bộ lọc. Yêu cầu mở hoặc sửa trực tiếp hồ sơ ngoài phạm vi trả `403 Forbidden`. Bác sĩ chỉ có thể tạo thai kỳ mới cho thai phụ đã được phân công ở hồ sơ trước đó. Thai phụ có thể tự khởi tạo hồ sơ đầu tiên và quản trị viên có thể phân công bác sĩ qua API quản trị.
+
 | Method | Endpoint | Quyền hạn (RBAC) | Mô tả |
 | :--- | :--- | :--- | :--- |
 | `POST` | `/api/v1/pregnancy-profiles` | `pregnant_woman`, `doctor` | Tạo hồ sơ thai kỳ ban đầu |

@@ -23,7 +23,8 @@ from sqlalchemy.orm import Session
 from app.models.analysis_result import AnalysisResult
 from app.models.biometric_data import BiometricData
 from app.schemas.analysis import FallbackMode, WarningLevel
-from app.services.notification_service import notify_doctors
+from app.models.pregnancy_profile import PregnancyProfile
+from app.services.notification_service import create_notification
 from app.services.clinical_rule_engine import (
     RULE_ONLY_MODEL_VERSION,
     RULES_VERSION,
@@ -313,12 +314,14 @@ def fuse_and_save_analysis_result(
     db.add(record)
     db.commit()
     db.refresh(record)
-    if fusion.final_warning_level in ("yellow", "red"):
+    profile = bio.pregnancy_profile
+    if profile and profile.primary_doctor_id is not None and fusion.final_warning_level in ("yellow", "red"):
         level_label = "ĐỎ" if fusion.final_warning_level == "red" else "VÀNG"
-        notify_doctors(
+        create_notification(
             db=db,
+            user_id=profile.primary_doctor_id,
             title=f"Cảnh báo lâm sàng mức {level_label}",
-            content=f"Phân tích tầng L5 phát hiện cảnh báo mức {fusion.final_warning_level.upper()} cho dữ liệu sinh trắc {bio.id}.",
+            content="Phân tích tầng L5 có cảnh báo cho một hồ sơ bạn phụ trách.",
             notification_type="new_analysis",
             commit=True,
         )
@@ -344,6 +347,7 @@ def list_analysis_results_by_version(
     db: Session,
     *,
     pregnancy_profile_id: Optional[UUID] = None,
+    doctor_id: Optional[UUID] = None,
     model_version: Optional[str] = None,
     rules_version: Optional[str] = None,
     warning_level: Optional[WarningLevel] = None,
@@ -353,6 +357,11 @@ def list_analysis_results_by_version(
     Query persisted `AnalysisResult` records for version traceability & audit.
     """
     query = db.query(AnalysisResult)
+    if doctor_id is not None:
+        query = query.join(PregnancyProfile, AnalysisResult.pregnancy_profile_id == PregnancyProfile.id).filter(
+            PregnancyProfile.primary_doctor_id == doctor_id,
+            PregnancyProfile.is_deleted.is_(False),
+        )
     if pregnancy_profile_id is not None:
         query = query.filter(AnalysisResult.pregnancy_profile_id == pregnancy_profile_id)
     if model_version is not None:

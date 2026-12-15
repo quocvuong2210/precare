@@ -55,6 +55,8 @@ from app.services.ingest_service import (
 
     get_task_file,
 
+    get_worklist_files,
+
 )
 
 from app.services.storage_service import storage_service
@@ -127,35 +129,13 @@ MAX_FILE_SIZE = 20 * 1024 * 1024  # 20 Megabytes
 
 
 
-def _validate_profile_access(profile: PregnancyProfile, current_user: User):
-
-    """Xác thực người dùng có quyền thao tác với hồ sơ thai kỳ hay không"""
-
-    if profile.is_deleted or profile.status == "terminated":
-
+def _validate_upload_profile_status(profile: PregnancyProfile):
+    if profile.status == "terminated":
         raise HTTPException(
-
             status_code=status.HTTP_404_NOT_FOUND,
-
-            detail="Hồ sơ thai kỳ không tồn tại hoặc đã kết thúc/xóa."
-
+            detail="Hồ sơ thai kỳ không tồn tại hoặc đã kết thúc/xóa.",
         )
 
-    if current_user.role == "pregnant_woman" and profile.patient_id != current_user.id:
-
-        raise HTTPException(
-
-            status_code=status.HTTP_403_FORBIDDEN,
-
-            detail="Bạn không có quyền tải lên hoặc thao tác trên hồ sơ thai kỳ này."
-
-        )
-
-
-
-
-
-# 1. POST /api/v1/ingest/upload: Tải lên đơn lẻ phiếu khám
 
 @router.post(
 
@@ -221,15 +201,8 @@ async def upload_document(
 
 
 
-    profile = db.query(PregnancyProfile).filter(PregnancyProfile.id == pregnancy_profile_id).first()
-
-    if not profile:
-
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Không tìm thấy hồ sơ thai kỳ.")
-
-
-
-    _validate_profile_access(profile, current_user)
+    profile = get_ingest_profile(db, pregnancy_profile_id, current_user)
+    _validate_upload_profile_status(profile)
 
     if checkup_id is not None:
 
@@ -407,15 +380,8 @@ async def upload_documents_batch(
 
 
 
-    profile = db.query(PregnancyProfile).filter(PregnancyProfile.id == pregnancy_profile_id).first()
-
-    if not profile:
-
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Không tìm thấy hồ sơ thai kỳ.")
-
-
-
-    _validate_profile_access(profile, current_user)
+    profile = get_ingest_profile(db, pregnancy_profile_id, current_user)
+    _validate_upload_profile_status(profile)
 
     if checkup_id is not None:
 
@@ -1331,7 +1297,7 @@ def retry_failed_file(
 
     response_model=WorklistQueueResponse,
 
-    summary="Danh sách hàng đợi tài liệu cận lâm sàng toàn khoa"
+    summary="Danh sách hàng đợi tài liệu cận lâm sàng theo quyền truy cập"
 
 )
 
@@ -1355,45 +1321,8 @@ def list_worklist_queue(
 
 
 
-    query = (
-
-        db.query(UploadedFile)
-
-        .join(PregnancyProfile, UploadedFile.pregnancy_profile_id == PregnancyProfile.id)
-
-        .filter(PregnancyProfile.is_deleted == False)
-
-    )
-
-    if status_filter:
-
-        query = query.filter(UploadedFile.status == status_filter)
-
-    if document_type:
-
-        query = query.filter(UploadedFile.document_type == document_type)
-
-
-
-    total_items = query.count()
-
+    records, total_items = get_worklist_files(db, current_user, status_filter, document_type, page, page_size)
     total_pages = (total_items + page_size - 1) // page_size if total_items > 0 else 1
-
-
-
-    records = (
-
-        query.order_by(UploadedFile.created_at.desc())
-
-        .offset((page - 1) * page_size)
-
-        .limit(page_size)
-
-        .all()
-
-    )
-
-
 
     items: List[WorklistQueueItem] = []
 
@@ -1551,13 +1480,9 @@ def verify_uploaded_file(
 
 ):
 
-    db_file = db.query(UploadedFile).filter(UploadedFile.id == file_id).first()
-
-    if not db_file:
-
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Không tìm thấy file.")
-
-
+    db_file = get_ingest_file(db, file_id, current_user, for_update=True)
+    if payload and payload.checkup_id:
+        get_profile_checkup(db, payload.checkup_id, db_file.pregnancy_profile_id)
 
     db_file.status = "verified"
 

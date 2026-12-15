@@ -9,7 +9,8 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import RoleChecker, get_current_user, get_db
 from app.core.audit import log_audit_event
-from app.services.notification_service import create_notification, notify_doctors
+from app.services.notification_service import create_notification
+from app.services.pregnancy_access import assigned_patient_ids, can_access_profile
 from app.models.pregnancy_profile import PregnancyProfile
 from app.models.user import User
 from app.schemas.pregnancy_profile import (
@@ -116,6 +117,8 @@ def get_active_pregnancy_profile(
             status_code=status.HTTP_404_NOT_FOUND,
             detail={"code": "ACTIVE_PROFILE_NOT_FOUND", "message": "Thai phụ chưa có hồ sơ thai kỳ nào đang hoạt động."}
         )
+    if not can_access_profile(profile, current_user):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Bạn không phụ trách hồ sơ thai kỳ này.")
 
     # Ghi audit log
     log_audit_event(
@@ -197,7 +200,11 @@ def create_pregnancy_profile(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail={"code": "MISSING_PATIENT_ID", "message": "Bác sĩ cần cung cấp patient_id của thai phụ."}
             )
-        patient_exists = db.query(User).filter(User.id == payload.patient_id).first()
+        patient_exists = db.query(User.id).filter(
+            User.id == payload.patient_id,
+            User.role == "pregnant_woman",
+            User.id.in_(assigned_patient_ids(current_user.id)),
+        ).first()
         if not patient_exists:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
@@ -267,13 +274,15 @@ def create_pregnancy_profile(
     )
 
     ga_detail = format_gestational_age(ga_days, today, edd)
-    notify_doctors(
-        db=db,
-        title="Hồ sơ thai kỳ mới",
-        content=f"Đã khởi tạo hồ sơ thai kỳ {new_profile.id} (EDD: {new_profile.edd}).",
-        notification_type="system",
-        commit=True,
-    )
+    if new_profile.primary_doctor_id is not None:
+        create_notification(
+            db=db,
+            user_id=new_profile.primary_doctor_id,
+            title="Hồ sơ thai kỳ mới",
+            content="Một hồ sơ thai kỳ mới đã được thêm vào danh sách bạn phụ trách.",
+            notification_type="system",
+            commit=True,
+        )
 
     return CreatePregnancyProfileResponse(
         success=True,
@@ -326,6 +335,8 @@ def list_pregnancy_profiles(
     if status:
         query = query.filter(PregnancyProfile.status == status)
 
+    if current_user.role == "doctor":
+        query = query.filter(PregnancyProfile.primary_doctor_id == current_user.id)
     if doctor_id:
         query = query.filter(PregnancyProfile.primary_doctor_id == doctor_id)
 
@@ -408,10 +419,13 @@ def get_eligible_patients(
         .scalar_subquery()
     )
 
-    eligible_users = db.query(User).filter(
+    eligible_query = db.query(User).filter(
         User.role == "pregnant_woman",
         ~User.id.in_(active_patient_ids)
-    ).order_by(User.full_name.asc()).all()
+    )
+    if current_user.role == "doctor":
+        eligible_query = eligible_query.filter(User.id.in_(assigned_patient_ids(current_user.id)))
+    eligible_users = eligible_query.order_by(User.full_name.asc()).all()
 
     patient_summaries = [
         PatientSummary(
@@ -462,8 +476,7 @@ def get_pregnancy_profile_detail(
             detail={"code": "PROFILE_NOT_FOUND", "message": "Không tìm thấy hồ sơ thai kỳ hoặc hồ sơ đã bị xóa."}
         )
 
-    # Kiểm tra quyền sở hữu đối với thai phụ
-    if current_user.role == "pregnant_woman" and profile.patient_id != current_user.id:
+    if not can_access_profile(profile, current_user):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail={"code": "PERMISSION_DENIED", "message": "Bạn không có quyền truy cập hồ sơ thai kỳ này."}
@@ -551,8 +564,7 @@ def update_pregnancy_profile(
             detail={"code": "PROFILE_NOT_FOUND", "message": "Không tìm thấy hồ sơ thai kỳ hoặc hồ sơ đã bị xóa."}
         )
 
-    # Thai phụ chỉ được sửa hồ sơ của chính mình
-    if current_user.role == "pregnant_woman" and profile.patient_id != current_user.id:
+    if not can_access_profile(profile, current_user):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail={"code": "PERMISSION_DENIED", "message": "Bạn không có quyền chỉnh sửa hồ sơ này."}
@@ -675,8 +687,7 @@ def update_pregnancy_profile_status(
             detail={"code": "PROFILE_NOT_FOUND", "message": "Không tìm thấy hồ sơ thai kỳ hoặc hồ sơ đã bị xóa."}
         )
 
-    # Thai phụ chỉ được thao tác trên hồ sơ của chính mình
-    if current_user.role == "pregnant_woman" and profile.patient_id != current_user.id:
+    if not can_access_profile(profile, current_user):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail={"code": "PERMISSION_DENIED", "message": "Bạn không có quyền chuyển trạng thái hồ sơ này."}

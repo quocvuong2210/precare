@@ -4,7 +4,7 @@
 - **Mã Task:** PRC-84
 - **Module:** M-RECORD & M-REPORT (Kết xuất Báo cáo Lâm sàng PDF)
 - **Authentication:** Bearer JWT (`Authorization: Bearer <access_token>`)
-- **RBAC:** `doctor`, `admin`, `pregnant_woman` (với `pregnant_woman`, chỉ được xuất báo cáo cho hồ sơ `profile.patient_id == current_user.id`; vi phạm trả `403 Forbidden`).
+- **RBAC.** Bác sĩ chỉ được xuất hoặc tải PDF khi `profile.primary_doctor_id == current_user.id`. Thai phụ chỉ được xuất hoặc tải PDF khi `profile.patient_id == current_user.id`. Yêu cầu ngoài phạm vi trả `403 Forbidden`. Quản trị viên giữ quyền hiện có.
 
 ---
 
@@ -42,7 +42,7 @@ Sinh báo cáo lâm sàng PDF (A4) gồm thông tin hồ sơ thai kỳ, nhận �
 }
 ```
 - **Error Responses:**
-  - `403 Forbidden`: Thai phụ truy cập hồ sơ không thuộc về mình.
+  - `403 Forbidden` khi bác sĩ hoặc thai phụ truy cập hồ sơ ngoài phạm vi.
   - `404 Not Found`: Không tìm thấy `pregnancy_profile`.
   - `503 Service Unavailable`: Lỗi kết nối hoặc ghi file lên MinIO/S3.
 

@@ -13,18 +13,6 @@ from app.models.user import User
 from app.schemas.checkup import CreateCheckupRequest
 
 
-def get_checkup_profile(db: Session, profile_id: UUID, user: User) -> PregnancyProfile:
-    profile = db.query(PregnancyProfile).filter(
-        PregnancyProfile.id == profile_id,
-        PregnancyProfile.is_deleted.is_(False),
-    ).first()
-    if profile is None:
-        raise RecordAccessError(404, "Không tìm thấy hồ sơ thai kỳ hoặc hồ sơ đã bị xóa.")
-    if user.role == "pregnant_woman" and profile.patient_id != user.id:
-        raise RecordAccessError(403, "Bạn không có quyền thêm lần khám cho hồ sơ thai kỳ này.")
-    return profile
-
-
 def get_profile_checkup(db: Session, checkup_id: UUID, profile_id: UUID) -> Checkup:
     checkup = db.query(Checkup).filter(
         Checkup.id == checkup_id,
