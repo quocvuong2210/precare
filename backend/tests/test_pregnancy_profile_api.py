@@ -36,6 +36,8 @@ from app.api.pregnancy import (
     update_pregnancy_profile_status,
     calculate_preview,
     get_eligible_patients,
+    lookup_unassigned_pregnancy_profile,
+    claim_pregnancy_profile,
 )
 
 # Thiết lập SQLite in-memory cho test
@@ -564,3 +566,282 @@ def test_get_eligible_patients(db_session):
     assert res.success is True
     assert res.total == 1
     assert {p.id for p in res.data} == {patient3.id}
+
+
+# ==============================================================================
+# 8. TEST LOOKUP & CLAIM UNASSIGNED PREGNANCY PROFILE (HƯỚNG 1)
+# ==============================================================================
+
+def test_lookup_unassigned_profile_by_phone_and_email_normalized(db_session):
+    doctor = User(
+        id=uuid.uuid4(),
+        email="doc.lookup@example.com",
+        password_hash="hash_doc",
+        full_name="BS. Lookup",
+        role="doctor",
+        is_active=True,
+    )
+    patient = User(
+        id=uuid.uuid4(),
+        email="lan.nguyen@example.com",
+        password_hash="hash_pat",
+        full_name="Nguyen Thi Lan",
+        role="pregnant_woman",
+        phone_number="0909123456",
+        is_active=True,
+    )
+    db_session.add_all([doctor, patient])
+    db_session.commit()
+
+    profile = PregnancyProfile(
+        id=uuid.uuid4(),
+        patient_id=patient.id,
+        primary_doctor_id=None,
+        lmp=date.today() - timedelta(days=90),
+        edd=date.today() + timedelta(days=190),
+        status="active",
+        is_deleted=False,
+    )
+    db_session.add(profile)
+    db_session.commit()
+
+    res_phone = lookup_unassigned_pregnancy_profile(
+        contact="  0909123456  ",
+        db=db_session,
+        current_user=doctor,
+    )
+    assert res_phone.success is True
+    assert res_phone.data.profile_id == profile.id
+    assert res_phone.data.patient.full_name == "Nguyen Thi Lan"
+
+    res_email = lookup_unassigned_pregnancy_profile(
+        contact="  LAN.NGUYEN@EXAMPLE.COM ",
+        db=db_session,
+        current_user=doctor,
+    )
+    assert res_email.success is True
+    assert res_email.data.profile_id == profile.id
+
+
+def test_lookup_unassigned_profile_hides_other_doctor_profile(db_session):
+    doctor1 = User(
+        id=uuid.uuid4(),
+        email="doc1.hide@example.com",
+        password_hash="hash_d1",
+        full_name="BS. Mot",
+        role="doctor",
+        is_active=True,
+    )
+    doctor2 = User(
+        id=uuid.uuid4(),
+        email="doc2.hide@example.com",
+        password_hash="hash_d2",
+        full_name="BS. Hai",
+        role="doctor",
+        is_active=True,
+    )
+    patient = User(
+        id=uuid.uuid4(),
+        email="assigned.other@example.com",
+        password_hash="hash_p",
+        full_name="Tran Thi RiengTu",
+        role="pregnant_woman",
+        phone_number="0988777666",
+        is_active=True,
+    )
+    db_session.add_all([doctor1, doctor2, patient])
+    db_session.commit()
+
+    profile = PregnancyProfile(
+        id=uuid.uuid4(),
+        patient_id=patient.id,
+        primary_doctor_id=doctor2.id,
+        lmp=date.today() - timedelta(days=90),
+        edd=date.today() + timedelta(days=190),
+        status="active",
+        is_deleted=False,
+    )
+    db_session.add(profile)
+    db_session.commit()
+
+    with pytest.raises(HTTPException) as exc_info:
+        lookup_unassigned_pregnancy_profile(
+            contact="0988777666",
+            db=db_session,
+            current_user=doctor1,
+        )
+    assert exc_info.value.status_code == 404
+
+
+def test_lookup_unassigned_profile_reports_already_assigned_to_self(db_session):
+    doctor = User(
+        id=uuid.uuid4(),
+        email="doc.self@example.com",
+        password_hash="hash_d",
+        full_name="BS. TuNhan",
+        role="doctor",
+        is_active=True,
+    )
+    patient = User(
+        id=uuid.uuid4(),
+        email="self.assigned@example.com",
+        password_hash="hash_p",
+        full_name="Le Thi CuaToi",
+        role="pregnant_woman",
+        phone_number="0977111222",
+        is_active=True,
+    )
+    db_session.add_all([doctor, patient])
+    db_session.commit()
+
+    profile = PregnancyProfile(
+        id=uuid.uuid4(),
+        patient_id=patient.id,
+        primary_doctor_id=doctor.id,
+        lmp=date.today() - timedelta(days=90),
+        edd=date.today() + timedelta(days=190),
+        status="active",
+        is_deleted=False,
+    )
+    db_session.add(profile)
+    db_session.commit()
+
+    with pytest.raises(HTTPException) as exc_info:
+        lookup_unassigned_pregnancy_profile(
+            contact="0977111222",
+            db=db_session,
+            current_user=doctor,
+        )
+    assert exc_info.value.status_code == 409
+
+
+def test_lookup_unassigned_profile_ignores_inactive_user_and_deleted_profile(db_session):
+    doctor = User(
+        id=uuid.uuid4(),
+        email="doc.inactive@example.com",
+        password_hash="hash_d",
+        full_name="BS. Filter",
+        role="doctor",
+        is_active=True,
+    )
+    inactive_patient = User(
+        id=uuid.uuid4(),
+        email="inactive.pat@example.com",
+        password_hash="hash_p1",
+        full_name="Thai Phu Khoa",
+        role="pregnant_woman",
+        phone_number="0911000111",
+        is_active=False,
+    )
+    deleted_profile_patient = User(
+        id=uuid.uuid4(),
+        email="deleted.prof@example.com",
+        password_hash="hash_p2",
+        full_name="Thai Phu XoaHoSo",
+        role="pregnant_woman",
+        phone_number="0911000222",
+        is_active=True,
+    )
+    db_session.add_all([doctor, inactive_patient, deleted_profile_patient])
+    db_session.commit()
+
+    db_session.add_all([
+        PregnancyProfile(
+            id=uuid.uuid4(),
+            patient_id=inactive_patient.id,
+            primary_doctor_id=None,
+            lmp=date.today() - timedelta(days=90),
+            edd=date.today() + timedelta(days=190),
+            status="active",
+            is_deleted=False,
+        ),
+        PregnancyProfile(
+            id=uuid.uuid4(),
+            patient_id=deleted_profile_patient.id,
+            primary_doctor_id=None,
+            lmp=date.today() - timedelta(days=90),
+            edd=date.today() + timedelta(days=190),
+            status="active",
+            is_deleted=True,
+        ),
+    ])
+    db_session.commit()
+
+    for contact in ["0911000111", "0911000222"]:
+        with pytest.raises(HTTPException) as exc_info:
+            lookup_unassigned_pregnancy_profile(
+                contact=contact,
+                db=db_session,
+                current_user=doctor,
+            )
+        assert exc_info.value.status_code == 404
+
+
+def test_claim_pregnancy_profile_success_and_conflict(db_session):
+    doctor1 = User(
+        id=uuid.uuid4(),
+        email="doc1.claim@example.com",
+        password_hash="hash_d1",
+        full_name="BS. NhanHoSo",
+        role="doctor",
+        is_active=True,
+    )
+    doctor2 = User(
+        id=uuid.uuid4(),
+        email="doc2.claim@example.com",
+        password_hash="hash_d2",
+        full_name="BS. NhanSau",
+        role="doctor",
+        is_active=True,
+    )
+    patient = User(
+        id=uuid.uuid4(),
+        email="claim.pat@example.com",
+        password_hash="hash_p",
+        full_name="Pham Thi Moi",
+        role="pregnant_woman",
+        phone_number="0966555444",
+        is_active=True,
+    )
+    db_session.add_all([doctor1, doctor2, patient])
+    db_session.commit()
+
+    profile = PregnancyProfile(
+        id=uuid.uuid4(),
+        patient_id=patient.id,
+        primary_doctor_id=None,
+        lmp=date.today() - timedelta(days=100),
+        edd=date.today() + timedelta(days=180),
+        status="active",
+        is_deleted=False,
+    )
+    db_session.add(profile)
+    db_session.commit()
+
+    res = claim_pregnancy_profile(
+        profile_id=profile.id,
+        request=None,
+        db=db_session,
+        current_user=doctor1,
+    )
+    assert res.success is True
+    assert res.data.primary_doctor is not None
+    assert res.data.primary_doctor.id == doctor1.id
+
+    db_session.refresh(profile)
+    assert profile.primary_doctor_id == doctor1.id
+
+    audit = db_session.query(AuditLog).filter(
+        AuditLog.target_id == profile.id,
+        AuditLog.action == "CLAIM_PROFILE",
+    ).first()
+    assert audit is not None
+
+    with pytest.raises(HTTPException) as exc_info:
+        claim_pregnancy_profile(
+            profile_id=profile.id,
+            request=None,
+            db=db_session,
+            current_user=doctor2,
+        )
+    assert exc_info.value.status_code == 409

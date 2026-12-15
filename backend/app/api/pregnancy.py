@@ -4,7 +4,7 @@ from typing import Optional
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
-from sqlalchemy import or_
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from app.api.deps import RoleChecker, get_current_user, get_db
@@ -30,6 +30,8 @@ from app.schemas.pregnancy_profile import (
     PregnancyProfileListContractData,
     PregnancyProfileListContractResponse,
     PregnancyProfileListItemContract,
+    UnassignedProfileLookupData,
+    UnassignedProfileLookupResponse,
     UpdatePregnancyProfileRequest,
     UpdatePregnancyProfileStatusRequest,
     UpdateStatusData,
@@ -442,6 +444,203 @@ def get_eligible_patients(
         total=len(patient_summaries),
         data=patient_summaries,
         message="Lấy danh sách thai phụ chưa có hồ sơ thành công"
+    )
+
+
+# ==============================================================================
+# 4.2. GET /unassigned/lookup - Tra cứu Hồ sơ Chưa Phân công theo SĐT/Email
+# ==============================================================================
+@router.get(
+    "/unassigned/lookup",
+    response_model=UnassignedProfileLookupResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Tra cứu hồ sơ thai kỳ chưa có bác sĩ phụ trách theo SĐT hoặc Email"
+)
+def lookup_unassigned_pregnancy_profile(
+    contact: str = Query(..., min_length=3, max_length=255, description="Số điện thoại hoặc email chính xác của thai phụ"),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(RoleChecker(["doctor"])),
+):
+    """
+    Cho phép bác sĩ tra cứu chính xác một hồ sơ thai kỳ đang hoạt động chưa có bác sĩ phụ trách
+    bằng SĐT hoặc email của thai phụ. Hồ sơ đã thuộc bác sĩ khác sẽ trả 404 để bảo vệ quyền riêng tư.
+    """
+    normalized_contact = contact.strip()
+    if not normalized_contact:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"code": "INVALID_CONTACT", "message": "Vui lòng nhập số điện thoại hoặc email hợp lệ."}
+        )
+
+    user_query = db.query(User).filter(
+        User.role == "pregnant_woman",
+        User.is_active == True,
+    )
+    if "@" in normalized_contact:
+        user_query = user_query.filter(func.lower(User.email) == normalized_contact.lower())
+    else:
+        user_query = user_query.filter(User.phone_number == normalized_contact)
+
+    patient = user_query.first()
+    if not patient:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"code": "UNASSIGNED_PROFILE_NOT_FOUND", "message": "Không tìm thấy hồ sơ thai kỳ chưa phân công khớp với thông tin này."}
+        )
+
+    profile = db.query(PregnancyProfile).filter(
+        PregnancyProfile.patient_id == patient.id,
+        PregnancyProfile.status == "active",
+        PregnancyProfile.is_deleted == False,
+    ).first()
+
+    if not profile:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"code": "UNASSIGNED_PROFILE_NOT_FOUND", "message": "Không tìm thấy hồ sơ thai kỳ chưa phân công khớp với thông tin này."}
+        )
+
+    if profile.primary_doctor_id == current_user.id:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={"code": "PROFILE_ALREADY_ASSIGNED_TO_YOU", "message": "Hồ sơ thai kỳ này đã thuộc danh sách bạn phụ trách."}
+        )
+
+    if profile.primary_doctor_id is not None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"code": "UNASSIGNED_PROFILE_NOT_FOUND", "message": "Không tìm thấy hồ sơ thai kỳ chưa phân công khớp với thông tin này."}
+        )
+
+    today = date.today()
+    gt_days = 280 - (profile.edd - today).days
+    ga_detail = format_gestational_age(gt_days, today, profile.edd)
+
+    return UnassignedProfileLookupResponse(
+        success=True,
+        data=UnassignedProfileLookupData(
+            profile_id=profile.id,
+            patient=PatientSummary(
+                id=patient.id,
+                full_name=patient.full_name,
+                phone_number=patient.phone_number,
+                email=patient.email,
+            ),
+            edd=profile.edd,
+            current_gestational_age=ga_detail,
+            created_at=profile.created_at,
+        ),
+    )
+
+
+# ==============================================================================
+# 4.3. POST /{profile_id}/claim - Bác sĩ Tiếp nhận Hồ sơ Chưa Phân công
+# ==============================================================================
+@router.post(
+    "/{profile_id}/claim",
+    response_model=PregnancyProfileDetailResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Bác sĩ tiếp nhận hồ sơ thai kỳ chưa có bác sĩ phụ trách"
+)
+def claim_pregnancy_profile(
+    profile_id: UUID,
+    request: Request = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(RoleChecker(["doctor"])),
+):
+    """
+    Gán `primary_doctor_id` của hồ sơ thai kỳ đang active (chưa có bác sĩ) sang bác sĩ hiện tại.
+    Sử dụng cập nhật có điều kiện nguyên tử để tránh xung đột khi nhiều bác sĩ thao tác cùng lúc.
+    """
+    profile = db.query(PregnancyProfile).filter(
+        PregnancyProfile.id == profile_id,
+        PregnancyProfile.status == "active",
+        PregnancyProfile.is_deleted == False,
+    ).first()
+
+    if not profile:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"code": "PROFILE_NOT_FOUND", "message": "Không tìm thấy hồ sơ thai kỳ đang hoạt động."}
+        )
+
+    updated_rows = (
+        db.query(PregnancyProfile)
+        .filter(
+            PregnancyProfile.id == profile_id,
+            PregnancyProfile.primary_doctor_id.is_(None),
+            PregnancyProfile.status == "active",
+            PregnancyProfile.is_deleted == False,
+        )
+        .update(
+            {
+                "primary_doctor_id": current_user.id,
+                "updated_at": datetime.utcnow(),
+            },
+            synchronize_session=False,
+        )
+    )
+
+    if updated_rows == 0:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={"code": "PROFILE_ALREADY_CLAIMED", "message": "Hồ sơ thai kỳ này đã có bác sĩ phụ trách."}
+        )
+
+    db.commit()
+    db.refresh(profile)
+
+    log_audit_event(
+        db=db,
+        user_id=current_user.id,
+        action="CLAIM_PROFILE",
+        target_table="pregnancy_profiles",
+        target_id=profile.id,
+        request=request,
+    )
+
+    create_notification(
+        db=db,
+        user_id=profile.patient_id,
+        title="Bác sĩ đã tiếp nhận hồ sơ",
+        content=f"Bác sĩ {current_user.full_name} đã tiếp nhận theo dõi hồ sơ thai kỳ của bạn.",
+        notification_type="system",
+        commit=True,
+    )
+
+    today = date.today()
+    gt_days = 280 - (profile.edd - today).days
+    ga_detail = format_gestational_age(gt_days, today, profile.edd)
+
+    return PregnancyProfileDetailResponse(
+        success=True,
+        data=PregnancyProfileDetailData(
+            id=profile.id,
+            patient=PatientSummary(
+                id=profile.patient.id,
+                full_name=profile.patient.full_name,
+                email=profile.patient.email,
+                phone_number=profile.patient.phone_number,
+            ),
+            primary_doctor=DoctorSummary(
+                id=current_user.id,
+                full_name=current_user.full_name,
+                email=current_user.email,
+            ),
+            lmp=profile.lmp,
+            q1_ultrasound_date=profile.q1_ultrasound_date,
+            q1_gestational_weeks=profile.q1_gestational_weeks,
+            q1_gestational_days=profile.q1_gestational_days,
+            crl_mm=float(profile.crl_mm) if profile.crl_mm is not None else None,
+            edd=profile.edd,
+            status=profile.status,
+            target_date=today,
+            current_gestational_age=ga_detail,
+            created_at=profile.created_at,
+            updated_at=profile.updated_at,
+        ),
+        message="Tiếp nhận hồ sơ thai kỳ thành công",
     )
 
 
