@@ -64,6 +64,14 @@ function formatGaDays(gaDays: number): string {
   return `${weeks}w ${days}d`;
 }
 
+function formatDoctorName(name: string | null, prefix: 'BS.' | 'Dr.'): string {
+  const trimmedName = name?.trim() ?? '';
+  if (!trimmedName || /^(bs|dr)(\.|\s)/i.test(trimmedName)) {
+    return trimmedName;
+  }
+  return `${prefix} ${trimmedName}`;
+}
+
 function formatMessageTime(isoString: string): string {
   const parsed = new Date(isoString);
   if (Number.isNaN(parsed.getTime())) {
@@ -808,10 +816,8 @@ export default function ConsultationScreen() {
     if (!thread) {
       return isEn ? 'Connecting...' : 'Đang kết nối...';
     }
-    if (thread.assigned_doctor_name) {
-      const docName = thread.assigned_doctor_name.trim();
-      const hasPrefix = /^(bs\.?|dr\.?)\s+/i.test(docName);
-      const displayDoc = hasPrefix ? docName : `${isEn ? 'Dr.' : 'BS.'} ${docName}`;
+    const displayDoc = formatDoctorName(thread.assigned_doctor_name, isEn ? 'Dr.' : 'BS.');
+    if (displayDoc) {
       return isEn
         ? `Connected with ${displayDoc}`
         : `Đang kết nối với ${displayDoc}`;
@@ -973,6 +979,7 @@ export default function ConsultationScreen() {
     }
 
     const isPatient = item.sender_role === 'patient';
+    const senderName = isPatient ? '' : formatDoctorName(item.sender_name, 'BS.');
     const imageUri = item.attachment_url || item.localPreviewUri || null;
     const bubbleBg = isPatient ? colors.primary : theme.surface;
     const bubbleBorder = isPatient ? colors.primaryDark : theme.border;
@@ -986,7 +993,7 @@ export default function ConsultationScreen() {
           isPatient ? styles.messageRowRight : styles.messageRowLeft,
         ]}
       >
-        {!isPatient && item.sender_name ? (
+        {senderName ? (
           <Text
             style={[
               styles.senderName,
@@ -994,7 +1001,7 @@ export default function ConsultationScreen() {
               { color: theme.muted },
             ]}
           >
-            BS. {item.sender_name}
+            {senderName}
           </Text>
         ) : null}
 

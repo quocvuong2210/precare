@@ -1926,10 +1926,9 @@ export default function UploadScreen({ navigation }: Props) {
 
   const openChooser = () => {
     Alert.alert('Tải lên phiếu khám cận lâm sàng', 'Chọn phương thức tải lên:', [
-      { text: 'Chụp ảnh phiếu khám (Đơn lẻ)', onPress: takePhoto },
+      { text: 'Chụp ảnh phiếu khám', onPress: takePhoto },
       { text: 'Chọn 1 ảnh từ thư viện', onPress: pickImage },
       { text: 'Chọn 1 file PDF / Ảnh', onPress: pickPdf },
-      { text: 'Tải lên hàng loạt (Batch Upload)', onPress: pickAndUploadBatch },
       { text: 'Huỷ', style: 'cancel' },
     ]);
   };
@@ -2008,25 +2007,15 @@ export default function UploadScreen({ navigation }: Props) {
           </Text>
           <Text style={[styles.dropSub, fontStyle(13, { lineHeight: 19, min: 12, max: 15.5 }), { color: theme.muted }]}>
             {isEn
-              ? 'Supports single or batch upload • Synced directly to Database'
-              : 'Hỗ trợ tải đơn lẻ hoặc tải hàng loạt (Batch Upload) • Đồng bộ trực tiếp vào Database'}
+              ? 'Supports PDF or image upload • Synced directly to Database'
+              : 'Hỗ trợ tải lên file PDF hoặc ảnh • Đồng bộ trực tiếp vào Database'}
           </Text>
 
           <View style={styles.uploadBtnRow}>
             <Pressable style={styles.chooseButton} onPress={openChooser}>
               <Ionicons name="document-attach-outline" size={16} color={colors.white} />
               <Text style={[styles.chooseText, fontStyle(13.5, { min: 12.5, max: 16 })]}>
-                {isEn ? 'Single upload' : 'Tải lên đơn lẻ'}
-              </Text>
-            </Pressable>
-
-            <Pressable
-              style={[styles.batchButton, { backgroundColor: theme.tealSoft, borderColor: colors.primary }]}
-              onPress={pickAndUploadBatch}
-            >
-              <Ionicons name="documents-outline" size={16} color={theme.tealText} />
-              <Text style={[styles.batchButtonText, fontStyle(13.5, { min: 12.5, max: 16 }), { color: theme.tealText }]}>
-                {isEn ? 'Batch upload' : 'Tải hàng loạt (Batch)'}
+                {isEn ? 'Upload document' : 'Tải lên phiếu khám'}
               </Text>
             </Pressable>
           </View>

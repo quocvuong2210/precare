@@ -25,6 +25,7 @@ import ResetPasswordScreen from '../screens/forgot-password/ResetPasswordScreen'
 import ChangePasswordScreen from '../screens/change-password/ChangePasswordScreen';
 
 import HistoryResultsScreen from '../screens/profile/HistoryResultsScreen';
+import PregnancyReportScreen from '../screens/profile/PregnancyReportScreen';
 import DeletionRequestScreen from '../screens/profile/DeletionRequestScreen';
 import PregnancySetupScreen from '../screens/PregnancySetupScreen';
 import { useAppSettings } from '../context/AppSettingsContext';
@@ -46,6 +47,7 @@ export type RootStackParamList = {
   Notifications: undefined;
   ForgotPassword: undefined;
   HistoryResults: undefined;
+  PregnancyReport: undefined;
   OtpVerification: {
     email: string;
     role: string; // <-- Thêm dòng này vào để nhận role truyền sang
@@ -222,6 +224,7 @@ export default function AppNavigator() {
         <Stack.Screen name="RegisterOtpVerification" component={RegisterOtpVerificationScreen} />
 
         <Stack.Screen name="HistoryResults" component={HistoryResultsScreen} />
+        <Stack.Screen name="PregnancyReport" component={PregnancyReportScreen} />
       </Stack.Navigator>
     </NavigationContainer>
   );

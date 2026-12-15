@@ -45,6 +45,7 @@ const translations = {
     version: "Phiên bản",
     privacySupport: "Quyền riêng tư & hỗ trợ",
     delete: "Yêu cầu xóa dữ liệu",
+    export: "Xuất báo cáo thai kỳ (PDF)",
     textSize: "Điều chỉnh cỡ chữ",
     logout: "Đăng xuất",
     cancel: "Hủy",
@@ -60,10 +61,6 @@ const translations = {
     loggingOut: "Đang đăng xuất…",
     logoutError:
       "Chưa thể xóa phiên đăng nhập trên thiết bị. Vui lòng thử lại.",
-    exportNote:
-      "Chưa có hồ sơ khám được kết nối để xuất PDF. Mẹ có thể tải phiếu khám hoặc xem thông tin trong mục Hồ sơ.",
-    upload: "Tải phiếu khám",
-    records: "Xem hồ sơ",
     termsUpdated: "Hiệu lực: Phiên bản hiện hành",
     termsIntro:
       "Khi sử dụng ứng dụng PreCare, mẹ bầu đồng ý với các điều khoản hỗ trợ theo dõi thai kỳ dưới đây:",
@@ -116,7 +113,7 @@ const translations = {
     version: "Version",
     privacySupport: "Privacy & support",
     delete: "Request data deletion",
-    export: "Export health records (PDF)",
+    export: "Export pregnancy report (PDF)",
     textSize: "Text size",
     logout: "Log out",
     cancel: "Cancel",
@@ -133,10 +130,6 @@ const translations = {
     loggingOut: "Logging out…",
     logoutError:
       "Unable to clear the session on this device. Please try again.",
-    exportNote:
-      "No connected health records are available to export as PDF yet. You can upload a document or view your profile.",
-    upload: "Upload a document",
-    records: "View profile",
     termsUpdated: "Effective: Current release",
     termsIntro:
       "By using PreCare, you agree to the following terms for digital pregnancy tracking:",
@@ -181,7 +174,6 @@ type Dialog =
   | "help"
   | "terms"
   | "privacy"
-  | "export"
   | "logout"
   | "password";
 type IconName = keyof typeof Ionicons.glyphMap;
@@ -387,7 +379,6 @@ export default function SettingsScreen({
   const dialogNotes = {
     password: copy.passwordNote,
     logout: copy.logoutNote,
-    export: copy.exportNote,
     privacy: copy.privacyNote,
   };
 
@@ -507,6 +498,12 @@ export default function SettingsScreen({
         </SettingsSection>
 
         <SettingsSection title={copy.privacySupport} theme={theme} fontStyle={fontStyle}>
+          <SettingsRow
+            {...shared}
+            icon="download-outline"
+            label={copy.export}
+            onPress={() => rootNavigation()?.navigate("PregnancyReport")}
+          />
           <SettingsRow
             {...shared}
             icon="trash-outline"
@@ -827,21 +824,6 @@ export default function SettingsScreen({
                         true,
                       )}
                       {button(copy.cancel, close, true)}
-                    </>
-                  ) : dialog === "export" ? (
-                    <>
-                      {button(copy.upload, () => {
-                        close();
-                        navigation.navigate("Upload", { screen: "UploadHome" });
-                      })}
-                      {button(
-                        copy.records,
-                        () => {
-                          close();
-                          navigation.navigate("Records");
-                        },
-                        true,
-                      )}
                     </>
                   ) : (
                     button(copy.understood, close)

@@ -35,6 +35,7 @@ Capturing paper ultrasound reports and lab results is a core mobile workflow:
 - **Biometric App Lock:** Support optional FaceID / Fingerprint unlock when resuming the app from the background to protect sensitive pregnancy records.
 - **Zero PHI in Crash Reports:** Strip all patient names, phone numbers, and ultrasound values from crash analytics (Sentry/Firebase) and console logs.
 - **Pre-Signed Media Handling:** Fetch ultrasound images via short-lived pre-signed URLs from the backend; clear sensitive cached images from temporary storage on logout.
+- **PDF Report Preview:** Render authenticated report bytes with the PDF.js viewer bundled by `metro.config.js`. Keep the viewer offline and pass report bytes in memory.
 
 ---
 
