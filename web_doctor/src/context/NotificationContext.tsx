@@ -157,10 +157,14 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({
           const variant: ToastVariant =
             item.type === 'new_analysis' ? 'warning' : 'info';
           const isEnglish = preferences.language === 'en';
-          showToast(variant, localizeNotificationText(item.content, isEnglish), {
-            title: localizeNotificationText(item.title, isEnglish),
+          showToast(
+            variant,
+            localizeNotificationText(item.content, isEnglish, item.type, 'content'),
+            {
+            title: localizeNotificationText(item.title, isEnglish, item.type, 'title'),
             durationMs: item.type === 'new_analysis' ? 6000 : 4500,
-          });
+            }
+          );
         });
       }
     } catch {
@@ -178,20 +182,35 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({
       );
       setUnreadCount((prev) => Math.max(0, prev - 1));
     } catch {
-      showToast('error', 'Không thể đánh dấu thông báo đã đọc.');
+      showToast(
+        'error',
+        preferences.language === 'en'
+          ? 'Unable to mark the notification as read.'
+          : 'Không thể đánh dấu thông báo đã đọc.'
+      );
     }
-  }, [showToast]);
+  }, [preferences.language, showToast]);
 
   const markAllAsRead = useCallback(async () => {
     try {
       await markAllNotificationsRead();
       setNotifications((prev) => prev.map((item) => ({ ...item, is_read: true })));
       setUnreadCount(0);
-      showToast('success', 'Đã đánh dấu tất cả thông báo là đã đọc.');
+      showToast(
+        'success',
+        preferences.language === 'en'
+          ? 'All notifications marked as read.'
+          : 'Đã đánh dấu tất cả thông báo là đã đọc.'
+      );
     } catch {
-      showToast('error', 'Không thể đánh dấu tất cả thông báo đã đọc.');
+      showToast(
+        'error',
+        preferences.language === 'en'
+          ? 'Unable to mark all notifications as read.'
+          : 'Không thể đánh dấu tất cả thông báo đã đọc.'
+      );
     }
-  }, [showToast]);
+  }, [preferences.language, showToast]);
 
   const resetNotificationState = useCallback(() => {
     setNotifications([]);
