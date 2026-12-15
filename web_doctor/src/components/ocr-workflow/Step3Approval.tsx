@@ -18,6 +18,12 @@ import {
 import { DocumentExtractionData } from './mockOcrData';
 import { DocumentViewer } from './DocumentViewer';
 import { getExtractionBadgeInfo } from '../../lib/extractionDisplay';
+import {
+  computeExpectedGaDays,
+  computeRuleEngineFlags,
+  evaluateGaMismatch,
+  parseGestationalAgeDays,
+} from '../../lib/biometricReference';
 import { ModalPortal } from '../ui/ModalPortal';
 
 interface Step3ApprovalProps {
@@ -25,6 +31,8 @@ interface Step3ApprovalProps {
   onBackToStep2: () => void;
   onConfirmAndSave: () => Promise<void> | void;
   patientName?: string;
+  profileEdd?: string | null;
+  profileGestationalAge?: string;
 }
 
 export const Step3Approval: React.FC<Step3ApprovalProps> = ({
@@ -32,11 +40,14 @@ export const Step3Approval: React.FC<Step3ApprovalProps> = ({
   onBackToStep2,
   onConfirmAndSave,
   patientName,
+  profileEdd = null,
+  profileGestationalAge = '',
 }) => {
   const { preferences } = useSettings();
   const isEn = preferences.language === 'en';
   const [isChecked1, setIsChecked1] = useState(true);
   const [isChecked2, setIsChecked2] = useState(true);
+  const [gaMismatchConfirmed, setGaMismatchConfirmed] = useState(false);
   const [isPreviewModalOpen, setIsPreviewModalOpen] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
 
@@ -284,7 +295,17 @@ export const Step3Approval: React.FC<Step3ApprovalProps> = ({
                               </span>
                             </td>
                             <td className="py-3 px-2 text-right">
-                              <span className="inline-block px-2.5 py-0.5 rounded text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200">
+                              <span
+                                className={`inline-block px-2.5 py-0.5 rounded text-[10px] font-bold border ${
+                                  m.assessment.includes('Cảnh báo') ||
+                                  m.assessment.includes('Nhỏ') ||
+                                  m.assessment.includes('Lớn')
+                                    ? 'text-rose-700 bg-rose-50 border-rose-200'
+                                    : m.assessment === 'Bình thường'
+                                      ? 'text-emerald-700 bg-emerald-50 border-emerald-200'
+                                      : 'text-slate-600 bg-slate-50 border-slate-200'
+                                }`}
+                              >
                                 {m.assessment}
                               </span>
                             </td>
@@ -438,8 +459,103 @@ export const Step3Approval: React.FC<Step3ApprovalProps> = ({
           </div>
         </div>
 
-        {/* Right Column (4 cols): RACA-Net Card + Digital Signature Section */}
+        {/* Right Column (4 cols): GA Mismatch + Rule Engine + RACA-Net Card + Digital Signature Section */}
         <div className="lg:col-span-4 space-y-4">
+          {/* Card -1: GA Mismatch Warning */}
+          {(() => {
+            const docGaDays = parseGestationalAgeDays(
+              extractionData.gestationalAgeFormatted || '',
+            );
+            const expectedGaDays =
+              computeExpectedGaDays(profileEdd, extractionData.visitDate) ??
+              parseGestationalAgeDays(profileGestationalAge || '');
+            const mismatch = evaluateGaMismatch(docGaDays, expectedGaDays);
+            if (!mismatch) return null;
+            const isHigh = mismatch.severity === 'high';
+            return (
+              <div
+                className={`rounded-2xl p-4 border shadow-xs space-y-2 ${
+                  isHigh
+                    ? 'bg-rose-50 border-rose-300 text-rose-900'
+                    : 'bg-amber-50 border-amber-300 text-amber-900'
+                }`}
+              >
+                <div className="flex items-center gap-2 font-bold text-xs uppercase tracking-tight">
+                  <AlertTriangle
+                    className={`w-4 h-4 shrink-0 ${
+                      isHigh ? 'text-rose-600' : 'text-amber-600'
+                    }`}
+                  />
+                  <span>
+                    {isHigh
+                      ? 'CẢNH BÁO LỆCH TUỔI THAI NGHIÊM TRỌNG'
+                      : 'LƯU Ý LỆCH TUỔI THAI (> 2 TUẦN)'}
+                  </span>
+                </div>
+                <p className="text-[11px] leading-relaxed font-medium">
+                  {mismatch.message}
+                </p>
+              </div>
+            );
+          })()}
+
+          {/* Card 0: Rule Engine Clinical Screening Card */}
+          {(() => {
+            const gaDays = parseGestationalAgeDays(
+              extractionData.gestationalAgeFormatted || '',
+            );
+            const flags = computeRuleEngineFlags(
+              extractionData.biometrics,
+              gaDays,
+            );
+            const hasAnyBio = extractionData.biometrics.some((b) => b.value > 0);
+            if (!hasAnyBio && flags.length === 0) return null;
+            const hasFlags = flags.length > 0;
+            return (
+              <div
+                className={`rounded-2xl p-5 border shadow-xs space-y-2.5 ${
+                  hasFlags
+                    ? 'bg-rose-50/80 border-rose-300'
+                    : 'bg-emerald-50/70 border-emerald-200'
+                }`}
+              >
+                <div
+                  className={`flex items-center justify-between pb-2 border-b ${
+                    hasFlags ? 'border-rose-200' : 'border-emerald-200'
+                  }`}
+                >
+                  <div className="flex items-center gap-2">
+                    {hasFlags ? (
+                      <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+                    ) : (
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                    )}
+                    <h3
+                      className={`text-xs font-bold uppercase tracking-tight ${
+                        hasFlags ? 'text-rose-900' : 'text-emerald-900'
+                      }`}
+                    >
+                      {hasFlags
+                        ? 'CẢNH BÁO RULE ENGINE LÂM SÀNG'
+                        : 'RULE ENGINE: CHƯA PHÁT HIỆN CỜ ĐỎ'}
+                    </h3>
+                  </div>
+                </div>
+                {hasFlags ? (
+                  <ul className="space-y-1.5 text-[11px] text-rose-900 font-medium list-disc pl-4">
+                    {flags.map((flag, idx) => (
+                      <li key={idx}>{flag}</li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="text-[11px] text-emerald-800">
+                    Các chỉ số sinh trắc đã xác minh nằm trong ngưỡng tham chiếu chuẩn theo tuổi thai.
+                  </p>
+                )}
+              </div>
+            );
+          })()}
+
           {/* Card 1: RACA-Net Clinical Alert Card (Matching Image 3) */}
           <div className="bg-[#FFFBEB] rounded-2xl p-5 border border-amber-300 shadow-xs space-y-3">
             <div className="flex items-center justify-between pb-2 border-b border-amber-200">
@@ -543,22 +659,58 @@ export const Step3Approval: React.FC<Step3ApprovalProps> = ({
                   {isEn ? "Notify the patient and update the PreCare Mom app." : "Gửi thông báo và cập nhật dữ liệu vào ứng dụng dành cho mẹ bầu (PreCare Mom App)."}
                 </span>
               </label>
+
+              {(() => {
+                const docGaDays = parseGestationalAgeDays(
+                  extractionData.gestationalAgeFormatted || '',
+                );
+                const expectedGaDays =
+                  computeExpectedGaDays(profileEdd, extractionData.visitDate) ??
+                  parseGestationalAgeDays(profileGestationalAge || '');
+                const mismatch = evaluateGaMismatch(docGaDays, expectedGaDays);
+                if (!mismatch) return null;
+                return (
+                  <label className="flex items-start gap-2.5 cursor-pointer text-rose-800 bg-rose-50/90 border border-rose-200 rounded-xl p-2.5 leading-snug">
+                    <input
+                      type="checkbox"
+                      checked={gaMismatchConfirmed}
+                      onChange={(e) => setGaMismatchConfirmed(e.target.checked)}
+                      className="mt-0.5 rounded text-rose-700 focus:ring-rose-600 accent-rose-700"
+                    />
+                    <span className="text-[11px] font-bold">
+                      Tôi xác nhận đã kiểm tra lại đúng bệnh nhân/đúng phiếu siêu âm dù tuổi thai trên phiếu lệch với hồ sơ.
+                    </span>
+                  </label>
+                );
+              })()}
             </div>
 
             {/* Main Action Button inside Card (Matching Image 3) */}
-            <button
-              type="button"
-              onClick={handleSave}
-              disabled={!isChecked1 || isSaving}
-              className="w-full flex items-center justify-center gap-2 py-3 px-4 rounded-xl text-xs font-bold text-white bg-[#275248] hover:bg-[#1f423a] disabled:opacity-50 disabled:cursor-not-allowed shadow-sm transition-all cursor-pointer"
-            >
-              <ShieldCheck className="w-4 h-4" />
-              <span>
-                {isSaving
-                  ? (isEn ? "Syncing record…" : "Đang đồng bộ hồ sơ...")
-                  : (isEn ? "Confirm and sync to the patient record" : "Xác nhận & Đồng bộ vào Hồ sơ bệnh nhân")}
-              </span>
-            </button>
+            {(() => {
+              const docGaDays = parseGestationalAgeDays(
+                extractionData.gestationalAgeFormatted || '',
+              );
+              const expectedGaDays =
+                computeExpectedGaDays(profileEdd, extractionData.visitDate) ??
+                parseGestationalAgeDays(profileGestationalAge || '');
+              const hasMismatch = evaluateGaMismatch(docGaDays, expectedGaDays) !== null;
+              const disabled = !isChecked1 || (hasMismatch && !gaMismatchConfirmed) || isSaving;
+              return (
+                <button
+                  type="button"
+                  onClick={handleSave}
+                  disabled={disabled}
+                  className="w-full flex items-center justify-center gap-2 py-3 px-4 rounded-xl text-xs font-bold text-white bg-[#275248] hover:bg-[#1f423a] disabled:opacity-50 disabled:cursor-not-allowed shadow-sm transition-all cursor-pointer"
+                >
+                  <ShieldCheck className="w-4 h-4" />
+                  <span>
+                    {isSaving
+                      ? (isEn ? 'Syncing record…' : 'Đang đồng bộ hồ sơ...')
+                      : (isEn ? 'Confirm and sync to the patient record' : 'Xác nhận & Đồng bộ vào Hồ sơ bệnh nhân')}
+                  </span>
+                </button>
+              );
+            })()}
           </div>
         </div>
       </div>
@@ -573,17 +725,31 @@ export const Step3Approval: React.FC<Step3ApprovalProps> = ({
           <span>{isEn ? "Review the OCR comparison" : "Xem lại đối chiếu OCR"}</span>
         </button>
 
-        <button
-          type="button"
-          onClick={handleSave}
-          disabled={!isChecked1 || isSaving}
-          className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl text-xs font-bold text-white bg-[#275248] hover:bg-[#1f423a] disabled:opacity-50 disabled:cursor-not-allowed shadow-sm transition-all cursor-pointer"
-        >
-          <CheckCircle2 className="w-4 h-4" />
-          <span>
-            {isSaving ? (isEn ? "Saving to the medical record…" : "Đang lưu vào hồ sơ...") : (isEn ? "Confirm and save record" : "Xác nhận & Lưu hồ sơ")}
-          </span>
-        </button>
+        {(() => {
+          const docGaDays = parseGestationalAgeDays(
+            extractionData.gestationalAgeFormatted || '',
+          );
+          const expectedGaDays =
+            computeExpectedGaDays(profileEdd, extractionData.visitDate) ??
+            parseGestationalAgeDays(profileGestationalAge || '');
+          const hasMismatch = evaluateGaMismatch(docGaDays, expectedGaDays) !== null;
+          const disabled = !isChecked1 || (hasMismatch && !gaMismatchConfirmed) || isSaving;
+          return (
+            <button
+              type="button"
+              onClick={handleSave}
+              disabled={disabled}
+              className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl text-xs font-bold text-white bg-[#275248] hover:bg-[#1f423a] disabled:opacity-50 disabled:cursor-not-allowed shadow-sm transition-all cursor-pointer"
+            >
+              <CheckCircle2 className="w-4 h-4" />
+              <span>
+                {isSaving
+                  ? (isEn ? 'Saving to the medical record…' : 'Đang lưu vào hồ sơ...')
+                  : (isEn ? 'Confirm and save record' : 'Xác nhận & Lưu hồ sơ')}
+              </span>
+            </button>
+          );
+        })()}
       </div>
 
       {/* Modal Preview Document (When clicking "Xem file gốc") */}

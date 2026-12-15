@@ -381,9 +381,9 @@ export const createDefaultExtractionData = (
       {
         code: 'AFI',
         label: 'Chỉ số ối (AFI)',
-        value: 135,
-        unit: 'mm',
-        standardRange: '100 - 180 mm',
+        value: 13.5,
+        unit: 'cm',
+        standardRange: '5.0 - 24.0 cm',
         percentile: 'Bình thường',
         assessment: 'Bình thường',
         confidence: 98.2,

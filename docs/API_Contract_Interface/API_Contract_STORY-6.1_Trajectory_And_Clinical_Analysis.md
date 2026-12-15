@@ -143,6 +143,62 @@ Tính Z-score, Percentile và phân loại (`below_p3`, `p3_to_p10`, `normal`, `
   ```
 - **Response `200 OK` (`ZScoreEvaluateResponse`):** Trả về `z_score`, `percentile`, `classification`, và `reference`.
 
+### 2.4 `POST /api/v1/growth-references/evaluate-batch`
+Đánh giá hàng loạt khoảng chuẩn LMS (`p3`, `p10`, `p50`, `p90`, `p97`) và tính `z_score`, `percentile`, `classification` cho tất cả các chỉ số sinh trắc (`crl`, `bpd`, `hc`, `ac`, `fl`, `efw`) tại một ngày tuổi thai trong 1 HTTP request duy nhất. Chỉ số ngoài cửa sổ tuổi thai trả về `available: false` thay vì lỗi `404`.
+- **RBAC:** Authenticated User (`get_current_user`).
+- **Request Body (`BatchGrowthEvaluateRequest`):**
+  ```json
+  {
+    "ga_days": 226,
+    "standard": "intergrowth_21st",
+    "metrics": {
+      "crl": null,
+      "bpd": 76.33,
+      "hc": 277.5,
+      "ac": 258.3,
+      "fl": 55.43,
+      "efw": 1461
+    }
+  }
+  ```
+  - `ga_days`: `int` (`14..310`, required).
+  - `standard`: `"intergrowth_21st" | "hadlock"` (default `"intergrowth_21st"`).
+  - `metrics`: map tùy chọn từ `crl | bpd | hc | ac | fl | efw` sang `float | null`. Nếu chỉ số bị bỏ qua hoặc `<= 0` / `null`, vẫn trả về `p3..p97` (nếu có dữ liệu LMS tại `ga_days`) với `z_score: null`, `percentile: null`, `classification: null`.
+- **Response `200 OK` (`BatchGrowthEvaluateResponse`):**
+  ```json
+  {
+    "ga_days": 226,
+    "standard": "intergrowth_21st",
+    "results": {
+      "bpd": {
+        "available": true,
+        "unit": "mm",
+        "p3": 72.1,
+        "p10": 74.5,
+        "p50": 80.2,
+        "p90": 85.9,
+        "p97": 88.3,
+        "z_score": -1.12,
+        "percentile": 13.1,
+        "classification": "normal"
+      },
+      "crl": {
+        "available": false,
+        "unit": null,
+        "p3": null,
+        "p10": null,
+        "p50": null,
+        "p90": null,
+        "p97": null,
+        "z_score": null,
+        "percentile": null,
+        "classification": null
+      }
+    }
+  }
+  ```
+- **Mã lỗi chuẩn:** `401 Unauthorized`, `422 Unprocessable Entity` (`ga_days` ngoài `14..310` hoặc `standard`/`metric` không hợp lệ).
+
 ---
 
 ## 3. ĐỘNG CƠ LUẬT LÂM SÀNG & TẦNG L5 SAFETY FUSION (PRC-66 / PRC-67 / PRC-69)

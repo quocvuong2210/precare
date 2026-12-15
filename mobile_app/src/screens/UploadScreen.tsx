@@ -27,6 +27,7 @@ import type { CompositeScreenProps } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 
 import ScreenHeader from '../components/ScreenHeader';
+import { computeExpectedGaDays, evaluateGaMismatch } from '../utils/gaMismatch';
 import { useAppSettings } from '../context/AppSettingsContext';
 import { colors } from '../theme/colors';
 import type { MainTabParamList } from '../navigation/MainTabs';
@@ -1059,6 +1060,7 @@ export default function UploadScreen({ navigation }: Props) {
   const [deletingFileId, setDeletingFileId] = useState<string | null>(null);
   const [profileId, setProfileId] = useState<string>('');
   const [profileWeek, setProfileWeek] = useState<number>(24);
+  const [profileEdd, setProfileEdd] = useState<string | null>(null);
   const [batchProgressText, setBatchProgressText] = useState<string | null>(null);
 
   const [verifyModalItem, setVerifyModalItem] = useState<UploadItem | null>(null);
@@ -1106,6 +1108,7 @@ export default function UploadScreen({ navigation }: Props) {
       if (isMountedRef.current) {
         setProfileId(realProfileId);
         setProfileWeek(safeWeek);
+        setProfileEdd(typeof eddValue === 'string' ? eddValue : null);
       }
 
       const { data: { items: remoteItems } } = await getProfileIngestFiles(realProfileId, {
@@ -1775,8 +1778,32 @@ export default function UploadScreen({ navigation }: Props) {
   };
 
   // Bệnh nhân xác nhận các số OCR; gửi lên Backend để Bác sĩ duyệt
-  const confirmFromVerificationModal = async () => {
+  const confirmFromVerificationModal = async (bypassMismatchCheck: boolean | unknown = false) => {
     if (!verifyModalItem || savingRef.current || verifyModalItem.checkupId) return;
+    if (bypassMismatchCheck !== true && verifyModalItem.analysis) {
+      const parsedDraftW = Number.parseInt(draftWeek, 10);
+      const docWeek =
+        Number.isFinite(parsedDraftW) && parsedDraftW > 0
+          ? parsedDraftW
+          : verifyModalItem.analysis.gestationalWeek;
+      const docGaDays = docWeek * 7 + (verifyModalItem.analysis.gestationalDays || 0);
+      const expectedGaDays =
+        computeExpectedGaDays(profileEdd, draftExamDate) ?? profileWeek * 7;
+      const mismatch = evaluateGaMismatch(docGaDays, expectedGaDays);
+      if (mismatch) {
+        Alert.alert('Cảnh báo lệch tuổi thai', mismatch.message, [
+          { text: 'Kiểm tra lại', style: 'cancel' },
+          {
+            text: 'Vẫn gửi',
+            style: 'destructive',
+            onPress: () => {
+              void confirmFromVerificationModal(true);
+            },
+          },
+        ]);
+        return;
+      }
+    }
     savingRef.current = true;
     setSavingToDb(true);
 
@@ -2340,6 +2367,47 @@ export default function UploadScreen({ navigation }: Props) {
                 contentContainerStyle={styles.modalScrollContent}
                 keyboardShouldPersistTaps="handled"
               >
+                {/* CẢNH BÁO LỆCH TUỔI THAI GIỮA HỒ SƠ VÀ PHIẾU SIÊU ÂM */}
+                {(() => {
+                  const parsedDraftW = Number.parseInt(draftWeek, 10);
+                  const docWeek =
+                    Number.isFinite(parsedDraftW) && parsedDraftW > 0
+                      ? parsedDraftW
+                      : verifyModalItem.analysis.gestationalWeek;
+                  const docGaDays =
+                    docWeek * 7 + (verifyModalItem.analysis.gestationalDays || 0);
+                  const expectedGaDays =
+                    computeExpectedGaDays(profileEdd, draftExamDate) ?? profileWeek * 7;
+                  const mismatch = evaluateGaMismatch(docGaDays, expectedGaDays);
+                  if (!mismatch) return null;
+                  const isHigh = mismatch.severity === 'high';
+                  return (
+                    <View
+                      style={[
+                        styles.doctorBanner,
+                        {
+                          backgroundColor: isHigh ? '#FFF1F2' : '#FFFBEB',
+                          borderColor: isHigh ? '#FDA4AF' : '#FCD34D',
+                        },
+                      ]}
+                    >
+                      <Ionicons
+                        name="warning-outline"
+                        size={18}
+                        color={isHigh ? '#BE123C' : '#B45309'}
+                      />
+                      <Text
+                        style={[
+                          styles.doctorBannerText,
+                          { color: isHigh ? '#9F1239' : '#92400E' },
+                        ]}
+                      >
+                        {mismatch.message}
+                      </Text>
+                    </View>
+                  );
+                })()}
+
                 {/* HỘP CẢNH BÁO HIỂN THỊ NGAY BÊN TRONG MÀN HÌNH ĐỐI CHIẾU */}
                 {activeModalSummary && (
                   <View

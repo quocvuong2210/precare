@@ -32,6 +32,7 @@ import {
 } from '../../services/ingest.service';
 
 import { createCheckup } from '../../services/checkup.service';
+import { fetchPregnancyProfileByIdApi } from '../../services/pregnancyProfile.service';
 
 
 
@@ -167,6 +168,37 @@ export const UploadVerificationWizard: React.FC<UploadVerificationWizardProps> =
 
   );
   const [selectedVisitDate, setSelectedVisitDate] = useState<string>(() => new Date().toISOString().slice(0, 10));
+  const [profileEdd, setProfileEdd] = useState<string | null>(null);
+  const [profileGaText, setProfileGaText] = useState<string>(gestationalAge || '');
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!isValidUuid(currentPatientId)) {
+      setProfileEdd(null);
+      setProfileGaText(gestationalAge || '');
+      return;
+    }
+    fetchPregnancyProfileByIdApi(currentPatientId)
+      .then((profile) => {
+        if (cancelled || !profile) return;
+        setProfileEdd(profile.edd || null);
+        const days = profile.gestationalAgeDays;
+        setProfileGaText(
+          typeof days === 'number' && days > 0
+            ? `${Math.floor(days / 7)} tuần ${days % 7} ngày`
+            : gestationalAge || '',
+        );
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setProfileEdd(null);
+          setProfileGaText(gestationalAge || '');
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [currentPatientId, gestationalAge]);
 
   const [files, setFiles] = useState<UploadFileItem[]>(() => {
 
@@ -1243,6 +1275,10 @@ export const UploadVerificationWizard: React.FC<UploadVerificationWizardProps> =
 
           patientName={currentPatientName}
 
+          profileEdd={profileEdd}
+
+          profileGestationalAge={profileGaText}
+
         />
 
       )}
@@ -1262,6 +1298,10 @@ export const UploadVerificationWizard: React.FC<UploadVerificationWizardProps> =
           onConfirmAndSave={handleConfirmStep3}
 
           patientName={currentPatientName}
+
+          profileEdd={profileEdd}
+
+          profileGestationalAge={profileGaText}
 
         />
 

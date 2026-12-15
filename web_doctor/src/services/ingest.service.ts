@@ -27,6 +27,11 @@ import {
   createDefaultExtractionData,
   formatFileSize,
 } from '../components/ocr-workflow/mockOcrData';
+import {
+  evaluateNonLmsMetric,
+  parseGestationalAgeDays,
+  type NonLmsMetricCode,
+} from '../lib/biometricReference';
 
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -314,12 +319,19 @@ export function mapFileDetailToExtractionData(
         : base.ocrConfidence;
 
   // Format tuổi thai (nếu backend trả về tổng số ngày)
+  const gaDays =
+    typeof fields.gestational_age_days === 'number' &&
+    Number.isFinite(fields.gestational_age_days) &&
+    fields.gestational_age_days > 0
+      ? Math.round(fields.gestational_age_days)
+      : null;
   let gaFormatted = '';
-  if (typeof fields.gestational_age_days === 'number') {
-    const w = Math.floor(fields.gestational_age_days / 7);
-    const d = fields.gestational_age_days % 7;
+  if (gaDays !== null) {
+    const w = Math.floor(gaDays / 7);
+    const d = gaDays % 7;
     gaFormatted = `${w} tuần ${d} ngày`;
   }
+  const resolvedGaDays = gaDays ?? parseGestationalAgeDays(gaFormatted);
 
   // Cập nhật các chỉ số sinh trắc học từ kết quả trích xuất thật (không điền số giả nếu phiếu không có)
   const updatedBiometrics = base.biometrics.map((metric) => {
@@ -345,7 +357,7 @@ export function mapFileDetailToExtractionData(
       nextVal = fields.efw_g;
       nextConf = Math.round((confScores.efw ?? 0.99) * 100);
     } else if (metric.code === 'AFI' && typeof fields.afi_cm === 'number') {
-      nextVal = metric.unit === 'mm' ? Math.round(fields.afi_cm * 10) : fields.afi_cm;
+      nextVal = fields.afi_cm;
       nextConf = Math.round((confScores.afi ?? 0.98) * 100);
     } else if (metric.code === 'CRL' && typeof fields.crl_mm === 'number') {
       nextVal = fields.crl_mm;
@@ -355,12 +367,38 @@ export function mapFileDetailToExtractionData(
       nextConf = Math.round((confScores.nt ?? 0.99) * 100);
     }
 
+    const isNonLms =
+      metric.code === 'FHR' || metric.code === 'AFI' || metric.code === 'NT';
+
+    if (isNonLms) {
+      const nonLmsEval = evaluateNonLmsMetric(
+        metric.code as NonLmsMetricCode,
+        resolvedGaDays,
+        nextVal ?? 0,
+      );
+      return {
+        ...metric,
+        unit: metric.code === 'AFI' ? 'cm' : metric.unit,
+        value: nextVal ?? 0,
+        confidence: nextConf,
+        standardRange: nonLmsEval.standardRange,
+        percentile: nonLmsEval.badge,
+        assessment:
+          nextVal !== null
+            ? nonLmsEval.badge !== '--'
+              ? nonLmsEval.badge
+              : 'Chờ đánh giá'
+            : 'Chưa có trên phiếu',
+      };
+    }
+
     return {
       ...metric,
       value: nextVal ?? 0,
       confidence: nextConf,
-      percentile: nextVal !== null ? metric.percentile : '--',
-      assessment: nextVal !== null ? metric.assessment : 'Chưa có trên phiếu',
+      standardRange: resolvedGaDays ? 'Đang tính...' : 'Cần tuổi thai',
+      percentile: '--',
+      assessment: nextVal !== null ? 'Chờ đánh giá' : 'Chưa có trên phiếu',
     };
   });
 
