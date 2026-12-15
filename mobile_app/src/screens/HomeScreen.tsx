@@ -515,9 +515,9 @@ export default function HomeScreen() {
           />
 
           <QuickButton
-            icon="library-outline"
-            title={isEn ? 'Profile' : 'Hồ sơ'}
-            onPress={() => navigation.navigate('Records')}
+            icon="document-text-outline"
+            title={isEn ? 'Export report' : 'Xuất báo cáo'}
+            onPress={() => navigation.navigate('PregnancyReport')}
           />
         </View>
       </ScrollView>
