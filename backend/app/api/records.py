@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import RoleChecker, get_db
 from app.models.user import User
-from app.schemas.growth_reference import BiometricMetric, GrowthStandard
+from app.schemas.growth_reference import BiometricMetric, GrowthReferenceStandard, GrowthStandard
 from app.schemas.trajectory import TrajectoryResponse
 from app.services.growth_reference_seeder import DEFAULT_VERSION
 from app.core.audit import log_audit_event
@@ -49,7 +49,7 @@ def _resolve_report_type(current_user: User, requested_type: Optional[ReportType
 def get_record_trajectory(
     record_id: UUID,
     metric: BiometricMetric = Query("efw", description="Chỉ số sinh trắc (crl | bpd | hc | ac | fl | efw)"),
-    standard: GrowthStandard = Query("intergrowth_21st", description="Chuẩn tham chiếu (intergrowth_21st | hadlock)"),
+    standard: GrowthReferenceStandard = Query("intergrowth_21st", description="Chuẩn tham chiếu (intergrowth_21st | hadlock | who_2017)"),
     version: str = Query(DEFAULT_VERSION, description="Phiên bản bảng tham chiếu LMS"),
     min_ga_days: Optional[int] = Query(None, ge=14, le=310),
     max_ga_days: Optional[int] = Query(None, ge=14, le=310),

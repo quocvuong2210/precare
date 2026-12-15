@@ -6,7 +6,7 @@ import { useSettings } from '../context/SettingsContext';
 import { fetchPregnancyTrajectory } from '../services/trajectory.service';
 import {
   BiometricMetric,
-  GrowthStandard,
+  GrowthReferenceStandard,
   TrajectoryResponse,
 } from '../types/trajectory.types';
 
@@ -29,7 +29,7 @@ export const GrowthChartsSection: React.FC<{ pregnancyProfileId: string }> = ({
   const [trajectories, setTrajectories] = useState<TrajectoryResponse[]>([]);
   const { preferences } = useSettings();
   const isEn = preferences.language === 'en';
-  const [standard, setStandard] = useState<GrowthStandard>(preferences.default_growth_standard);
+  const [standard, setStandard] = useState<GrowthReferenceStandard>(preferences.default_growth_standard);
   const [selectedMetric, setSelectedMetric] = useState<'all' | GrowthBiometricKey>('all');
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -160,28 +160,23 @@ export const GrowthChartsSection: React.FC<{ pregnancyProfileId: string }> = ({
         </div>
 
         <div className="flex items-center gap-1.5 rounded-xl bg-slate-100 p-1 text-xs">
-          <button
-            type="button"
-            onClick={() => setStandard('intergrowth_21st')}
-            className={`rounded-lg px-2.5 py-1 font-semibold cursor-pointer ${
-              standard === 'intergrowth_21st'
-                ? 'bg-white text-[#275248] shadow-2xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            INTERGROWTH-21st
-          </button>
-          <button
-            type="button"
-            onClick={() => setStandard('hadlock')}
-            className={`rounded-lg px-2.5 py-1 font-semibold cursor-pointer ${
-              standard === 'hadlock'
-                ? 'bg-white text-[#275248] shadow-2xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            Hadlock
-          </button>
+          {([
+            ['intergrowth_21st', 'INTERGROWTH-21st'],
+            ['hadlock', 'Hadlock'],
+            ['who_2017', 'WHO 2017'],
+          ] as const).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              aria-pressed={standard === id}
+              onClick={() => setStandard(id)}
+              className={`rounded-lg px-2.5 py-1 font-semibold cursor-pointer ${
+                standard === id ? 'bg-white text-[#275248] shadow-2xs' : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
         </div>
       </div>
 

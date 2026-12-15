@@ -2,6 +2,7 @@ from typing import Dict, List, Literal, Optional
 from pydantic import BaseModel, ConfigDict, Field
 
 GrowthStandard = Literal["intergrowth_21st", "hadlock"]
+GrowthReferenceStandard = Literal["intergrowth_21st", "hadlock", "who_2017"]
 BiometricMetric = Literal["crl", "bpd", "hc", "ac", "fl", "efw"]
 BiometricUnit = Literal["mm", "g"]
 PercentileClassification = Literal[
@@ -16,13 +17,13 @@ PercentileClassification = Literal[
 class GrowthReferenceItemResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
-    standard: GrowthStandard
+    standard: GrowthReferenceStandard
     metric: BiometricMetric
     ga_days: int
     unit: BiometricUnit
-    l_value: float
-    m_value: float
-    s_value: float
+    l_value: float | None = None
+    m_value: float | None = None
+    s_value: float | None = None
     p3: float
     p10: float
     p50: float
@@ -32,7 +33,7 @@ class GrowthReferenceItemResponse(BaseModel):
 
 
 class GrowthReferenceCurveResponse(BaseModel):
-    standard: GrowthStandard
+    standard: GrowthReferenceStandard
     metric: BiometricMetric
     unit: BiometricUnit
     version: str
@@ -40,20 +41,20 @@ class GrowthReferenceCurveResponse(BaseModel):
 
 
 class ZScoreEvaluateRequest(BaseModel):
-    standard: GrowthStandard = "intergrowth_21st"
+    standard: GrowthReferenceStandard = "intergrowth_21st"
     metric: BiometricMetric
     ga_days: int = Field(..., ge=14, le=310)
     value: float = Field(..., gt=0)
 
 
 class ZScoreEvaluateResponse(BaseModel):
-    standard: GrowthStandard
+    standard: GrowthReferenceStandard
     metric: BiometricMetric
     ga_days: int
     unit: BiometricUnit
     value: float
-    z_score: float
-    percentile: float
+    z_score: float | None
+    percentile: float | None
     classification: PercentileClassification
     reference: GrowthReferenceItemResponse
 

@@ -6,7 +6,7 @@ from pydantic import BaseModel, Field
 from app.schemas.growth_reference import (
     BiometricMetric,
     GrowthReferenceItemResponse,
-    GrowthStandard,
+    GrowthReferenceStandard,
 )
 
 
@@ -49,7 +49,7 @@ class TrajectoryResponse(BaseModel):
     pregnancy_profile_id: UUID
     patient_id: UUID
     metric: BiometricMetric
-    standard: GrowthStandard
+    standard: GrowthReferenceStandard
     unit: str
     lms_version: str
     measurements: List[TrajectoryPoint] = Field(default_factory=list)

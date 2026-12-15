@@ -23,6 +23,7 @@ layout-ex/
 
 # Personal notes (local only, never pushed to GitHub)
 personal_notes/
+/init-db/demo/local/
 
 # Playwright
 playwright-report/

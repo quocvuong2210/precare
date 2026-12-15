@@ -6,13 +6,15 @@ Pure-Python implementation (no SciPy/NumPy/ML dependencies inside `backend/`).
 
 import math
 import threading
+from statistics import NormalDist
 from typing import Dict, List, Optional, Tuple
 
 from sqlalchemy.orm import Session
 
 from app.models.growth_reference import GrowthReference
-from app.schemas.growth_reference import GrowthReferenceItemResponse
+from app.schemas.growth_reference import BiometricMetric, GrowthReferenceItemResponse, GrowthReferenceStandard
 from app.services.growth_reference_seeder import DEFAULT_VERSION
+from app.services.who_growth_reference import build_who_curve, estimate_who_percentile
 
 _SQRT_2 = math.sqrt(2.0)
 _CACHE_LOCK = threading.Lock()
@@ -29,8 +31,8 @@ def clear_reference_cache() -> None:
 
 def _load_cached_curve(
     db: Session,
-    standard: str,
-    metric: str,
+    standard: GrowthReferenceStandard,
+    metric: BiometricMetric,
     version: str,
 ) -> Tuple[List[GrowthReferenceItemResponse], Dict[int, GrowthReferenceItemResponse]]:
     key = (standard, metric, version)
@@ -40,18 +42,21 @@ def _load_cached_curve(
         if cached_list is not None and cached_map is not None:
             return cached_list, cached_map
 
-    rows = (
-        db.query(GrowthReference)
-        .filter(
-            GrowthReference.standard == standard,
-            GrowthReference.metric == metric,
-            GrowthReference.version == version,
-            GrowthReference.is_deleted.is_(False),
+    if standard == "who_2017":
+        items = build_who_curve(metric, version) if version == DEFAULT_VERSION else []
+    else:
+        rows = (
+            db.query(GrowthReference)
+            .filter(
+                GrowthReference.standard == standard,
+                GrowthReference.metric == metric,
+                GrowthReference.version == version,
+                GrowthReference.is_deleted.is_(False),
+            )
+            .order_by(GrowthReference.ga_days.asc())
+            .all()
         )
-        .order_by(GrowthReference.ga_days.asc())
-        .all()
-    )
-    items = [GrowthReferenceItemResponse.model_validate(r) for r in rows]
+        items = [GrowthReferenceItemResponse.model_validate(row) for row in rows]
     by_ga = {item.ga_days: item for item in items}
 
     if items:
@@ -115,8 +120,8 @@ def classify_percentile(percentile: float) -> str:
 
 def get_reference_point(
     db: Session,
-    standard: str,
-    metric: str,
+    standard: GrowthReferenceStandard,
+    metric: BiometricMetric,
     ga_days: int,
     version: str = DEFAULT_VERSION,
 ) -> Optional[GrowthReferenceItemResponse]:
@@ -127,8 +132,8 @@ def get_reference_point(
 
 def list_reference_curve(
     db: Session,
-    standard: str,
-    metric: str,
+    standard: GrowthReferenceStandard,
+    metric: BiometricMetric,
     min_ga_days: Optional[int] = None,
     max_ga_days: Optional[int] = None,
     version: str = DEFAULT_VERSION,
@@ -147,8 +152,8 @@ def list_reference_curve(
 
 def evaluate_biometric_zscore(
     db: Session,
-    standard: str,
-    metric: str,
+    standard: GrowthReferenceStandard,
+    metric: BiometricMetric,
     ga_days: int,
     value: float,
     version: str = DEFAULT_VERSION,
@@ -168,12 +173,19 @@ def evaluate_biometric_zscore(
     if ref is None:
         return None
 
-    z_score, percentile = calculate_zscore_and_percentile(
-        value=value,
-        l_val=float(ref.l_value),
-        m_val=float(ref.m_value),
-        s_val=float(ref.s_value),
-    )
+    if standard == "who_2017":
+        percentile = estimate_who_percentile(metric, ga_days, value)
+        z_score = None if percentile is None else round(NormalDist().inv_cdf(percentile / 100), 2)
+        if percentile is None:
+            classification = "below_p3" if value < ref.p3 else "above_p97"
+        else:
+            classification = classify_percentile(percentile)
+            percentile = round(percentile, 2)
+    else:
+        if ref.l_value is None or ref.m_value is None or ref.s_value is None:
+            return None
+        z_score, percentile = calculate_zscore_and_percentile(value, ref.l_value, ref.m_value, ref.s_value)
+        classification = classify_percentile(percentile)
     return {
         "standard": ref.standard,
         "metric": ref.metric,
@@ -182,7 +194,7 @@ def evaluate_biometric_zscore(
         "value": round(float(value), 4),
         "z_score": z_score,
         "percentile": percentile,
-        "classification": classify_percentile(percentile),
+        "classification": classification,
         "reference": ref,
     }
 

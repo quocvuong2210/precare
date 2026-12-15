@@ -592,27 +592,6 @@ export default function RecordsScreen({ navigation, route }: BottomTabScreenProp
 
           <Ionicons name="chevron-forward" size={18} color={theme.muted} />
         </Pressable>
-
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => rootNavigation?.navigate('PregnancyReport')}
-          style={({ pressed }) => [
-            styles.card,
-            styles.historyCard,
-            { backgroundColor: theme.surface, borderColor: theme.border },
-            pressed && styles.pressed,
-          ]}
-        >
-          <View style={[styles.iconBox, { backgroundColor: theme.tealSoft }]}>
-            <Ionicons name="download-outline" size={20} color={theme.tealText} />
-          </View>
-          <View style={styles.contactText}>
-            <Text style={[styles.cardTitle, fontStyle(15, { lineHeight: 21, min: 15 }), { color: theme.text }]}>
-              {isEn ? 'Export pregnancy report (PDF)' : 'Xuất báo cáo thai kỳ (PDF)'}
-            </Text>
-          </View>
-          <Ionicons name="chevron-forward" size={18} color={theme.muted} />
-        </Pressable>
       </ScrollView>
 
       <Modal

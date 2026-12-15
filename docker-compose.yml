@@ -15,10 +15,24 @@ services:
       - postgres_data:/var/lib/postgresql/data
       - ./init-db:/docker-entrypoint-initdb.d
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-precare}"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
       interval: 5s
       timeout: 5s
       retries: 5
+
+  pregnancy_seed:
+    image: postgres:16-alpine
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGHOST: db
+      PGDATABASE: ${POSTGRES_DB:-precare}
+      PGUSER: ${POSTGRES_USER:-postgres}
+      PGPASSWORD: ${POSTGRES_PASSWORD:-123456}
+    volumes:
+      - ./init-db/seed/trimester-two.sql:/seed/trimester-two.sql:ro
+    entrypoint: ["psql", "-X", "-v", "ON_ERROR_STOP=1", "-f", "/seed/trimester-two.sql"]
 
   redis:
     image: redis:7-alpine
@@ -89,6 +103,8 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      pregnancy_seed:
+        condition: service_completed_successfully
       redis:
         condition: service_healthy
       analysis_service:

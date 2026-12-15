@@ -11,7 +11,7 @@ const compiled = ts.transpileModule(file, {
 }).outputText;
 const context = { exports: {} };
 vm.runInNewContext(compiled, context);
-const { formatGrowthDifference, getClinicalResult, getGrowthDayAtPosition, getGrowthHorizon, getGrowthLineValue, getGrowthMeasurements, getGrowthPercentiles, getGrowthPosition, getGrowthViewport, getGrowthWarningLevel, getVerifiedTrajectoryDetails, pickPercentileAtVerticalPosition, selectGrowthReferences, splitGrowthReferences } = context.exports;
+const { formatGrowthDifference, getClinicalResult, getGrowthDayAtPosition, getGrowthHorizon, getGrowthLineValue, getGrowthMeasurementLevel, getGrowthMeasurements, getGrowthPercentiles, getGrowthPosition, getGrowthReviewLevel, getGrowthTimeline, getGrowthViewport, getSharedReferenceDays, getSharedReferenceWindow, getVerifiedTrajectoryDetails, indexGrowthReference, pickPercentileAtVerticalPosition, splitGrowthReferences } = context.exports;
 
 function checkup(id, date, gaDays, biometric) {
   return {
@@ -52,32 +52,22 @@ test('each metric uses verified checkups and keeps distinct measurements in the 
 });
 
 test('keeps one reference band across the week-22 boundary without filling missing days', () => {
-  const hadlock = curve('hadlock', [
-    point('hadlock', 142, 470, 641),
-    point('hadlock', 153, 580, 780),
-    point('hadlock', 154, 590, 795),
-    point('hadlock', 155, 600, 810),
-  ]);
   const intergrowth = curve('intergrowth_21st', [
+    point('hadlock', 142, 470, 641),
     point('intergrowth_21st', 154, 412, 560),
     { ...point('intergrowth_21st', 155, 420, 580), unit: 'mm' },
     point('intergrowth_21st', 157, 450, 580),
   ]);
-  const band = selectGrowthReferences('efw', [{ gaDays: 142 }, { gaDays: 154 }], intergrowth, hadlock);
-  assert.equal(band.get(154).p10, 590);
-  assert.equal(band.get(157), undefined);
-  assert.ok([...band.values()].every(({ standard }) => standard === 'hadlock'));
+  const band = indexGrowthReference('efw', intergrowth);
+  assert.equal(band.get(142), undefined);
+  assert.equal(band.get(154).p10, 412);
+  assert.equal(band.get(155), undefined);
+  assert.equal(band.get(156), undefined);
   assert.deepEqual(Array.from(splitGrowthReferences(band), (segment) => Array.from(segment, (point) => point.ga_days)), [
-    [142],
-    [153, 154, 155],
+    [154],
+    [157],
   ]);
-
-  const preferred = selectGrowthReferences('efw', [{ gaDays: 154 }], intergrowth, hadlock);
-  assert.equal(preferred.get(154).standard, 'intergrowth_21st');
-  assert.equal(preferred.get(155), undefined);
-  assert.equal(preferred.get(156), undefined);
-  assert.equal(preferred.get(157).standard, 'intergrowth_21st');
-  assert.equal(selectGrowthReferences('efw', [], null, null).size, 0);
+  assert.equal(indexGrowthReference('efw', null).size, 0);
 });
 
 test('includes both boundaries in the displayed reference range', () => {
@@ -124,14 +114,14 @@ test('reference horizon rolls forward by two weeks without changing when a scan 
   assert.deepEqual(Array.from(shown, (segment) => segment[0].ga_days), [234, 294]);
 });
 
-test('flags outside-band measurements and preserves the most serious saved warning', () => {
-  assert.equal(getGrowthWarningLevel('within'), 'green');
-  assert.equal(getGrowthWarningLevel('above'), 'yellow');
-  assert.equal(getGrowthWarningLevel('below', 'green'), 'yellow');
-  assert.equal(getGrowthWarningLevel('within', 'yellow'), 'yellow');
-  assert.equal(getGrowthWarningLevel('within', 'red'), 'red');
-  assert.equal(getGrowthWarningLevel('below', 'red'), 'red');
-  assert.equal(getGrowthWarningLevel(undefined), undefined);
+test('measurement color follows the reference range and clinical review preserves the saved warning', () => {
+  assert.equal(getGrowthMeasurementLevel('within'), 'green');
+  assert.equal(getGrowthMeasurementLevel('above'), 'red');
+  assert.equal(getGrowthMeasurementLevel('below'), 'yellow');
+  assert.equal(getGrowthMeasurementLevel(undefined), undefined);
+  assert.equal(getGrowthReviewLevel('green'), undefined);
+  assert.equal(getGrowthReviewLevel('yellow'), 'yellow');
+  assert.equal(getGrowthReviewLevel('red', true), 'red');
 });
 
 test('zoom keeps the selected age visible, respects chart edges, and resets to the full range', () => {
@@ -149,6 +139,37 @@ test('zoom keeps the selected age visible, respects chart edges, and resets to t
   assert.deepEqual(viewport(224, 32), [221, 227]);
   assert.deepEqual(viewport(149, 32, 146, 158), [148, 151]);
   assert.deepEqual(viewport(286, 32), [280, 286]);
+});
+
+test('the five bands share the continuous reference window, with earlier scans still selectable', () => {
+  const visits = [{ gaDays: 112 }, { gaDays: 140 }, { gaDays: 161 }];
+  const { startDay, endDay, throughGaDays } = getGrowthTimeline(182, visits);
+  assert.deepEqual([startDay, endDay, throughGaDays], [98, 196, 196]);
+
+  const referenceCurve = (firstDay) =>
+    new Map(Array.from({ length: 201 - firstDay }, (_, index) => {
+      const day = firstDay + index;
+      return [day, point('intergrowth_21st', day, 500, 700)];
+    }));
+  const curves = [referenceCurve(154), ...Array.from({ length: 4 }, () => referenceCurve(98))];
+  const shared = getSharedReferenceDays(curves);
+  assert.equal(shared.has(153), false);
+  const comparison = getSharedReferenceWindow(shared, 161, throughGaDays);
+  assert.deepEqual([comparison.startDay, comparison.endDay], [154, 196]);
+  const zoomed = getGrowthViewport(comparison.startDay, comparison.endDay, 161, 2);
+  assert.deepEqual([zoomed.startDay, zoomed.endDay], [154, 175]);
+  assert.equal(getSharedReferenceWindow(shared, 140, throughGaDays), undefined);
+
+  curves[2].set(165, point('hadlock', 165, 500, 700));
+  const sharedWithGap = getSharedReferenceDays(curves);
+  assert.equal(sharedWithGap.has(165), false);
+  const untilGap = getSharedReferenceWindow(sharedWithGap, 161, throughGaDays);
+  assert.deepEqual([untilGap.startDay, untilGap.endDay], [154, 164]);
+});
+
+test('the shared time axis preserves measurements outside the usual chart range', () => {
+  const timeline = getGrowthTimeline(154, [{ gaDays: 91 }, { gaDays: 173 }]);
+  assert.deepEqual([timeline.startDay, timeline.endDay, timeline.throughGaDays], [91, 173, 168]);
 });
 
 test('a chart touch uses only the horizontal position and snaps to an exact gestational day', () => {
@@ -196,14 +217,18 @@ test('trajectory trend requires both verified visits and an unchanged LMS standa
 
   const joined = getVerifiedTrajectoryDetails(trajectory, later, [earlier, later], references);
   assert.equal(joined.percentile, 38);
+  assert.equal(joined.previousPercentile, 63);
   assert.equal(joined.deltaPercentile, -25);
   assert.equal(joined.deltaValue, 445);
   assert.equal(joined.dropAlert, true);
-  assert.equal(getGrowthWarningLevel('within', 'green', joined.dropAlert), 'yellow');
-  assert.equal(getGrowthWarningLevel('within', 'red', joined.dropAlert), 'red');
+  const position = getGrowthPosition(later.value, references.get(later.gaDays));
+  assert.equal(getGrowthMeasurementLevel(position), 'green');
+  assert.equal(getGrowthReviewLevel('green', joined.dropAlert), 'yellow');
+  assert.equal(getGrowthReviewLevel('red', joined.dropAlert), 'red');
 
   const pendingPredecessor = getVerifiedTrajectoryDetails(trajectory, later, [later], references);
   assert.equal(pendingPredecessor.percentile, 38);
+  assert.equal(pendingPredecessor.previousPercentile, null);
   assert.equal(pendingPredecessor.deltaPercentile, null);
   assert.equal(pendingPredecessor.dropAlert, false);
   assert.equal(getVerifiedTrajectoryDetails(trajectory, { ...later, value: 1600 }, [earlier, later], references), undefined);

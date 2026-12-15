@@ -1,16 +1,14 @@
-import React, { useEffect, useId, useMemo, useState } from 'react';
+import React, { useId, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle, ClipPath, Defs, Line, Polygon, Polyline, Rect, Text as SvgText } from 'react-native-svg';
 import { useAppSettings } from '../context/AppSettingsContext';
-import type { ClinicalRuleResult, GrowthReferencePoint, GrowthUnit } from '../services/api';
+import type { GrowthReferencePoint, GrowthUnit } from '../services/api';
 import {
   formatGrowthAge,
   formatGrowthValue,
-  getClinicalResult,
   getGrowthLineValue,
+  getGrowthMeasurementLevel,
   getGrowthPosition,
-  getGrowthViewport,
-  getGrowthWarningLevel,
   MAX_GROWTH_ZOOM,
   MIN_GROWTH_VIEW_DAYS,
   splitGrowthReferences,
@@ -22,9 +20,11 @@ type Props = {
   measurements: GrowthMeasurement[];
   references?: ReadonlyMap<number, GrowthReferencePoint>;
   throughGaDays: number;
-  clinicalResults: readonly ClinicalRuleResult[];
-  dropCheckups: ReadonlySet<string>;
+  viewport: { startDay: number; endDay: number };
+  zoom: number;
+  onZoomChange: (zoom: number) => void;
   selectedId: string;
+  selectedGaDays: number;
   onSelect: (id: string) => void;
 };
 
@@ -39,23 +39,20 @@ const EMPTY_REFERENCES: ReadonlyMap<number, GrowthReferencePoint> = new Map();
 export default function FetalGrowthChart({
   unit,
   measurements,
-  references = EMPTY_REFERENCES,
+  references,
   throughGaDays,
-  clinicalResults,
-  dropCheckups,
+  viewport,
+  zoom,
+  onZoomChange,
   selectedId,
+  selectedGaDays,
   onSelect,
 }: Props) {
   const { preferences, theme, scaleText, fontStyle } = useAppSettings();
   const { language, darkMode } = preferences;
   const isEn = language === 'en';
   const [width, setWidth] = useState(0);
-  const [zoom, setZoom] = useState(1);
-  const [zoomFocusDay, setZoomFocusDay] = useState<number | null>(null);
-
-  useEffect(() => {
-    setZoomFocusDay(null);
-  }, [selectedId]);
+  const referencePoints = references ?? EMPTY_REFERENCES;
 
   const plotClipId = `growthPlot${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
   const tickSize = scaleText(11, { max: 13 });
@@ -64,18 +61,11 @@ export default function FetalGrowthChart({
   const bandStroke = darkMode ? 'rgba(74, 222, 128, 0.35)' : '#86EFAC';
 
   const allSegments = useMemo(
-    () => splitGrowthReferences(references, throughGaDays),
-    [references, throughGaDays],
+    () => splitGrowthReferences(referencePoints, throughGaDays),
+    [referencePoints, throughGaDays],
   );
 
-  const firstReferenceDay = allSegments[0]?.[0]?.ga_days;
-  const lastReferenceDay = allSegments[allSegments.length - 1]?.at(-1)?.ga_days;
-  const firstDay = measurements.reduce((min, point) => Math.min(min, point.gaDays), firstReferenceDay ?? Infinity);
-  const latestDays = measurements.reduce((max, point) => Math.max(max, point.gaDays), lastReferenceDay ?? 0);
-  const lastDay = Math.max(firstDay + MIN_GROWTH_VIEW_DAYS, latestDays);
-  const selectedMeasurement = measurements.find((point) => point.id === selectedId);
-  const focusDay = zoomFocusDay ?? selectedMeasurement?.gaDays ?? latestDays;
-  const { startDay: minDays, endDay: maxDays } = getGrowthViewport(firstDay, lastDay, focusDay, zoom);
+  const { startDay: minDays, endDay: maxDays } = viewport;
   const span = maxDays - minDays;
   const plotWidth = width - AXIS_LEFT - AXIS_RIGHT;
 
@@ -118,19 +108,15 @@ export default function FetalGrowthChart({
     dayTicks.push(gaDays);
   }
 
+  const markerColors = {
+    green: valueColor,
+    yellow: darkMode ? '#FCD34D' : '#D97706',
+    red: darkMode ? '#FCA5A5' : '#DC2626',
+  };
   const dots = measurements.map((point) => {
-    const range = point.gaDays <= throughGaDays ? references.get(point.gaDays) : undefined;
-    const position = range && getGrowthPosition(point.value, range);
-    const level = getGrowthWarningLevel(
-      position,
-      getClinicalResult(clinicalResults, point)?.warning_level,
-      Boolean(range && dropCheckups.has(point.id)),
-    );
-    const color = level === 'red'
-      ? (darkMode ? '#FCA5A5' : '#DC2626')
-      : level === 'yellow'
-        ? (darkMode ? '#FCD34D' : '#D97706')
-        : valueColor;
+    const range = point.gaDays <= throughGaDays ? referencePoints.get(point.gaDays) : undefined;
+    const level = getGrowthMeasurementLevel(range && getGrowthPosition(point.value, range));
+    const color = level ? markerColors[level] : theme.muted;
     return { point, cx: x(point.gaDays), cy: y(point.value), color };
   });
 
@@ -146,10 +132,7 @@ export default function FetalGrowthChart({
             accessibilityRole="button"
             accessibilityLabel={isEn ? 'Zoom out' : 'Thu nhỏ biểu đồ'}
             disabled={zoom === 1}
-            onPress={() => {
-              setZoomFocusDay(selectedMeasurement?.gaDays ?? null);
-              setZoom((current) => Math.max(1, current * 0.5));
-            }}
+            onPress={() => onZoomChange(Math.max(1, zoom * 0.5))}
             style={[styles.zoomButton, { opacity: zoom === 1 ? 0.35 : 1 }]}
           >
             <Text style={[fontStyle(18, { min: 16, max: 20 }), styles.zoomSymbol, { color: theme.text }]}>−</Text>
@@ -161,10 +144,7 @@ export default function FetalGrowthChart({
             accessibilityRole="button"
             accessibilityLabel={isEn ? 'Zoom in' : 'Phóng to biểu đồ'}
             disabled={zoomInDisabled}
-            onPress={() => {
-              setZoomFocusDay(selectedMeasurement?.gaDays ?? null);
-              setZoom((current) => Math.min(MAX_GROWTH_ZOOM, current * 2));
-            }}
+            onPress={() => onZoomChange(Math.min(MAX_GROWTH_ZOOM, zoom * 2))}
             style={[styles.zoomButton, { opacity: zoomInDisabled ? 0.35 : 1 }]}
           >
             <Text style={[fontStyle(18, { min: 16, max: 20 }), styles.zoomSymbol, { color: theme.text }]}>+</Text>
@@ -240,6 +220,17 @@ export default function FetalGrowthChart({
                     {showDayTicks ? `${Math.floor(gaDays / 7)}+${gaDays % 7}` : gaDays / 7}
                   </SvgText>
                 ))}
+                {inViewport(selectedGaDays) && (
+                  <Line
+                    x1={x(selectedGaDays)}
+                    x2={x(selectedGaDays)}
+                    y1={PLOT_TOP}
+                    y2={plotBottom}
+                    stroke={theme.muted}
+                    strokeOpacity={0.55}
+                    strokeDasharray="3 4"
+                  />
+                )}
                 {dots.length > 1 && (
                   <Polyline
                     points={dots.map(({ cx, cy }) => `${cx},${cy}`).join(' ')}
@@ -282,10 +273,7 @@ export default function FetalGrowthChart({
                 accessibilityRole="button"
                 accessibilityLabel={`${formatGrowthAge(point.gaDays, isEn)}, ${formatGrowthValue(point.value, isEn)} ${unit}`}
                 accessibilityState={{ selected: point.id === selectedId }}
-                onPress={() => {
-                  setZoomFocusDay(null);
-                  onSelect(point.id);
-                }}
+                onPress={() => onSelect(point.id)}
                 style={[
                   styles.pointTarget,
                   { left: cx - POINT_TARGET / 2, top: cy - POINT_TARGET / 2 },
