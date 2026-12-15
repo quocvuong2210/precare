@@ -23,6 +23,7 @@ import {
 import { ConsultationHandoffHistory } from '../components/ConsultationHandoffHistory';
 import { useConsultationSocket } from '../context/ConsultationSocketContext';
 import { useNotify } from '../context/NotificationContext';
+import { useSettings } from '../context/SettingsContext';
 import { consultationApi } from '../services/consultation.service';
 import type {
   ConsultationMessageResponse,
@@ -62,7 +63,7 @@ function createClientMsgId(): string {
   return `msg-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
 }
 
-function formatShortTime(isoDate: string): string {
+function formatShortTime(isoDate: string, locale: string): string {
   const parsed = new Date(isoDate);
   if (Number.isNaN(parsed.getTime())) return '';
   const now = new Date();
@@ -72,24 +73,30 @@ function formatShortTime(isoDate: string): string {
     parsed.getFullYear() === now.getFullYear();
 
   if (isToday) {
-    return parsed.toLocaleTimeString('vi-VN', {
+    return parsed.toLocaleTimeString(locale, {
       hour: '2-digit',
       minute: '2-digit',
     });
   }
-  return parsed.toLocaleDateString('vi-VN', {
+  return parsed.toLocaleDateString(locale, {
     day: '2-digit',
     month: '2-digit',
   });
 }
 
-function formatMessageTime(isoDate: string): string {
+function formatMessageTime(isoDate: string, locale: string): string {
   const parsed = new Date(isoDate);
   if (Number.isNaN(parsed.getTime())) return '';
-  return parsed.toLocaleTimeString('vi-VN', {
+  return parsed.toLocaleTimeString(locale, {
     hour: '2-digit',
     minute: '2-digit',
   });
+}
+
+function localizeMessagePreview(preview: string | null, isEn: boolean): string | null {
+  if (isEn && preview === '[Hình ảnh]') return '[Image]';
+  if (isEn && preview === '[Chỉ số siêu âm]') return '[Ultrasound measurements]';
+  return preview;
 }
 
 function sortMessagesAsc(
@@ -100,36 +107,36 @@ function sortMessagesAsc(
   );
 }
 
-function getStatusBadge(status: ConsultationThreadStatus): {
+function getStatusBadge(status: ConsultationThreadStatus, isEn: boolean): {
   label: string;
   className: string;
 } {
   switch (status) {
     case 'waiting':
       return {
-        label: 'Chờ tiếp nhận',
+        label: (isEn ? "Waiting" : "Chờ tiếp nhận"),
         className: 'bg-amber-50 text-amber-700 border-amber-200',
       };
     case 'active':
       return {
-        label: 'Đang tư vấn',
+        label: (isEn ? "In consultation" : "Đang tư vấn"),
         className: 'bg-teal-50 text-teal-700 border-teal-200',
       };
     case 'closed':
       return {
-        label: 'Đã đóng',
+        label: (isEn ? "Closed" : "Đã đóng"),
         className: 'bg-slate-100 text-slate-600 border-slate-200',
       };
   }
 }
 
-function PriorityBadge({ priority }: { priority: ConsultationPriority }) {
+function PriorityBadge({ priority, isEn }: { priority: ConsultationPriority; isEn: boolean }) {
   if (!priority) return null;
   const high = priority === 2;
   const colors = high ? 'bg-rose-50 text-rose-800 border-rose-200' : 'bg-amber-50 text-amber-800 border-amber-200';
   return (
     <span className={`inline-flex shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-semibold ${colors}`}>
-      {high ? 'Ưu tiên cao' : 'Ưu tiên'}
+      {high ? (isEn ? "High priority" : "Ưu tiên cao") : (isEn ? "Priority" : "Ưu tiên")}
     </span>
   );
 }
@@ -145,6 +152,9 @@ export const Consultations: React.FC = () => {
     refreshCounts,
   } = useConsultationSocket();
   const { notify } = useNotify();
+  const { preferences } = useSettings();
+  const isEn = preferences.language === 'en';
+  const locale = isEn ? 'en-US' : 'vi-VN';
 
   const currentDoctor = useMemo(() => getCurrentDoctor(), []);
   const currentDoctorId = currentDoctor?.id ?? null;
@@ -230,14 +240,14 @@ export const Consultations: React.FC = () => {
         }
       } catch {
         if (seq !== loadThreadsSeqRef.current) return;
-        notify.error('Không thể tải danh sách tư vấn.');
+        notify.error((isEn ? "Unable to load consultations." : "Không thể tải danh sách tư vấn."));
       } finally {
         if (seq === loadThreadsSeqRef.current) {
           setIsLoadingThreads(false);
         }
       }
     },
-    [notify]
+    [isEn, notify]
   );
 
   // Initial load of mine count when starting on queue or vice versa
@@ -368,7 +378,7 @@ export const Consultations: React.FC = () => {
       })
       .catch(() => {
         if (!cancelled) {
-          notify.error('Không thể tải lịch sử tin nhắn.');
+          notify.error((isEn ? "Unable to load message history." : "Không thể tải lịch sử tin nhắn."));
         }
       })
       .finally(() => {
@@ -380,7 +390,7 @@ export const Consultations: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [selectedThread?.id, selectedThread?.assigned_doctor_id, selectedThread?.status, currentDoctorId, notify]);
+  }, [selectedThread?.id, selectedThread?.assigned_doctor_id, selectedThread?.status, currentDoctorId, isEn, notify]);
 
   // Auto-scroll to bottom on new messages
   useEffect(() => {
@@ -565,7 +575,7 @@ export const Consultations: React.FC = () => {
             pendingClientIdsRef.current.delete(client_msg_id);
             setMessages((prev) => prev.filter((m) => m.id !== client_msg_id));
           }
-          notify.error(message || 'Gửi tin nhắn thất bại.');
+          notify.error(isEn ? 'Unable to send the message.' : message || 'Gửi tin nhắn thất bại.');
           break;
         }
 
@@ -579,7 +589,7 @@ export const Consultations: React.FC = () => {
       remoteTypingTimersRef.current.forEach((timer) => clearTimeout(timer));
       remoteTypingTimersRef.current.clear();
     };
-  }, [notify, refreshCounts, sendMarkRead, subscribeEvents]);
+  }, [isEn, notify, refreshCounts, sendMarkRead, subscribeEvents]);
 
   const handleLoadOlderMessages = async () => {
     if (!selectedThread || isLoadingOlder || messages.length === 0) return;
@@ -598,7 +608,7 @@ export const Consultations: React.FC = () => {
       });
       setHasMoreMessages(res.has_more);
     } catch {
-      notify.error('Không thể tải thêm tin nhắn cũ.');
+      notify.error((isEn ? "Unable to load older messages." : "Không thể tải thêm tin nhắn cũ."));
     } finally {
       setIsLoadingOlder(false);
     }
@@ -613,9 +623,9 @@ export const Consultations: React.FC = () => {
       setActiveScope('mine');
       await loadThreads('mine', debouncedSearch);
       await refreshCounts();
-      notify.success('Đã tiếp nhận ca tư vấn.');
+      notify.success((isEn ? "Consultation accepted." : "Đã tiếp nhận ca tư vấn."));
     } catch {
-      notify.error('Không thể nhận ca tư vấn này.');
+      notify.error((isEn ? "Unable to accept this consultation." : "Không thể nhận ca tư vấn này."));
     } finally {
       setIsActionLoading(false);
     }
@@ -630,9 +640,9 @@ export const Consultations: React.FC = () => {
       setDraftText('');
       await loadThreads(activeScope, debouncedSearch);
       await refreshCounts();
-      notify.info('Đã trả ca tư vấn về hàng đợi chung.');
+      notify.info((isEn ? "Consultation returned to the shared queue." : "Đã trả ca tư vấn về hàng đợi chung."));
     } catch {
-      notify.error('Không thể trả ca tư vấn về hàng đợi.');
+      notify.error((isEn ? "Unable to return the consultation to the queue." : "Không thể trả ca tư vấn về hàng đợi."));
     } finally {
       setIsActionLoading(false);
     }
@@ -646,9 +656,9 @@ export const Consultations: React.FC = () => {
       setSelectedThread(updated);
       await loadThreads(activeScope, debouncedSearch);
       await refreshCounts();
-      notify.success('Đã đóng ca tư vấn.');
+      notify.success((isEn ? "Consultation closed." : "Đã đóng ca tư vấn."));
     } catch {
-      notify.error('Không thể đóng ca tư vấn.');
+      notify.error((isEn ? "Unable to close the consultation." : "Không thể đóng ca tư vấn."));
     } finally {
       setIsActionLoading(false);
     }
@@ -693,7 +703,7 @@ export const Consultations: React.FC = () => {
       thread_id: threadId,
       sender_id: currentDoctorId ?? '',
       sender_role: 'doctor',
-      sender_name: currentDoctor?.full_name ?? 'Bác sĩ',
+      sender_name: currentDoctor?.full_name ?? (isEn ? "Doctor" : "Bác sĩ"),
       message_type: 'text',
       content: trimmed,
       attachment_object_key: null,
@@ -735,7 +745,7 @@ export const Consultations: React.FC = () => {
         pendingClientIdsRef.current.delete(clientMsgId);
         setMessages((prev) => prev.filter((m) => m.id !== clientMsgId));
         setDraftText(trimmed);
-        notify.error('Gửi tin nhắn thất bại. Vui lòng thử lại.');
+        notify.error((isEn ? "Unable to send the message. Try again." : "Gửi tin nhắn thất bại. Vui lòng thử lại."));
       } finally {
         setIsSending(false);
       }
@@ -760,7 +770,7 @@ export const Consultations: React.FC = () => {
         thread_id: threadId,
         sender_id: currentDoctorId ?? '',
         sender_role: 'doctor',
-        sender_name: currentDoctor?.full_name ?? 'Bác sĩ',
+        sender_name: currentDoctor?.full_name ?? (isEn ? "Doctor" : "Bác sĩ"),
         message_type: 'image',
         content: null,
         attachment_object_key: uploaded.attachment_object_key,
@@ -797,7 +807,7 @@ export const Consultations: React.FC = () => {
         });
       }
     } catch {
-      notify.error('Tải ảnh lên thất bại.');
+      notify.error((isEn ? "Unable to upload the image." : "Tải ảnh lên thất bại."));
     } finally {
       setIsUploadingImage(false);
     }
@@ -806,8 +816,7 @@ export const Consultations: React.FC = () => {
   const isAssignedToMe =
     Boolean(selectedThread) &&
     selectedThread?.status === 'active' &&
-    (currentDoctorId === null ||
-      selectedThread.assigned_doctor_id === currentDoctorId);
+    currentDoctorId !== null && selectedThread.assigned_doctor_id === currentDoctorId;
 
   const isPatientTyping = selectedThread
     ? Boolean(typingByThread[selectedThread.id])
@@ -870,7 +879,7 @@ export const Consultations: React.FC = () => {
             >
               <img
                 src={msg.attachment_url}
-                alt="Đính kèm tư vấn"
+                alt={isEn ? "Consultation attachment" : "Đính kèm tư vấn"}
                 className="max-h-64 w-auto object-cover rounded-xl group-hover:opacity-95 transition-opacity"
               />
             </button>
@@ -897,12 +906,12 @@ export const Consultations: React.FC = () => {
         )}
 
         <div className="flex items-center gap-1 mt-1 px-1 text-[10px] text-slate-400">
-          {historical && <span className="font-medium">{msg.sender_name || (isDoctor ? 'Bác sĩ' : 'Thai phụ')}</span>}
-          {historical && <span>{new Date(msg.created_at).toLocaleDateString('vi-VN')}</span>}
-          <span>{formatMessageTime(msg.created_at)}</span>
+          {historical && <span className="font-medium">{msg.sender_name || (isDoctor ? (isEn ? "Doctor" : "Bác sĩ") : (isEn ? "Patient" : "Thai phụ"))}</span>}
+          {historical && <span>{new Date(msg.created_at).toLocaleDateString(locale)}</span>}
+          <span>{formatMessageTime(msg.created_at, locale)}</span>
           {isDoctor && !historical && (
             <span
-              title={msg.is_read ? 'Thai phụ đã xem' : 'Đã gửi'}
+              title={msg.is_read ? (isEn ? "Read by patient" : "Thai phụ đã xem") : (isEn ? "Sent" : "Đã gửi")}
             >
               {msg.is_read ? (
                 <CheckCheck className="w-3 h-3 text-teal-600" />
@@ -933,7 +942,7 @@ export const Consultations: React.FC = () => {
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                <span>Của tôi</span>
+                <span>{isEn ? "Mine" : "Của tôi"}</span>
                 <span
                   className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold ${
                     activeScope === 'mine'
@@ -954,7 +963,7 @@ export const Consultations: React.FC = () => {
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                <span>Hàng đợi chung</span>
+                <span>{isEn ? "Shared queue" : "Hàng đợi chung"}</span>
                 <span
                   className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold ${
                     liveQueueCount > 0
@@ -970,8 +979,8 @@ export const Consultations: React.FC = () => {
             <span
               title={
                 isConnected
-                  ? 'Kết nối realtime đang hoạt động'
-                  : 'Đang mất kết nối realtime'
+                  ? (isEn ? "Connected to live updates" : "Kết nối realtime đang hoạt động")
+                  : (isEn ? "Disconnected from live updates" : "Đang mất kết nối realtime")
               }
               className={`w-8 h-8 rounded-xl border flex items-center justify-center shrink-0 ${
                 isConnected
@@ -994,7 +1003,7 @@ export const Consultations: React.FC = () => {
                 type="text"
                 value={searchInput}
                 onChange={(e) => setSearchInput(e.target.value)}
-                placeholder="Tìm theo tên thai phụ..."
+                placeholder={isEn ? "Search by patient name..." : "Tìm theo tên thai phụ..."}
                 className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#4D7D74]/25 focus:border-[#4D7D74] focus:bg-white transition-all"
               />
             </div>
@@ -1006,21 +1015,21 @@ export const Consultations: React.FC = () => {
           {isLoadingThreads ? (
             <div className="p-10 flex flex-col items-center justify-center gap-2 text-slate-400">
               <Loader2 className="w-5 h-5 animate-spin" />
-              <span className="text-xs">Đang tải danh sách...</span>
+              <span className="text-xs">{isEn ? "Loading consultations..." : "Đang tải danh sách..."}</span>
             </div>
           ) : threads.length === 0 ? (
             <div className="p-10 text-center space-y-2">
               <MessageSquare className="w-8 h-8 text-slate-300 mx-auto" />
               <p className="text-xs font-semibold text-slate-600">
                 {activeScope === 'queue'
-                  ? 'Hàng đợi chung đang trống'
-                  : 'Chưa có cuộc tư vấn nào'}
+                  ? (isEn ? "The shared queue is empty" : "Hàng đợi chung đang trống")
+                  : (isEn ? "No consultations yet" : "Chưa có cuộc tư vấn nào")}
               </p>
             </div>
           ) : (
             threads.map((thread) => {
               const isSelected = selectedThread?.id === thread.id;
-              const statusBadge = getStatusBadge(thread.status);
+              const statusBadge = getStatusBadge(thread.status, isEn);
               return (
                 <button
                   key={thread.id}
@@ -1036,7 +1045,7 @@ export const Consultations: React.FC = () => {
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-1.5">
                         <span className="text-sm font-bold text-slate-800 truncate">
-                          {thread.patient_name || 'Thai phụ'}
+                          {thread.patient_name || (isEn ? "Patient" : "Thai phụ")}
                         </span>
                         {thread.current_ga_days !== null && (
                           <span className="px-1.5 py-0.5 rounded-md bg-slate-100 text-[10px] font-bold text-slate-700 shrink-0">
@@ -1048,7 +1057,7 @@ export const Consultations: React.FC = () => {
 
                     <div className="flex items-center gap-1.5 shrink-0">
                       <span className="text-[11px] text-slate-400">
-                        {formatShortTime(thread.last_message_at)}
+                        {formatShortTime(thread.last_message_at, locale)}
                       </span>
                       {thread.status === 'active' && thread.doctor_unread_count > 0 && (
                         <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-500 text-white min-w-[18px] text-center">
@@ -1062,8 +1071,8 @@ export const Consultations: React.FC = () => {
 
                   <p className="text-xs text-slate-500 truncate">
                     {thread.status === 'waiting'
-                      ? 'Nội dung hiển thị sau khi nhận ca'
-                      : thread.last_message_preview || thread.subject || 'Chưa có tin nhắn'}
+                      ? (isEn ? "Accept the case to view its details" : "Nội dung hiển thị sau khi nhận ca")
+                      : localizeMessagePreview(thread.last_message_preview, isEn) || thread.subject || (isEn ? "No messages yet" : "Chưa có tin nhắn")}
                   </p>
 
                   <div className="flex items-center justify-between gap-2 pt-0.5">
@@ -1073,7 +1082,7 @@ export const Consultations: React.FC = () => {
                       >
                         {statusBadge.label}
                       </span>
-                      <PriorityBadge priority={thread.priority} />
+                      <PriorityBadge isEn={isEn} priority={thread.priority} />
                     </div>
                     {thread.assigned_doctor_name &&
                       thread.status === 'active' && (
@@ -1098,11 +1107,10 @@ export const Consultations: React.FC = () => {
             </div>
             <div>
               <h2 className="text-base font-bold text-slate-800">
-                Chọn một ca tư vấn
+                {isEn ? "Select a consultation" : "Chọn một ca tư vấn"}
               </h2>
               <p className="text-xs text-slate-500 mt-1 max-w-sm">
-                Chọn cuộc trò chuyện ở danh sách bên trái hoặc nhận ca mới từ
-                Hàng đợi chung để bắt đầu tư vấn cho thai phụ.
+                {isEn ? "Select a conversation from the list or accept a new case from the shared queue." : "Chọn cuộc trò chuyện ở danh sách bên trái hoặc nhận ca mới từ\n                Hàng đợi chung để bắt đầu tư vấn cho thai phụ."}
               </p>
             </div>
           </div>
@@ -1113,7 +1121,7 @@ export const Consultations: React.FC = () => {
               <div className="min-w-0">
                 <div className="flex items-center gap-2 flex-wrap">
                   <h2 className="text-base font-bold text-slate-800 truncate">
-                    {selectedThread.patient_name || 'Thai phụ'}
+                    {selectedThread.patient_name || (isEn ? "Patient" : "Thai phụ")}
                   </h2>
                   {selectedThread.current_ga_days !== null && (
                     <span className="px-2 py-0.5 rounded-full bg-teal-50 border border-teal-200 text-xs font-bold text-teal-800">
@@ -1121,7 +1129,7 @@ export const Consultations: React.FC = () => {
                     </span>
                   )}
                   {(() => {
-                    const badge = getStatusBadge(selectedThread.status);
+                    const badge = getStatusBadge(selectedThread.status, isEn);
                     return (
                       <span
                         className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${badge.className}`}
@@ -1130,11 +1138,11 @@ export const Consultations: React.FC = () => {
                       </span>
                     );
                   })()}
-                  <PriorityBadge priority={selectedThread.priority} />
+                  <PriorityBadge isEn={isEn} priority={selectedThread.priority} />
                 </div>
                 {selectedThread.subject && (
                   <p className="text-xs text-slate-500 mt-0.5 truncate">
-                    Chủ đề: {selectedThread.subject}
+                    {isEn ? 'Subject' : 'Chủ đề'}: {selectedThread.subject}
                   </p>
                 )}
               </div>
@@ -1152,7 +1160,7 @@ export const Consultations: React.FC = () => {
                     ) : (
                       <UserCheck className="w-3.5 h-3.5" />
                     )}
-                    <span>Nhận tư vấn</span>
+                    <span>{isEn ? "Accept consultation" : "Nhận tư vấn"}</span>
                   </button>
                 )}
 
@@ -1164,7 +1172,7 @@ export const Consultations: React.FC = () => {
                     className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50"
                   >
                     <ArrowLeftRight className="w-3.5 h-3.5" />
-                    <span>Trả về hàng đợi</span>
+                    <span>{isEn ? "Return to queue" : "Trả về hàng đợi"}</span>
                   </button>
                 )}
 
@@ -1177,13 +1185,13 @@ export const Consultations: React.FC = () => {
                     className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50"
                   >
                     <CheckCircle2 className="w-3.5 h-3.5" />
-                    <span>Đóng ca</span>
+                    <span>{isEn ? "Close case" : "Đóng ca"}</span>
                   </button>
                 )}
               </div>
             </header>
             <p className="px-5 py-2.5 text-sm text-slate-700 bg-slate-50 border-b border-slate-200/80">
-              Chat dùng để tư vấn và giải thích chỉ số. Chat không chẩn đoán, kê đơn hay thay thế cấp cứu.
+              {isEn ? "Use chat for consultation and to explain results. It does not provide diagnoses, prescriptions, or emergency care." : "Chat dùng để tư vấn và giải thích chỉ số. Chat không chẩn đoán, kê đơn hay thay thế cấp cứu."}
             </p>
 
             {selectedThread.status === 'active' &&
@@ -1207,7 +1215,7 @@ export const Consultations: React.FC = () => {
                     disabled={isLoadingOlder}
                     className="px-3 py-1.5 rounded-full bg-white border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer disabled:opacity-50"
                   >
-                    {isLoadingOlder ? 'Đang tải...' : 'Tải tin nhắn cũ hơn'}
+                    {isLoadingOlder ? (isEn ? "Loading..." : "Đang tải...") : (isEn ? "Load older messages" : "Tải tin nhắn cũ hơn")}
                   </button>
                 </div>
               )}
@@ -1215,13 +1223,13 @@ export const Consultations: React.FC = () => {
               {isLoadingMessages ? (
                 <div className="py-12 flex flex-col items-center justify-center gap-2 text-slate-400">
                   <Loader2 className="w-5 h-5 animate-spin" />
-                  <span className="text-xs">Đang tải hội thoại...</span>
+                  <span className="text-xs">{isEn ? "Loading conversation..." : "Đang tải hội thoại..."}</span>
                 </div>
               ) : messages.length === 0 ? (
                 <div className="py-12 text-center text-xs text-slate-400">
                   {selectedThread.status === 'waiting'
-                    ? 'Nhận ca để xem nội dung tư vấn.'
-                    : 'Chưa có tin nhắn nào trong ca tư vấn này.'}
+                    ? (isEn ? "Accept this case to read the conversation." : "Nhận ca để xem nội dung tư vấn.")
+                    : (isEn ? "No messages in this consultation yet." : "Chưa có tin nhắn nào trong ca tư vấn này.")}
                 </div>
               ) : (
                 messages.map((msg) => renderMessage(msg))
@@ -1234,7 +1242,7 @@ export const Consultations: React.FC = () => {
                     <span className="w-1.5 h-1.5 rounded-full bg-slate-400 animate-bounce [animation-delay:150ms]" />
                     <span className="w-1.5 h-1.5 rounded-full bg-slate-400 animate-bounce [animation-delay:300ms]" />
                     <span className="ml-1 text-[11px]">
-                      Thai phụ đang nhập...
+                      {isEn ? "Patient is typing..." : "Thai phụ đang nhập..."}
                     </span>
                   </span>
                 </div>
@@ -1248,7 +1256,7 @@ export const Consultations: React.FC = () => {
               {selectedThread.status === 'waiting' ? (
                 <div className="rounded-xl bg-amber-50 border border-amber-200 px-4 py-3 flex items-center justify-between gap-3">
                   <span className="text-xs font-semibold text-amber-800">
-                    Nhận tư vấn để bắt đầu trả lời thai phụ
+                    {isEn ? "Accept this consultation to reply to the patient" : "Nhận tư vấn để bắt đầu trả lời thai phụ"}
                   </span>
                   <button
                     type="button"
@@ -1256,12 +1264,12 @@ export const Consultations: React.FC = () => {
                     disabled={isActionLoading}
                     className="px-3 py-1.5 rounded-lg bg-[#4D7D74] hover:bg-[#3e665e] text-white text-xs font-semibold cursor-pointer disabled:opacity-50 shrink-0"
                   >
-                    Nhận tư vấn
+                    {isEn ? "Accept consultation" : "Nhận tư vấn"}
                   </button>
                 </div>
               ) : selectedThread.status === 'closed' ? (
                 <div className="rounded-xl bg-slate-100 border border-slate-200 px-4 py-2.5 text-center text-xs font-medium text-slate-500">
-                  Ca tư vấn này đã được đóng.
+                  {isEn ? "This consultation is closed." : "Ca tư vấn này đã được đóng."}
                 </div>
               ) : (
                 <div className="flex items-end gap-2">
@@ -1276,7 +1284,7 @@ export const Consultations: React.FC = () => {
                     type="button"
                     onClick={() => fileInputRef.current?.click()}
                     disabled={isUploadingImage}
-                    title="Gửi hình ảnh"
+                    title={isEn ? "Send image" : "Gửi hình ảnh"}
                     className="w-10 h-10 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-600 flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-50"
                   >
                     {isUploadingImage ? (
@@ -1296,7 +1304,7 @@ export const Consultations: React.FC = () => {
                         void handleSendTextMessage();
                       }
                     }}
-                    placeholder="Nhập nội dung tư vấn cho thai phụ... (Enter để gửi)"
+                    placeholder={isEn ? "Type a message to the patient... (Enter to send)" : "Nhập nội dung tư vấn cho thai phụ... (Enter để gửi)"}
                     className="flex-1 resize-none rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#4D7D74]/25 focus:border-[#4D7D74] focus:bg-white max-h-32"
                   />
 
@@ -1311,7 +1319,7 @@ export const Consultations: React.FC = () => {
                     ) : (
                       <Send className="w-4 h-4" />
                     )}
-                    <span>Gửi</span>
+                    <span>{isEn ? "Send" : "Gửi"}</span>
                   </button>
                 </div>
               )}
@@ -1336,7 +1344,7 @@ export const Consultations: React.FC = () => {
                 onClick={() =>
                   setZoomScale((s) => Math.max(0.5, Number((s - 0.25).toFixed(2))))
                 }
-                title="Thu nhỏ"
+                title={isEn ? "Zoom out" : "Thu nhỏ"}
                 className="p-1 hover:text-teal-300 cursor-pointer"
               >
                 <ZoomOut className="w-4 h-4" />
@@ -1349,7 +1357,7 @@ export const Consultations: React.FC = () => {
                 onClick={() =>
                   setZoomScale((s) => Math.min(3, Number((s + 0.25).toFixed(2))))
                 }
-                title="Phóng to"
+                title={isEn ? "Zoom in" : "Phóng to"}
                 className="p-1 hover:text-teal-300 cursor-pointer"
               >
                 <ZoomIn className="w-4 h-4" />
@@ -1358,7 +1366,7 @@ export const Consultations: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setZoomedImageUrl(null)}
-                title="Đóng"
+                title={isEn ? "Close" : "Đóng"}
                 className="p-1 hover:text-rose-400 cursor-pointer"
               >
                 <X className="w-4 h-4" />
@@ -1368,7 +1376,7 @@ export const Consultations: React.FC = () => {
             <div className="overflow-auto max-h-[80vh] max-w-[90vw] rounded-2xl border border-slate-700 bg-slate-900 p-2">
               <img
                 src={zoomedImageUrl}
-                alt="Ảnh phóng to"
+                alt={isEn ? "Enlarged attachment" : "Ảnh phóng to"}
                 style={{
                   transform: `scale(${zoomScale})`,
                   transformOrigin: 'center center',

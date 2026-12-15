@@ -39,7 +39,7 @@ import {
   isValidUuid,
   mapFileDetailToExtractionData,
 } from '../services/ingest.service';
-import { apiClient } from '../services/auth.service';
+import type { WorklistQueueItem } from '../types/ingest.types';
 import { DataTable, DataTableColumn } from '../components/ui/DataTable';
 import { TableActionButton } from '../components/ui/TableActionButton';
 
@@ -59,8 +59,6 @@ export interface ParaclinicalWorklistItem {
   extractionMethod?: string;
   ocrConfidence: number;
   status: 'pending_review' | 'verified' | 'failed';
-  primaryDoctorId?: string | null;
-  primaryDoctorName?: string | null;
   verifiedByName?: string | null;
   verifiedAt?: string | null;
   hasWarning?: boolean;
@@ -68,85 +66,11 @@ export interface ParaclinicalWorklistItem {
   verifiedData?: DocumentExtractionData;
 }
 
-const INITIAL_WORKLIST: ParaclinicalWorklistItem[] = [
-  {
-    id: 'doc-001',
-    patientId: 'prof-001',
-    patientName: 'Nguyễn Thảo Chi',
-    patientPhone: '0912 345 678',
-    gestationalAge: '32 tuần 4 ngày',
-    documentType: 'ultrasound_4d',
-    documentTypeName: 'Siêu âm 4D & Doppler thai',
-    fileName: 'Phieu_sieu_am_4D_32W.pdf',
-    fileSize: '2.4 MB',
-    receivedAt: '24/11/2026 08:45',
-    doctorPerformer: 'BS. CKI. Trần Ngọc Thảo Vy',
-    ocrConfidence: 98.5,
-    status: 'pending_review',
-    hasWarning: true,
-    warningSummary: 'Chu vi vòng bụng (AC) giảm tốc độ tăng trưởng (P8). Cần siêu âm Doppler.',
-  },
-  {
-    id: 'doc-002',
-    patientId: 'prof-002',
-    patientName: 'Phạm Minh Thư',
-    patientPhone: '0988 765 432',
-    gestationalAge: '18 tuần 2 ngày',
-    documentType: 'blood_test',
-    documentTypeName: 'Xét nghiệm huyết học & Triple Test',
-    fileName: 'Ket_qua_xet_nghiem_mau_18W.pdf',
-    fileSize: '1.8 MB',
-    receivedAt: '24/11/2026 09:20',
-    doctorPerformer: 'KTV. Nguyễn Văn Dũng',
-    ocrConfidence: 99.1,
-    status: 'pending_review',
-  },
-  {
-    id: 'doc-003',
-    patientId: 'prof-003',
-    patientName: 'Trần Hồng Nhung',
-    patientPhone: '0903 112 233',
-    gestationalAge: '36 tuần 1 ngày',
-    documentType: 'comprehensive',
-    documentTypeName: 'Phiếu khám thai tổng quát & Non-stress test',
-    fileName: 'Phieu_kham_thai_36W.pdf',
-    fileSize: '3.1 MB',
-    receivedAt: '24/11/2026 08:15',
-    doctorPerformer: 'BS. Lê Minh',
-    ocrConfidence: 97.8,
-    status: 'verified',
-  },
-  {
-    id: 'doc-004',
-    patientId: 'prof-004',
-    patientName: 'Nguyễn Thị Hương',
-    patientPhone: '0977 889 900',
-    gestationalAge: '32 tuần 4 ngày',
-    documentType: 'ultrasound_4d',
-    documentTypeName: 'Siêu âm 4D hình thái học thai nhi',
-    fileName: 'Phieu_kham_thai_32W.pdf',
-    fileSize: '2.4 MB',
-    receivedAt: '23/11/2026 15:30',
-    doctorPerformer: 'BS. CKI. Trần Ngọc Thảo Vy',
-    ocrConfidence: 98.5,
-    status: 'verified',
-  },
-  {
-    id: 'doc-005',
-    patientId: 'prof-001',
-    patientName: 'Nguyễn Thảo Chi',
-    patientPhone: '0912 345 678',
-    gestationalAge: '28 tuần 0 ngày',
-    documentType: 'ultrasound_4d',
-    documentTypeName: 'Siêu âm 4D mốc 28 tuần',
-    fileName: 'Sieu_am_28W_Chi.pdf',
-    fileSize: '2.1 MB',
-    receivedAt: '26/10/2026 10:15',
-    doctorPerformer: 'BS. CKI. Trần Ngọc Thảo Vy',
-    ocrConfidence: 98.9,
-    status: 'verified',
-  },
-];
+function formatQueueGestationalAge(value: string | null | undefined, isEn: boolean): string {
+  if (!value) return isEn ? 'Monitoring' : 'Đang theo dõi';
+  const match = value.match(/^(\d+) tuần (\d+) ngày$/);
+  return isEn && match ? `${match[1]}w ${match[2]}d` : value;
+}
 
 interface TestResultsProps {
   initialPatientId?: string | null;
@@ -159,114 +83,78 @@ export const TestResults: React.FC<TestResultsProps> = ({
 }) => {
   const { preferences } = useSettings();
   const isEn = preferences.language === 'en';
-  const [worklist, setWorklist] = useState<ParaclinicalWorklistItem[]>([]);
-  const [isLoadingQueue, setIsLoadingQueue] = useState<boolean>(true);
+  const [queueItems, setQueueItems] = useState<WorklistQueueItem[]>([]);
+  const [isLoadingQueue, setIsLoadingQueue] = useState(true);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'pending_review' | 'verified'>('all');
+  const [typeFilter, setTypeFilter] = useState('all');
 
   const loadWorklistQueue = async () => {
     setIsLoadingQueue(true);
     try {
       const res = await ingestService.listWorklistQueue({ page: 1, page_size: 50 });
-      const mapped: ParaclinicalWorklistItem[] = (res.items || []).map((item) => {
-        const docType =
-          item.document_type === 'blood_test'
-            ? 'blood_test'
-            : item.document_type === 'urinalysis'
-            ? 'urinalysis'
-            : item.document_type === 'comprehensive'
-            ? 'comprehensive'
-            : 'ultrasound_4d';
-
-        const docTypeName =
-          docType === 'blood_test'
-            ? (isEn ? 'Hematology Lab Test' : 'Xét nghiệm huyết học')
-            : docType === 'urinalysis'
-            ? (isEn ? 'Urinalysis' : 'Tổng phân tích nước tiểu')
-            : docType === 'comprehensive'
-            ? (isEn ? 'Comprehensive Prenatal Form' : 'Phiếu khám thai tổng quát')
-            : (isEn ? 'Ultrasound & Paraclinical Scan' : 'Phiếu siêu âm & cận lâm sàng');
-
-        return {
-          id: item.id,
-          patientId: item.pregnancy_profile_id,
-          checkupId: item.checkup_id,
-          patientName: item.patient_name,
-          patientPhone: item.patient_phone || '—',
-          gestationalAge: item.gestational_age_formatted || (isEn ? 'Monitoring' : 'Đang theo dõi'),
-          documentType: docType,
-          documentTypeName: docTypeName,
-          fileName: item.file_name || 'Tai_lieu_kham.pdf',
-          fileSize: item.file_size_bytes ? formatFileSize(item.file_size_bytes) : '—',
-          receivedAt: new Date(item.created_at).toLocaleString(isEn ? 'en-US' : 'vi-VN', {
-            day: '2-digit',
-            month: '2-digit',
-            year: 'numeric',
-            hour: '2-digit',
-            minute: '2-digit',
-          }),
-          primaryDoctorId: item.primary_doctor_id,
-          primaryDoctorName: item.primary_doctor_name,
-          doctorPerformer: item.uploaded_by_name || (isEn ? 'Ingestion System' : 'Hệ thống tiếp nhận'),
-          verifiedByName: item.verified_by_name,
-          verifiedAt: item.verified_at,
-          extractionMethod: item.extraction_method || undefined,
-          ocrConfidence: item.ocr_confidence ?? (item.status === 'failed' ? 0 : 98.0),
-          status:
-            item.status === 'verified'
-              ? 'verified'
-              : item.status === 'failed'
-              ? 'failed'
-              : 'pending_review',
-        };
-      });
-      setWorklist(mapped);
-    } catch (err) {
-      console.warn('[Worklist] Không thể tải hàng đợi từ Backend:', err);
-      setWorklist([]);
+      setQueueItems(res.items);
+    } catch {
+      setQueueItems([]);
     } finally {
       setIsLoadingQueue(false);
     }
   };
 
   useEffect(() => {
-    loadWorklistQueue();
+    void loadWorklistQueue();
   }, []);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'all' | 'pending_review' | 'verified'>('all');
-  const [typeFilter, setTypeFilter] = useState<string>('all');
-  const [doctorScope, setDoctorScope] = useState<'all' | 'mine'>('all');
 
-  const [currentDoctorId, setCurrentDoctorId] = useState<string | undefined>(() => {
-    try {
-      const raw = localStorage.getItem('precare_user');
-      return raw ? (JSON.parse(raw)?.id as string | undefined) : undefined;
-    } catch {
-      return undefined;
-    }
-  });
+  const worklist = useMemo(() => queueItems.map<ParaclinicalWorklistItem>((item) => {
+    const docType =
+      item.document_type === 'blood_test'
+        ? 'blood_test'
+        : item.document_type === 'urinalysis'
+        ? 'urinalysis'
+        : item.document_type === 'comprehensive'
+        ? 'comprehensive'
+        : 'ultrasound_4d';
 
-  useEffect(() => {
-    let isMounted = true;
-    apiClient
-      .get('/auth/me')
-      .then((res) => {
-        if (!isMounted) return;
-        const me = res.data?.data || res.data;
-        if (me?.id) {
-          setCurrentDoctorId(me.id);
-          try {
-            localStorage.setItem('precare_user', JSON.stringify(me));
-          } catch {
-            // ignore storage errors
-          }
-        }
-      })
-      .catch(() => {
-        // Giữ nguyên giá trị từ localStorage nếu offline
-      });
-    return () => {
-      isMounted = false;
+    const docTypeName =
+      docType === 'blood_test'
+        ? (isEn ? 'Hematology Lab Test' : 'Xét nghiệm huyết học')
+        : docType === 'urinalysis'
+        ? (isEn ? 'Urinalysis' : 'Tổng phân tích nước tiểu')
+        : docType === 'comprehensive'
+        ? (isEn ? 'Comprehensive Prenatal Form' : 'Phiếu khám thai tổng quát')
+        : (isEn ? 'Ultrasound & Paraclinical Scan' : 'Phiếu siêu âm & cận lâm sàng');
+
+    return {
+      id: item.id,
+      patientId: item.pregnancy_profile_id,
+      checkupId: item.checkup_id,
+      patientName: item.patient_name,
+      patientPhone: item.patient_phone || '—',
+      gestationalAge: formatQueueGestationalAge(item.gestational_age_formatted, isEn),
+      documentType: docType,
+      documentTypeName: docTypeName,
+      fileName: item.file_name || (isEn ? 'Document.pdf' : 'Tai_lieu_kham.pdf'),
+      fileSize: item.file_size_bytes ? formatFileSize(item.file_size_bytes) : '—',
+      receivedAt: new Date(item.created_at).toLocaleString(isEn ? 'en-US' : 'vi-VN', {
+        day: '2-digit',
+        month: '2-digit',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+      }),
+      doctorPerformer: item.uploaded_by_name || (isEn ? 'Ingestion System' : 'Hệ thống tiếp nhận'),
+      verifiedByName: item.verified_by_name,
+      verifiedAt: item.verified_at,
+      extractionMethod: item.extraction_method || undefined,
+      ocrConfidence: item.ocr_confidence ?? (item.status === 'failed' ? 0 : 98.0),
+      status:
+        item.status === 'verified'
+          ? 'verified'
+          : item.status === 'failed'
+          ? 'failed'
+          : 'pending_review',
     };
-  }, []);
+  }), [queueItems, isEn]);
 
   // Modal & Wizard state
   const [isWizardOpen, setIsWizardOpen] = useState(false);
@@ -298,10 +186,6 @@ export const TestResults: React.FC<TestResultsProps> = ({
     }
   }, [initialPatientId]);
 
-  const myPatientsCount = useMemo(() => {
-    if (!currentDoctorId) return 0;
-    return worklist.filter((i) => i.primaryDoctorId === currentDoctorId).length;
-  }, [worklist, currentDoctorId]);
 
   // Statistics
   const stats = useMemo(() => {
@@ -329,13 +213,9 @@ export const TestResults: React.FC<TestResultsProps> = ({
       const matchType =
         typeFilter === 'all' || item.documentType === typeFilter;
 
-      const matchDoctor =
-        doctorScope === 'all' ||
-        (Boolean(currentDoctorId) && item.primaryDoctorId === currentDoctorId);
-
-      return matchSearch && matchStatus && matchType && matchDoctor;
+      return matchSearch && matchStatus && matchType;
     });
-  }, [worklist, searchQuery, statusFilter, typeFilter, doctorScope, currentDoctorId]);
+  }, [worklist, searchQuery, statusFilter, typeFilter]);
 
   // Action: Open new upload
   const handleOpenNewUpload = (patientId?: string) => {
@@ -646,32 +526,7 @@ export const TestResults: React.FC<TestResultsProps> = ({
               </select>
             </div>
 
-            {/* Row 2: Scope (left) & Status (right) Segmented Controls */}
-            <div className="flex flex-wrap items-center justify-between gap-2.5">
-              <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl text-xs h-9">
-                <button
-                  type="button"
-                  onClick={() => setDoctorScope('mine')}
-                  className={`px-3 py-1 rounded-lg font-semibold transition-all cursor-pointer whitespace-nowrap ${
-                    doctorScope === 'mine'
-                      ? 'bg-white text-[#275248] shadow-2xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  {isEn ? `My Patients (${myPatientsCount})` : `Của tôi phụ trách (${myPatientsCount})`}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setDoctorScope('all')}
-                  className={`px-3 py-1 rounded-lg font-semibold transition-all cursor-pointer whitespace-nowrap ${
-                    doctorScope === 'all'
-                      ? 'bg-white text-[#275248] shadow-2xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  {isEn ? `All Department (${worklist.length})` : `Tất cả toàn khoa (${worklist.length})`}
-                </button>
-              </div>
+            <div className="flex flex-wrap items-center justify-end gap-2.5">
 
               <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl text-xs font-semibold h-9">
                 <button
@@ -738,11 +593,6 @@ export const TestResults: React.FC<TestResultsProps> = ({
                   <div className="text-[10px] text-slate-400 truncate">
                     {isEn ? 'GA:' : 'Tuổi thai:'} <strong>{item.gestationalAge}</strong> • {item.patientPhone}
                   </div>
-                  {item.primaryDoctorName && item.primaryDoctorId !== currentDoctorId && (
-                    <div className="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-100 text-[10px] font-semibold text-slate-600 max-w-full truncate">
-                      {isEn ? 'Attending:' : 'BS phụ trách:'} {item.primaryDoctorName}
-                    </div>
-                  )}
                 </div>
               ),
             },

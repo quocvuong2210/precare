@@ -11,6 +11,7 @@ import {
 import { useNotify } from '../context/NotificationContext';
 import { useSettings } from '../context/SettingsContext';
 import {
+  localizeNotificationText,
   NotificationTargetTab,
   resolveNotificationTarget,
 } from '../lib/notificationNavigation';
@@ -175,14 +176,14 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
                               : 'font-bold text-slate-900'
                           }`}
                         >
-                          {item.title}
+                          {localizeNotificationText(item.title, isEn)}
                         </p>
                         {!item.is_read && (
                           <span className="w-2 h-2 rounded-full bg-teal-600 shrink-0 mt-1" />
                         )}
                       </div>
                       <p className="text-xs text-slate-600 mt-1 leading-relaxed break-words">
-                        {item.content}
+                        {localizeNotificationText(item.content, isEn)}
                       </p>
                       <div className="mt-2 flex items-center justify-between gap-2">
                         <span className="text-[11px] text-slate-400">

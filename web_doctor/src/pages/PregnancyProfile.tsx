@@ -1348,14 +1348,14 @@ export const PregnancyProfile: React.FC<PregnancyProfileProps> = ({ onSelectPati
                       </optgroup>
                     ) : (
                       <optgroup label="Thai phụ chưa có hồ sơ thai kỳ">
-                        <option disabled>Không có tài khoản thai phụ nào chưa có hồ sơ</option>
+                        <option disabled>{isEn ? "No eligible patients available" : "Không có tài khoản thai phụ nào chưa có hồ sơ"}</option>
                       </optgroup>
                     )}
                     {existingPatients.length > 0 && (
-                      <optgroup label="Thai phụ đã có hồ sơ thai kỳ">
+                      <optgroup label={isEn ? "Patients with a pregnancy record" : "Thai phụ đã có hồ sơ thai kỳ"}>
                         {existingPatients.map((p) => (
                           <option key={p.id} value={p.id}>
-                            {p.fullName} {p.phoneNumber ? `(${p.phoneNumber})` : ''} — [Đã có hồ sơ]
+                            {p.fullName} {p.phoneNumber ? `(${p.phoneNumber})` : ''} — {isEn ? '[Has a pregnancy record]' : '[Đã có hồ sơ]'}
                           </option>
                         ))}
                       </optgroup>
@@ -1367,7 +1367,7 @@ export const PregnancyProfile: React.FC<PregnancyProfileProps> = ({ onSelectPati
                     </span>
                   ) : (
                     <p className="text-[11px] text-slate-400 mt-1">
-                      Ưu tiên chọn thai phụ hiển thị nhãn [Chưa có hồ sơ thai kỳ] để tạo mới.
+                      {isEn ? "Choose a patient without a pregnancy record to create one." : "Ưu tiên chọn thai phụ hiển thị nhãn [Chưa có hồ sơ thai kỳ] để tạo mới."}
                     </p>
                   )}
                 </div>
@@ -1388,7 +1388,7 @@ export const PregnancyProfile: React.FC<PregnancyProfileProps> = ({ onSelectPati
                       fieldErrors.doctorId ? 'border-rose-400 bg-rose-50/20' : 'border-slate-200 focus:border-[#4D7D74]'
                     }`}
                   >
-                    <option value="">-- Chọn bác sĩ phụ trách --</option>
+                    <option value="">{isEn ? "-- Select the attending doctor --" : "-- Chọn bác sĩ phụ trách --"}</option>
                     {doctorsList.map((doc) => (
                       <option key={doc.id} value={doc.id}>
                         {doc.name}
@@ -1401,7 +1401,7 @@ export const PregnancyProfile: React.FC<PregnancyProfileProps> = ({ onSelectPati
                     </span>
                   ) : (
                     <p className="text-[11px] text-slate-400 mt-1">
-                      Bác sĩ điều trị và theo dõi lâm sàng.
+                      {isEn ? "Doctor responsible for clinical care and follow-up." : "Bác sĩ điều trị và theo dõi lâm sàng."}
                     </p>
                   )}
                 </div>
@@ -1411,7 +1411,7 @@ export const PregnancyProfile: React.FC<PregnancyProfileProps> = ({ onSelectPati
               <div className="space-y-3 pt-4 border-t border-slate-100">
                 <div className="flex items-center justify-between">
                   <h4 className="text-xs font-bold uppercase tracking-wider text-slate-600 flex items-center gap-1.5">
-                    Phương pháp xác định Tuổi thai & EDD (ACOG 700)
+                    {isEn ? "Gestational age and due date method (ACOG 700)" : "Phương pháp xác định Tuổi thai & EDD (ACOG 700)"}
                   </h4>
                   <span className="text-[11px] text-teal-700 font-semibold bg-teal-50 px-2.5 py-0.5 rounded-md border border-teal-200/50">
                     {isEn ? 'Clinical Standard' : 'Chuẩn lâm sàng'}
@@ -1468,7 +1468,7 @@ export const PregnancyProfile: React.FC<PregnancyProfileProps> = ({ onSelectPati
                 {calcMode === 'lmp' && (
                   <div className="p-4 bg-slate-50/70 border border-slate-200/80 rounded-xl space-y-2">
                     <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      Ngày đầu kỳ kinh cuối (LMP) <span className="text-rose-500">*</span>
+                      {isEn ? "First day of the last menstrual period (LMP)" : "Ngày đầu kỳ kinh cuối (LMP)"} <span className="text-rose-500">*</span>
                     </label>
                     <input
                       type="date"
@@ -1490,7 +1490,7 @@ export const PregnancyProfile: React.FC<PregnancyProfileProps> = ({ onSelectPati
                       </span>
                     ) : (
                       <p className="text-[11px] text-slate-500 mt-1">
-                        Quy tắc Naegele: EDD = LMP + 280 ngày. Không chọn ngày trong tương lai.
+                        {isEn ? "Under Naegele’s rule, EDD is 280 days after LMP. Select a date in the past." : "Quy tắc Naegele: EDD = LMP + 280 ngày. Không chọn ngày trong tương lai."}
                       </p>
                     )}
                   </div>
@@ -1502,7 +1502,7 @@ export const PregnancyProfile: React.FC<PregnancyProfileProps> = ({ onSelectPati
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div>
                         <label className="block text-xs font-semibold text-slate-700 mb-1">
-                          Ngày siêu âm Quý 1 <span className="text-rose-500">*</span>
+                          {isEn ? "First-trimester ultrasound date" : "Ngày siêu âm Quý 1"} <span className="text-rose-500">*</span>
                         </label>
                         <input
                           type="date"
@@ -1527,7 +1527,7 @@ export const PregnancyProfile: React.FC<PregnancyProfileProps> = ({ onSelectPati
 
                       <div>
                         <label className="block text-xs font-semibold text-slate-700 mb-1">
-                          LMP đối chiếu (Tùy chọn)
+                          {isEn ? "LMP for comparison (optional)" : "LMP đối chiếu (Tùy chọn)"}
                         </label>
                         <input
                           type="date"
@@ -1540,7 +1540,7 @@ export const PregnancyProfile: React.FC<PregnancyProfileProps> = ({ onSelectPati
                     </div>
 
                     <div className="pt-2 border-t border-slate-200 flex items-center justify-between">
-                      <span className="text-xs font-medium text-slate-700">Cách nhập kết quả siêu âm:</span>
+                      <span className="text-xs font-medium text-slate-700">{isEn ? "Ultrasound entry method:" : "Cách nhập kết quả siêu âm:"}</span>
                       <div className="flex items-center gap-3 text-xs">
                         <label className="flex items-center gap-1.5 cursor-pointer">
                           <input
@@ -1549,7 +1549,7 @@ export const PregnancyProfile: React.FC<PregnancyProfileProps> = ({ onSelectPati
                             checked={!useCrlInput}
                             onChange={() => setUseCrlInput(false)}
                           />
-                          <span>Tuần + Ngày</span>
+                          <span>{isEn ? "Weeks and days" : "Tuần + Ngày"}</span>
                         </label>
                         <label className="flex items-center gap-1.5 cursor-pointer">
                           <input
@@ -1558,7 +1558,7 @@ export const PregnancyProfile: React.FC<PregnancyProfileProps> = ({ onSelectPati
                             checked={useCrlInput}
                             onChange={() => setUseCrlInput(true)}
                           />
-                          <span>Chỉ số CRL (mm)</span>
+                          <span>{isEn ? "CRL (mm)" : "Chỉ số CRL (mm)"}</span>
                         </label>
                       </div>
                     </div>
@@ -1567,7 +1567,7 @@ export const PregnancyProfile: React.FC<PregnancyProfileProps> = ({ onSelectPati
                       <div className="grid grid-cols-2 gap-3">
                         <div>
                           <label className="block text-xs font-semibold text-slate-700 mb-1">
-                            Tuần thai lúc siêu âm (6 - 14 tuần) <span className="text-rose-500">*</span>
+                            {isEn ? "Gestational age at ultrasound (6–14 weeks)" : "Tuần thai lúc siêu âm (6 - 14 tuần)"} <span className="text-rose-500">*</span>
                           </label>
                           <input
                             type="number"
@@ -1592,7 +1592,7 @@ export const PregnancyProfile: React.FC<PregnancyProfileProps> = ({ onSelectPati
                         </div>
                         <div>
                           <label className="block text-xs font-semibold text-slate-700 mb-1">
-                            Ngày lẻ (0 - 6 ngày) <span className="text-rose-500">*</span>
+                            {isEn ? "Additional days (0–6 days)" : "Ngày lẻ (0 - 6 ngày)"} <span className="text-rose-500">*</span>
                           </label>
                           <input
                             type="number"
@@ -1619,14 +1619,14 @@ export const PregnancyProfile: React.FC<PregnancyProfileProps> = ({ onSelectPati
                     ) : (
                       <div>
                         <label className="block text-xs font-semibold text-slate-700 mb-1">
-                          Chiều dài đầu mông CRL (10 - 84 mm) <span className="text-rose-500">*</span>
+                          {isEn ? "Crown–rump length (10–84 mm)" : "Chiều dài đầu mông CRL (10 - 84 mm)"} <span className="text-rose-500">*</span>
                         </label>
                         <input
                           type="number"
                           step="0.1"
                           min="10"
                           max="84"
-                          placeholder="Ví dụ: 47.5"
+                          placeholder={isEn ? "Example: 47.5" : "Ví dụ: 47.5"}
                           value={crlMm}
                           onChange={(e) => {
                             setCrlMm(e.target.value);
@@ -1644,7 +1644,7 @@ export const PregnancyProfile: React.FC<PregnancyProfileProps> = ({ onSelectPati
                           </span>
                         ) : (
                           <p className="text-[11px] text-slate-500 mt-1">
-                            Ước lượng theo công thức Hadlock/Robinson: GA = 8.052 × √CRL + 23.73
+                            {isEn ? "Hadlock/Robinson estimate, GA = 8.052 × √CRL + 23.73" : "Ước lượng theo công thức Hadlock/Robinson: GA = 8.052 × √CRL + 23.73"}
                           </p>
                         )}
                       </div>
@@ -1656,7 +1656,7 @@ export const PregnancyProfile: React.FC<PregnancyProfileProps> = ({ onSelectPati
                 {calcMode === 'override' && (
                   <div className="p-4 bg-slate-50/70 border border-slate-200/80 rounded-xl space-y-2">
                     <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      Ngày dự sinh bác sĩ chỉ định trực tiếp (Override EDD) <span className="text-rose-500">*</span>
+                      {isEn ? "Doctor-specified due date (override EDD)" : "Ngày dự sinh bác sĩ chỉ định trực tiếp (Override EDD)"} <span className="text-rose-500">*</span>
                     </label>
                     <input
                       type="date"
@@ -1677,7 +1677,7 @@ export const PregnancyProfile: React.FC<PregnancyProfileProps> = ({ onSelectPati
                       </span>
                     ) : (
                       <p className="text-[11px] text-slate-500">
-                        Áp dụng trong trường hợp bác sĩ quyết định lâm sàng riêng hoặc can thiệp IVF/thụ tinh nhân tạo.
+                        {isEn ? "Use when the doctor sets the EDD based on clinical judgment or assisted reproduction." : "Áp dụng trong trường hợp bác sĩ quyết định lâm sàng riêng hoặc can thiệp IVF/thụ tinh nhân tạo."}
                       </p>
                     )}
                   </div>
@@ -1689,7 +1689,7 @@ export const PregnancyProfile: React.FC<PregnancyProfileProps> = ({ onSelectPati
                     <Sparkles className="w-4 h-4 text-teal-700 shrink-0 mt-0.5" />
                     <div className="text-xs space-y-1">
                       <div className="font-bold text-teal-900 flex items-center gap-2">
-                        <span>Tuổi thai: {livePreview.result.gestationalAge.display} ({livePreview.result.gestationalAge.formatted})</span>
+                        <span>{isEn ? 'Gestational age' : 'Tuổi thai'}: {isEn ? livePreview.result.gestationalAge.formatted : livePreview.result.gestationalAge.display}</span>
                         <span className="text-teal-700 font-semibold px-2 py-0.2 bg-teal-100 rounded-md">
                           {livePreview.result.gestationalAge.trimesterName}
                         </span>
@@ -1699,7 +1699,7 @@ export const PregnancyProfile: React.FC<PregnancyProfileProps> = ({ onSelectPati
                         <span className="font-bold text-slate-900">
                           {livePreview.result.formattedEdd}
                         </span>{' '}
-                        (còn {livePreview.result.daysUntilEdd} ngày)
+                        {isEn ? `(${livePreview.result.daysUntilEdd} days remaining)` : `(còn ${livePreview.result.daysUntilEdd} ngày)`}
                       </div>
                       <p className="text-[11px] text-slate-500 italic">
                         {livePreview.result.clinicalNote}
@@ -1737,7 +1737,7 @@ export const PregnancyProfile: React.FC<PregnancyProfileProps> = ({ onSelectPati
                       <span>{isEn ? 'Saving to API...' : 'Đang lưu API...'}</span>
                     </>
                   ) : (
-                    <span>Lưu hồ sơ thai kỳ</span>
+                    <span>{isEn ? "Save pregnancy record" : "Lưu hồ sơ thai kỳ"}</span>
                   )}
                 </button>
               </div>
@@ -1763,7 +1763,7 @@ export const PregnancyProfile: React.FC<PregnancyProfileProps> = ({ onSelectPati
                     {isEn ? 'Edit pregnancy profile' : 'Chỉnh sửa hồ sơ thai kỳ'}
                   </h3>
                   <p className="text-xs text-slate-500">
-                    Thai phụ: <strong className="text-slate-700">{editingRecord.patientName}</strong> ({editingRecord.phoneNumber})
+                    {isEn ? "Patient:" : "Thai phụ:"} <strong className="text-slate-700">{editingRecord.patientName}</strong> ({editingRecord.phoneNumber})
                   </p>
                 </div>
               </div>
@@ -1782,7 +1782,7 @@ export const PregnancyProfile: React.FC<PregnancyProfileProps> = ({ onSelectPati
                 <div className="p-3.5 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-700 space-y-1">
                   <div className="flex items-center gap-1.5 font-bold">
                     <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
-                    <span>Lỗi kiểm tra dữ liệu:</span>
+                    <span>{isEn ? "Validation errors:" : "Lỗi kiểm tra dữ liệu:"}</span>
                   </div>
                   <ul className="list-disc pl-5 space-y-0.5">
                     {editFormErrors.map((err, idx) => (
@@ -1795,14 +1795,14 @@ export const PregnancyProfile: React.FC<PregnancyProfileProps> = ({ onSelectPati
               {/* Bác sĩ phụ trách */}
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                  Bác sĩ phụ trách chính <span className="text-rose-500">*</span>
+                  {isEn ? "Attending doctor" : "Bác sĩ phụ trách chính"} <span className="text-rose-500">*</span>
                 </label>
                 <select
                   value={editDoctorId}
                   onChange={(e) => setEditDoctorId(e.target.value)}
                   className="w-full px-3.5 py-2.5 text-xs text-slate-800 bg-white border border-slate-200 rounded-xl outline-none focus:border-[#4D7D74] transition-all"
                 >
-                  <option value="">-- Chọn bác sĩ phụ trách --</option>
+                  <option value="">{isEn ? "-- Select the attending doctor --" : "-- Chọn bác sĩ phụ trách --"}</option>
                   {doctorsList.map((doc) => (
                     <option key={doc.id} value={doc.id}>
                       {doc.name}{doc.id === currentUser?.id ? (isEn ? ' (Me)' : ' (Tôi)') : ''}
@@ -1827,7 +1827,7 @@ export const PregnancyProfile: React.FC<PregnancyProfileProps> = ({ onSelectPati
               {/* Chế độ cập nhật thông số lâm sàng */}
               {editDatingInputs && <div>
                 <label className="block text-xs font-bold text-slate-700 mb-2">
-                  Phương pháp xác định Ngày dự sinh (EDD) <span className="text-rose-500">*</span>
+                  {isEn ? "Estimated due date (EDD) method" : "Phương pháp xác định Ngày dự sinh (EDD)"} <span className="text-rose-500">*</span>
                 </label>
                 <div className="grid grid-cols-3 gap-2">
                   <button
@@ -1861,7 +1861,7 @@ export const PregnancyProfile: React.FC<PregnancyProfileProps> = ({ onSelectPati
                         : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
                     }`}
                   >
-                    Chỉ định EDD trực tiếp
+                    {isEn ? "Set the due date directly" : "Chỉ định EDD trực tiếp"}
                   </button>
                 </div>
               </div>}
@@ -1870,7 +1870,7 @@ export const PregnancyProfile: React.FC<PregnancyProfileProps> = ({ onSelectPati
               {editDatingInputs && editCalcMode === 'lmp' && (
                 <div className="p-4 bg-teal-50/50 border border-teal-100 rounded-xl space-y-2 animate-fade-in">
                   <label className="block text-xs font-bold text-slate-700">
-                    Ngày đầu kỳ kinh cuối (LMP) <span className="text-rose-500">*</span>
+                    {isEn ? "First day of the last menstrual period (LMP)" : "Ngày đầu kỳ kinh cuối (LMP)"} <span className="text-rose-500">*</span>
                   </label>
                   <input
                     type="date"
@@ -1879,7 +1879,7 @@ export const PregnancyProfile: React.FC<PregnancyProfileProps> = ({ onSelectPati
                     className="w-full px-3.5 py-2 text-xs border border-slate-200 rounded-xl outline-none focus:border-[#4D7D74] bg-white"
                   />
                   <p className="text-[11px] text-slate-500">
-                    Quy tắc Naegele: EDD = LMP + 280 ngày (40 tuần).
+                    {isEn ? "Under Naegele’s rule, EDD is 280 days (40 weeks) after LMP." : "Quy tắc Naegele: EDD = LMP + 280 ngày (40 tuần)."}
                   </p>
                 </div>
               )}
@@ -1888,7 +1888,7 @@ export const PregnancyProfile: React.FC<PregnancyProfileProps> = ({ onSelectPati
                 <div className="p-4 bg-teal-50/50 border border-teal-100 rounded-xl space-y-3.5 animate-fade-in">
                   <div>
                     <label className="block text-xs font-bold text-slate-700 mb-1">
-                      Ngày thực hiện siêu âm Quý 1 <span className="text-rose-500">*</span>
+                      {isEn ? "First-trimester ultrasound date" : "Ngày thực hiện siêu âm Quý 1"} <span className="text-rose-500">*</span>
                     </label>
                     <input
                       type="date"
@@ -1907,7 +1907,7 @@ export const PregnancyProfile: React.FC<PregnancyProfileProps> = ({ onSelectPati
                         onChange={() => setEditUseCrlInput(false)}
                         className="text-[#275248] focus:ring-[#4D7D74]"
                       />
-                      <span>Tuần + Ngày lẻ</span>
+                      <span>{isEn ? "Weeks and days" : "Tuần + Ngày lẻ"}</span>
                     </label>
                     <label className="inline-flex items-center gap-1.5 cursor-pointer">
                       <input
@@ -1917,7 +1917,7 @@ export const PregnancyProfile: React.FC<PregnancyProfileProps> = ({ onSelectPati
                         onChange={() => setEditUseCrlInput(true)}
                         className="text-[#275248] focus:ring-[#4D7D74]"
                       />
-                      <span>Chỉ số CRL (mm)</span>
+                      <span>{isEn ? "CRL (mm)" : "Chỉ số CRL (mm)"}</span>
                     </label>
                   </div>
 
@@ -1925,7 +1925,7 @@ export const PregnancyProfile: React.FC<PregnancyProfileProps> = ({ onSelectPati
                     <div className="grid grid-cols-2 gap-3">
                       <div>
                         <label className="block text-[11px] font-medium text-slate-600 mb-1">
-                          Tuần thai lúc siêu âm (6 - 14 tuần) <span className="text-rose-500">*</span>
+                          {isEn ? "Gestational age at ultrasound (6–14 weeks)" : "Tuần thai lúc siêu âm (6 - 14 tuần)"} <span className="text-rose-500">*</span>
                         </label>
                         <input
                           type="number"
@@ -1938,7 +1938,7 @@ export const PregnancyProfile: React.FC<PregnancyProfileProps> = ({ onSelectPati
                       </div>
                       <div>
                         <label className="block text-[11px] font-medium text-slate-600 mb-1">
-                          Ngày lẻ (0 - 6 ngày)
+                          {isEn ? "Additional days (0–6 days)" : "Ngày lẻ (0 - 6 ngày)"}
                         </label>
                         <input
                           type="number"
@@ -1953,14 +1953,14 @@ export const PregnancyProfile: React.FC<PregnancyProfileProps> = ({ onSelectPati
                   ) : (
                     <div>
                       <label className="block text-[11px] font-medium text-slate-600 mb-1">
-                        Chiều dài đầu mông CRL (10 - 84 mm) <span className="text-rose-500">*</span>
+                        {isEn ? "Crown–rump length (10–84 mm)" : "Chiều dài đầu mông CRL (10 - 84 mm)"} <span className="text-rose-500">*</span>
                       </label>
                       <input
                         type="number"
                         step="0.1"
                         min="10"
                         max="84"
-                        placeholder="Ví dụ: 45.2"
+                        placeholder={isEn ? "Example: 45.2" : "Ví dụ: 45.2"}
                         value={editCrlMm}
                         onChange={(e) => setEditCrlMm(e.target.value)}
                         className="w-full px-3 py-1.5 text-xs border border-slate-200 rounded-xl outline-none focus:border-[#4D7D74] bg-white"
@@ -1973,7 +1973,7 @@ export const PregnancyProfile: React.FC<PregnancyProfileProps> = ({ onSelectPati
               {editDatingInputs && editCalcMode === 'override' && (
                 <div className="p-4 bg-teal-50/50 border border-teal-100 rounded-xl space-y-2 animate-fade-in">
                   <label className="block text-xs font-bold text-slate-700">
-                    Ngày dự sinh (EDD) bác sĩ chỉ định <span className="text-rose-500">*</span>
+                    {isEn ? "Doctor-specified due date (EDD)" : "Ngày dự sinh (EDD) bác sĩ chỉ định"} <span className="text-rose-500">*</span>
                   </label>
                   <input
                     type="date"
@@ -1982,7 +1982,7 @@ export const PregnancyProfile: React.FC<PregnancyProfileProps> = ({ onSelectPati
                     className="w-full px-3.5 py-2 text-xs border border-slate-200 rounded-xl outline-none focus:border-[#4D7D74] bg-white"
                   />
                   <p className="text-[11px] text-slate-500">
-                    Bác sĩ chỉ định trực tiếp ngày dự sinh dựa trên hội chẩn lâm sàng.
+                    {isEn ? "Set the due date based on clinical assessment." : "Bác sĩ chỉ định trực tiếp ngày dự sinh dựa trên hội chẩn lâm sàng."}
                   </p>
                 </div>
               )}
@@ -1997,7 +1997,7 @@ export const PregnancyProfile: React.FC<PregnancyProfileProps> = ({ onSelectPati
                     className="w-4 h-4 text-[#275248] rounded border-slate-300 focus:ring-[#4D7D74]"
                   />
                   <span className="text-xs text-slate-700 font-medium">
-                    Tự động chuẩn hóa và tính lại EDD theo quy chuẩn y khoa ACOG 700 (recalculate_edd)
+                    {isEn ? "Recalculate the due date using ACOG 700" : "Tự động chuẩn hóa và tính lại EDD theo quy chuẩn y khoa ACOG 700 (recalculate_edd)"}
                   </span>
                 </label>
               </div>}
