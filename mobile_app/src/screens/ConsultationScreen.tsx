@@ -1245,7 +1245,7 @@ export default function ConsultationScreen() {
       ) : (
         <KeyboardAvoidingView
           style={styles.flex}
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          behavior="padding"
           keyboardVerticalOffset={Platform.OS === 'ios' ? 6 : 0}
         >
           {messages.length === 0 ? (
@@ -1291,6 +1291,7 @@ export default function ConsultationScreen() {
               keyExtractor={(item) => item.clientMsgId ?? item.id}
               renderItem={renderMessage}
               inverted
+              keyboardShouldPersistTaps="handled"
               contentContainerStyle={styles.listContent}
               showsVerticalScrollIndicator={false}
             />

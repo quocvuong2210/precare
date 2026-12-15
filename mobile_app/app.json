@@ -8,6 +8,7 @@
     "userInterfaceStyle": "light",
     "android": {
       "package": "vn.precare.mobile",
+      "softwareKeyboardLayoutMode": "resize",
       "adaptiveIcon": {
         "foregroundImage": "./src/assets/precare-icon.png",
         "backgroundColor": "#FFFFFF"
