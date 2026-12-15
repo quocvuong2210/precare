@@ -205,13 +205,24 @@ def evaluate_biometrics_batch(
     """
     results: Dict[str, dict] = {}
     for metric in _BATCH_METRICS:
+        effective_standard = standard
         ref = get_reference_point(
             db=db,
-            standard=standard,
+            standard=effective_standard,
             metric=metric,
             ga_days=ga_days,
             version=version,
         )
+        # INTERGROWTH-21st EFW starts at 22w (154d); fall back to Hadlock (14w-41w) for 14w-21w6d.
+        if ref is None and standard == "intergrowth_21st" and metric == "efw":
+            effective_standard = "hadlock"
+            ref = get_reference_point(
+                db=db,
+                standard=effective_standard,
+                metric=metric,
+                ga_days=ga_days,
+                version=version,
+            )
         if ref is None:
             results[metric] = {"available": False}
             continue
@@ -233,7 +244,7 @@ def evaluate_biometrics_batch(
         if value is not None and value > 0:
             eval_res = evaluate_biometric_zscore(
                 db=db,
-                standard=standard,
+                standard=effective_standard,
                 metric=metric,
                 ga_days=ga_days,
                 value=value,

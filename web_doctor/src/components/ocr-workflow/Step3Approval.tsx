@@ -17,6 +17,10 @@ import {
 import { DocumentExtractionData } from './mockOcrData';
 import { DocumentViewer } from './DocumentViewer';
 import { getExtractionBadgeInfo } from '../../lib/extractionDisplay';
+import {
+  computeRuleEngineFlags,
+  parseGestationalAgeDays,
+} from '../../lib/biometricReference';
 import { ModalPortal } from '../ui/ModalPortal';
 
 interface Step3ApprovalProps {
@@ -281,7 +285,17 @@ export const Step3Approval: React.FC<Step3ApprovalProps> = ({
                               </span>
                             </td>
                             <td className="py-3 px-2 text-right">
-                              <span className="inline-block px-2.5 py-0.5 rounded text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200">
+                              <span
+                                className={`inline-block px-2.5 py-0.5 rounded text-[10px] font-bold border ${
+                                  m.assessment.includes('Cảnh báo') ||
+                                  m.assessment.includes('Nhỏ') ||
+                                  m.assessment.includes('Lớn')
+                                    ? 'text-rose-700 bg-rose-50 border-rose-200'
+                                    : m.assessment === 'Bình thường'
+                                      ? 'text-emerald-700 bg-emerald-50 border-emerald-200'
+                                      : 'text-slate-600 bg-slate-50 border-slate-200'
+                                }`}
+                              >
                                 {m.assessment}
                               </span>
                             </td>
@@ -435,8 +449,65 @@ export const Step3Approval: React.FC<Step3ApprovalProps> = ({
           </div>
         </div>
 
-        {/* Right Column (4 cols): RACA-Net Card + Digital Signature Section */}
+        {/* Right Column (4 cols): Rule Engine + RACA-Net Card + Digital Signature Section */}
         <div className="lg:col-span-4 space-y-4">
+          {/* Card 0: Rule Engine Clinical Screening Card */}
+          {(() => {
+            const gaDays = parseGestationalAgeDays(
+              extractionData.gestationalAgeFormatted || '',
+            );
+            const flags = computeRuleEngineFlags(
+              extractionData.biometrics,
+              gaDays,
+            );
+            const hasAnyBio = extractionData.biometrics.some((b) => b.value > 0);
+            if (!hasAnyBio && flags.length === 0) return null;
+            const hasFlags = flags.length > 0;
+            return (
+              <div
+                className={`rounded-2xl p-5 border shadow-xs space-y-2.5 ${
+                  hasFlags
+                    ? 'bg-rose-50/80 border-rose-300'
+                    : 'bg-emerald-50/70 border-emerald-200'
+                }`}
+              >
+                <div
+                  className={`flex items-center justify-between pb-2 border-b ${
+                    hasFlags ? 'border-rose-200' : 'border-emerald-200'
+                  }`}
+                >
+                  <div className="flex items-center gap-2">
+                    {hasFlags ? (
+                      <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+                    ) : (
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                    )}
+                    <h3
+                      className={`text-xs font-bold uppercase tracking-tight ${
+                        hasFlags ? 'text-rose-900' : 'text-emerald-900'
+                      }`}
+                    >
+                      {hasFlags
+                        ? 'CẢNH BÁO RULE ENGINE LÂM SÀNG'
+                        : 'RULE ENGINE: CHƯA PHÁT HIỆN CỜ ĐỎ'}
+                    </h3>
+                  </div>
+                </div>
+                {hasFlags ? (
+                  <ul className="space-y-1.5 text-[11px] text-rose-900 font-medium list-disc pl-4">
+                    {flags.map((flag, idx) => (
+                      <li key={idx}>{flag}</li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="text-[11px] text-emerald-800">
+                    Các chỉ số sinh trắc đã xác minh nằm trong ngưỡng tham chiếu chuẩn theo tuổi thai.
+                  </p>
+                )}
+              </div>
+            );
+          })()}
+
           {/* Card 1: RACA-Net Clinical Alert Card (Matching Image 3) */}
           <div className="bg-[#FFFBEB] rounded-2xl p-5 border border-amber-300 shadow-xs space-y-3">
             <div className="flex items-center justify-between pb-2 border-b border-amber-200">

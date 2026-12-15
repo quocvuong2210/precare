@@ -293,3 +293,22 @@ def test_evaluate_batch_invalid_ga_returns_422(api_client):
         },
     )
     assert response.status_code == 422
+
+
+def test_evaluate_batch_mid_second_trimester_efw_uses_hadlock_fallback(api_client):
+    """EFW at 18w (126 days) should fall back to Hadlock when intergrowth_21st starts at 22w."""
+    response = api_client.post(
+        "/api/v1/growth-references/evaluate-batch",
+        json={
+            "ga_days": 126,
+            "standard": "intergrowth_21st",
+            "metrics": {"bpd": 41.0, "efw": 220.0},
+        },
+    )
+    assert response.status_code == 200
+    body = response.json()
+    efw = body["results"]["efw"]
+    assert efw["available"] is True
+    assert efw["unit"] == "g"
+    assert efw["p10"] < efw["p90"]
+    assert efw["percentile"] is not None

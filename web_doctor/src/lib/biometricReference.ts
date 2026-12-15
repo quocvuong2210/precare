@@ -194,3 +194,103 @@ export function formatPercentileLabel(
   }
   return `${Math.round(percentile)}th percentile`;
 }
+
+export interface LmsClassificationResult {
+  assessment: string;
+  isAbnormal: boolean;
+  alertMessage: string | null;
+}
+
+/**
+ * Evaluate clinical assessment & Rule Engine flag from an LMS percentile.
+ */
+export function evaluateLmsClassification(
+  label: string,
+  percentile: number | null | undefined,
+  value: number,
+): LmsClassificationResult {
+  if (!Number.isFinite(value) || value <= 0) {
+    return { assessment: 'Chưa có trên phiếu', isAbnormal: false, alertMessage: null };
+  }
+  if (percentile == null || !Number.isFinite(percentile)) {
+    return { assessment: 'Ngoài cửa sổ đo', isAbnormal: false, alertMessage: null };
+  }
+  const rounded = Math.round(percentile);
+  if (percentile < 3) {
+    return {
+      assessment: 'Cảnh báo (< P3)',
+      isAbnormal: true,
+      alertMessage: `${label} (${rounded}th percentile < P3): Thấp hơn ngưỡng chuẩn dưới rất nhiều, cần đánh giá FGR/bất thường tăng trưởng.`,
+    };
+  }
+  if (percentile < 10) {
+    return {
+      assessment: 'Nhỏ (< P10)',
+      isAbnormal: true,
+      alertMessage: `${label} (${rounded}th percentile < P10): Nằm dưới khoảng chuẩn bình thường (P10–P90).`,
+    };
+  }
+  if (percentile > 97) {
+    return {
+      assessment: 'Cảnh báo (> P97)',
+      isAbnormal: true,
+      alertMessage: `${label} (${rounded}th percentile > P97): Vượt ngưỡng chuẩn trên rất cao, cần theo dõi sát.`,
+    };
+  }
+  if (percentile > 90) {
+    return {
+      assessment: 'Lớn (> P90)',
+      isAbnormal: true,
+      alertMessage: `${label} (${rounded}th percentile > P90): Vượt khoảng chuẩn bình thường (P10–P90).`,
+    };
+  }
+  return { assessment: 'Bình thường', isAbnormal: false, alertMessage: null };
+}
+
+export interface BiometricRuleInput {
+  code: string;
+  label: string;
+  value: number;
+  unit: string;
+  percentile: string;
+}
+
+const LMS_CODES = new Set(['BPD', 'HC', 'AC', 'FL', 'EFW', 'CRL']);
+
+function parsePercentileNumber(label: string): number | null {
+  const match = label.match(/(\d+(?:\.\d+)?)\s*(?:st|nd|rd|th)?\s*percentile/i);
+  if (!match) return null;
+  const parsed = Number(match[1]);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+/**
+ * Compute all deterministic Rule Engine clinical flags across both non-LMS (NT, AFI, FHR)
+ * and LMS (BPD, HC, AC, FL, EFW, CRL) biometric indicators.
+ */
+export function computeRuleEngineFlags(
+  biometrics: readonly BiometricRuleInput[],
+  gaDays: number | null,
+): string[] {
+  const flags: string[] = [];
+
+  for (const b of biometrics) {
+    if (!Number.isFinite(b.value) || b.value <= 0) continue;
+
+    if (b.code === 'NT' || b.code === 'FHR' || b.code === 'AFI') {
+      const normalizedVal = b.code === 'AFI' && b.unit === 'mm' ? b.value / 10 : b.value;
+      const res = evaluateNonLmsMetric(b.code, gaDays, normalizedVal);
+      if (res.alertMessage) {
+        flags.push(res.alertMessage);
+      }
+    } else if (LMS_CODES.has(b.code)) {
+      const pct = parsePercentileNumber(b.percentile);
+      const res = evaluateLmsClassification(b.label, pct, b.value);
+      if (res.alertMessage) {
+        flags.push(res.alertMessage);
+      }
+    }
+  }
+
+  return flags;
+}

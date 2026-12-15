@@ -29,6 +29,8 @@ import {
   isFastPathExtraction,
 } from '../../lib/extractionDisplay';
 import {
+  computeRuleEngineFlags,
+  evaluateLmsClassification,
   evaluateNonLmsMetric,
   formatPercentileLabel,
   formatStandardRange,
@@ -213,11 +215,25 @@ export const Step2Review: React.FC<Step2ReviewProps> = ({
           }
           const nextRange = formatStandardRange(res.p10, res.p90, res.unit);
           const nextPct = formatPercentileLabel(res.percentile, m.value);
-          if (m.standardRange === nextRange && m.percentile === nextPct) {
+          const nextAssessment = evaluateLmsClassification(
+            m.label,
+            res.percentile,
+            m.value,
+          ).assessment;
+          if (
+            m.standardRange === nextRange &&
+            m.percentile === nextPct &&
+            m.assessment === nextAssessment
+          ) {
             return m;
           }
           changed = true;
-          return { ...m, standardRange: nextRange, percentile: nextPct };
+          return {
+            ...m,
+            standardRange: nextRange,
+            percentile: nextPct,
+            assessment: nextAssessment,
+          };
         });
 
         if (changed) {
@@ -625,18 +641,10 @@ export const Step2Review: React.FC<Step2ReviewProps> = ({
             const gaDays = parseGestationalAgeDays(
               extractionData.gestationalAgeFormatted || '',
             );
-            const getBio = (code: string) =>
-              extractionData.biometrics.find((b) => b.code === code);
-            const nt = getBio('NT')?.value || 0;
-            const afiBio = getBio('AFI');
-            const afiCm = afiBio ? (afiBio.unit === 'mm' ? afiBio.value / 10 : afiBio.value) : 0;
-            const fhr = getBio('FHR')?.value || 0;
-
-            const flags = [
-              evaluateNonLmsMetric('NT', gaDays, nt).alertMessage,
-              evaluateNonLmsMetric('AFI', gaDays, afiCm).alertMessage,
-              evaluateNonLmsMetric('FHR', gaDays, fhr).alertMessage,
-            ].filter((msg): msg is string => msg !== null);
+            const flags = computeRuleEngineFlags(
+              extractionData.biometrics,
+              gaDays,
+            );
 
             const hasFlags = flags.length > 0;
             const hasAnyBio = extractionData.biometrics.some((b) => b.value > 0);
