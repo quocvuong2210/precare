@@ -27,9 +27,9 @@ PreCare is designed as a modular micro-services monorepo architecture:
 ### 1. Docker Compose Setup
 ```bash
 cp .env.example .env
-docker-compose up --build -d
+docker compose up --build -d
 
-docker-compose down
+docker compose down
 ```
 
 ### 2. Services Access Points
@@ -46,6 +46,9 @@ PreCare provides a comprehensive set of pre-seeded accounts (doctors, pregnant w
 - **Tài khoản Bác sĩ chính:** `bacsi.leminh@phusantw.org` / `password123`
 - **Tài khoản Thai phụ mẫu (thai kỳ chuẩn):** `haiyen.le@gmail.com` / `password123`
 - **Tài khoản Thai phụ mẫu (cảnh báo FGR):** `thaochi.nguyen@gmail.com` / `password123`
+- **Thai phụ Nguyễn Thị Hạnh:** `hanhnguyen@example.com` / `password123`. Hồ sơ có 8 lần khám giả lập, trong đó 3 lần quý 2 có đủ 5 số đo đã xác nhận. Bác sĩ phụ trách là `doctor@example.com`.
+
+Sau khi lấy code, chạy `docker compose up --build -d`. Dịch vụ `pregnancy_seed` nạp hồ sơ Nguyễn Thị Hạnh vào PostgreSQL cục bộ, kể cả khi máy đã có volume. Lần đầu nạp, tuổi thai bắt đầu ở khoảng 26 tuần rồi tăng theo ngày. Các máy dùng chung dữ liệu khởi tạo và mỗi máy có cơ sở dữ liệu riêng.
 
 ## Run the Mobile App on Android
 

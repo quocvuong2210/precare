@@ -25,11 +25,10 @@ import { useAppSettings } from '../context/AppSettingsContext';
 import { colors } from '../theme/colors';
 import {
   evaluateMetricByWeek,
-  getFetalMetricBoundsByWeek,
-  getPregnancyStageInfo,
   type SeverityLevel,
 } from './UploadScreen';
-import { fetchPregnancyProfileFromDB } from '../services/api';
+import { fetchGrowthReferenceCurve, fetchPregnancyProfileFromDB, type GrowthReferencePoint } from '../services/api';
+import { getGrowthPosition, GROWTH_CHART_STANDARD, indexGrowthReference } from '../utils/fetalGrowth';
 import {
   MANUAL_FIELD_BOUNDS,
   parseMetricNumber,
@@ -91,8 +90,12 @@ export default function ManualResultEntryScreen({ navigation }: Props) {
   const { preferences, theme } = useAppSettings();
   const isEn = preferences.language === 'en';
   const [examDate, setExamDate] = useState('');
+  const [editingDate, setEditingDate] = useState(false);
   const [autoAge, setAutoAge] = useState(true);
   const [manualAge, setManualAge] = useState({ weeks: '', days: '' });
+  const [editingAge, setEditingAge] = useState(false);
+  const [editingMetric, setEditingMetric] = useState<FetalCoreKey | null>(null);
+  const [referenceCurves, setReferenceCurves] = useState<Partial<Record<FetalCoreKey, ReadonlyMap<number, GrowthReferencePoint>>> | null>(null);
   const [values, setValues] = useState<ManualFormValues>({
     bpd: '',
     hc: '',
@@ -106,27 +109,33 @@ export default function ManualResultEntryScreen({ navigation }: Props) {
   });
   const [calendarOpen, setCalendarOpen] = useState(false);
   const [eddDate, setEddDate] = useState<Date | null>(null);
-  const [calendarMonth, setCalendarMonth] = useState({ year: 2026, month: 5 });
+  const [calendarMonth, setCalendarMonth] = useState(() => {
+    const today = getLocalTodayUtcMidnight();
+    return { year: today.getUTCFullYear(), month: today.getUTCMonth() };
+  });
   const [submitting, setSubmitting] = useState(false);
 
   const setFieldValue = (key: keyof ManualFormValues, val: string) => {
     setValues((prev) => ({ ...prev, [key]: val }));
   };
 
-  const parsedDate = parseDate(examDate);
+  const parsedDate = parseDate(examDate.trim());
   const isFutureDate = Boolean(parsedDate && parsedDate.getTime() > getLocalTodayUtcMidnight().getTime());
   const dateValid = Boolean(parsedDate) && !isFutureDate;
+  const showDateError = examDate.trim() !== '' && !dateValid && !editingDate;
 
   useEffect(() => {
+    let active = true;
     fetchPregnancyProfileFromDB().then((profile) => {
       const rawEdd = profile?.edd || profile?.estimated_due_date;
-      if (typeof rawEdd === 'string') {
+      if (active && typeof rawEdd === 'string') {
         const date = new Date(`${rawEdd.slice(0, 10)}T00:00:00Z`);
         if (!Number.isNaN(date.getTime())) setEddDate(date);
       }
     }).catch(() => undefined);
+    return () => { active = false; };
   }, []);
-  const calculatedAge = getGestationalAge(parsedDate, eddDate);
+  const calculatedAge = getGestationalAge(dateValid ? parsedDate : null, eddDate);
   const age = autoAge ? calculatedAge ?? { weeks: '', days: '' } : manualAge;
 
   // Nếu để trống ô "ngày" thì mặc định hiểu là 0 ngày (tròn tuần)
@@ -139,56 +148,53 @@ export default function ManualResultEntryScreen({ navigation }: Props) {
     Number(effectiveDays) >= 0 &&
     Number(effectiveDays) <= 6;
 
-  const activeWeek = ageValid ? Number(age.weeks) : 24;
-  const stageInfo = getPregnancyStageInfo(activeWeek);
+  const showAgeError = !ageValid && (autoAge
+    ? dateValid && eddDate !== null
+    : (manualAge.weeks.trim() !== '' || manualAge.days.trim() !== '') && !editingAge);
+  const activeWeek = dateValid && ageValid ? Number(age.weeks) : undefined;
+  const activeDays = activeWeek === undefined ? undefined : activeWeek * 7 + Number(effectiveDays);
+  const canCompare = activeDays !== undefined;
+
+  useEffect(() => {
+    if (!canCompare || referenceCurves) return;
+    let active = true;
+    void Promise.all(CORE_BIOMETRIC_META.map(async ({ key }) => {
+      const curve = await fetchGrowthReferenceCurve(GROWTH_CHART_STANDARD, key).catch(() => null);
+      return [key, indexGrowthReference(key, curve)] as const;
+    })).then((curves) => {
+      if (active) setReferenceCurves(Object.fromEntries(curves));
+    });
+    return () => { active = false; };
+  }, [canCompare, referenceCurves]);
 
   const evaluatedCoreMetrics = CORE_BIOMETRIC_META.map((meta) => {
     const rawVal = values[meta.key].trim();
-    const bounds = getFetalMetricBoundsByWeek(meta.key, activeWeek, meta.unit);
+    const bounds = activeDays === undefined ? undefined : referenceCurves?.[meta.key]?.get(activeDays);
     const fieldBound = MANUAL_FIELD_BOUNDS[meta.key];
     const num = parseMetricNumber(rawVal);
     const inRange = num !== undefined && num >= fieldBound.min && num <= fieldBound.max;
 
-    if (!rawVal) {
-      return {
-        meta,
-        bounds,
-        isFilled: false,
-        isValidNumber: false,
-        status: 'normal' as SeverityLevel,
-        badgeText: 'Bắt buộc *',
-        message: `Chỉ số quan trọng cần nhập (${fieldBound.min}–${fieldBound.max} ${meta.unit}).`,
-      };
-    }
-
-    if (!inRange) {
-      return {
-        meta,
-        bounds,
-        isFilled: true,
-        isValidNumber: false,
-        status: 'danger' as SeverityLevel,
-        badgeText: 'Ngoài ngưỡng',
-        message: `Vui lòng nhập số hợp lệ từ ${fieldBound.min} đến ${fieldBound.max} ${meta.unit}.`,
-      };
-    }
-
-    const evalRes = evaluateMetricByWeek(meta.key, rawVal, activeWeek);
-    const badgeText =
-      evalRes.severity === 'danger'
-        ? 'Nguy hiểm (Đỏ)'
-        : evalRes.severity === 'warning'
-        ? 'Cần theo dõi (Vàng)'
-        : 'Đạt chuẩn tuần ' + bounds.clampedWeek;
+    const invalid = Boolean(rawVal) && !inRange && editingMetric !== meta.key;
+    const position = inRange && num !== undefined && bounds && editingMetric !== meta.key
+      ? getGrowthPosition(num, bounds)
+      : undefined;
+    const outside = position === 'below' || position === 'above';
+    const status: SeverityLevel = invalid ? 'danger' : outside ? 'warning' : 'normal';
 
     return {
       meta,
       bounds,
-      isFilled: true,
-      isValidNumber: true,
-      status: evalRes.severity,
-      badgeText,
-      message: evalRes.clinicalNote,
+      isValidNumber: inRange,
+      status,
+      muted: !invalid && position === undefined,
+      badgeText: invalid ? 'Số đo không hợp lệ'
+        : position === 'below' ? 'Thấp hơn khoảng'
+        : position === 'above' ? 'Cao hơn khoảng'
+        : position === 'within' ? 'Trong khoảng'
+        : rawVal ? 'Đã nhập' : 'Bắt buộc',
+      message: invalid
+        ? `Nhập số từ ${fieldBound.min} đến ${fieldBound.max} ${meta.unit}.`
+        : outside ? 'Bác sĩ có thể đối chiếu số đo này cùng các lần khám.' : '',
     };
   });
 
@@ -218,21 +224,15 @@ export default function ManualResultEntryScreen({ navigation }: Props) {
       diaNum <= diaBound.max &&
       sysNum > diaNum);
   const bpEval =
-    bothBpPresent && bpValid
+    bothBpPresent && bpValid && activeWeek !== undefined
       ? evaluateMetricByWeek('bp', `${Math.round(sysNum!)}/${Math.round(diaNum!)}`, activeWeek)
       : null;
 
   const allRequiredCoreValid = evaluatedCoreMetrics.every((item) => item.isValidNumber);
   const allOptionalValid = weightValid && bpValid;
 
-  const dangerCount = [
-    ...evaluatedCoreMetrics.filter((i) => i.isFilled && i.status === 'danger'),
-    ...(bpEval?.severity === 'danger' ? [bpEval] : []),
-  ].length;
-  const warningCount = [
-    ...evaluatedCoreMetrics.filter((i) => i.isFilled && i.status === 'warning'),
-    ...(bpEval?.severity === 'warning' ? [bpEval] : []),
-  ].length;
+  const dangerCount = evaluatedCoreMetrics.filter((item) => item.status === 'danger').length;
+  const warningCount = evaluatedCoreMetrics.filter((item) => item.status === 'warning').length;
 
   const canSave = dateValid && ageValid && allRequiredCoreValid && allOptionalValid;
 
@@ -251,9 +251,8 @@ export default function ManualResultEntryScreen({ navigation }: Props) {
 
   const openCalendar = () => {
     Keyboard.dismiss();
-    if (parsedDate) {
-      setCalendarMonth({ year: parsedDate.getUTCFullYear(), month: parsedDate.getUTCMonth() });
-    }
+    const date = parsedDate ?? getLocalTodayUtcMidnight();
+    setCalendarMonth({ year: date.getUTCFullYear(), month: date.getUTCMonth() });
     setCalendarOpen(true);
   };
 
@@ -338,11 +337,13 @@ export default function ManualResultEntryScreen({ navigation }: Props) {
             <Text style={styles.fieldLabel}>
               Ngày khám <Text style={styles.requiredStar}>*</Text>
             </Text>
-            <View style={[styles.inputBox, !dateValid && styles.inputBoxDanger, { marginTop: 4 }]}>
+            <View style={[styles.inputBox, showDateError && styles.inputBoxDanger, { marginTop: 4 }]}>
               <TextInput
                 accessibilityLabel="Ngày khám, định dạng ngày tháng năm"
                 value={examDate}
                 onChangeText={setExamDate}
+                onFocus={() => setEditingDate(true)}
+                onBlur={() => setEditingDate(false)}
                 placeholder="DD/MM/YYYY"
                 placeholderTextColor={colors.textLight}
                 keyboardType="numbers-and-punctuation"
@@ -358,7 +359,7 @@ export default function ManualResultEntryScreen({ navigation }: Props) {
                 <Ionicons name="calendar-outline" size={19} color="#334155" />
               </Pressable>
             </View>
-            {!dateValid && (
+            {showDateError && (
               <Text style={styles.dangerErrorText}>
                 {isFutureDate
                   ? 'Ngày khám không được lớn hơn ngày hiện tại.'
@@ -390,6 +391,8 @@ export default function ManualResultEntryScreen({ navigation }: Props) {
                     accessibilityLabel="Tuổi thai, số tuần"
                     value={age.weeks}
                     onChangeText={(weeks) => setManualAge((prev) => ({ ...prev, weeks }))}
+                    onFocus={() => setEditingAge(true)}
+                    onBlur={() => setEditingAge(false)}
                     editable={!autoAge}
                     keyboardType="number-pad"
                     maxLength={2}
@@ -405,6 +408,8 @@ export default function ManualResultEntryScreen({ navigation }: Props) {
                     accessibilityLabel="Tuổi thai, số ngày"
                     value={age.days}
                     onChangeText={(days) => setManualAge((prev) => ({ ...prev, days }))}
+                    onFocus={() => setEditingAge(true)}
+                    onBlur={() => setEditingAge(false)}
                     editable={!autoAge}
                     placeholder="0"
                     placeholderTextColor="#94A3B8"
@@ -417,56 +422,60 @@ export default function ManualResultEntryScreen({ navigation }: Props) {
                 </View>
               </View>
             </View>
-            {!ageValid && (
+            {showAgeError && (
               <Text style={styles.dangerErrorText}>
                 {autoAge
-                  ? 'Ngày khám không khớp tuổi thai 12–41 tuần. Hãy tắt “Tự tính” để nhập số tuần trực tiếp.'
+                  ? 'Tuổi thai tính từ ngày khám và ngày dự sinh nằm ngoài khoảng 12–41 tuần.'
                   : 'Vui lòng nhập tuần thai từ 12–41 (ô ngày từ 0–6, nếu để trống sẽ tính là 0 ngày).'}
               </Text>
             )}
 
-            <View style={styles.stageBanner}>
-              <Ionicons name="analytics-outline" size={16} color="#0F766E" />
-              <Text style={styles.stageBannerText}>
-                Đang so sánh theo chuẩn: {stageInfo.stageLabel}
+            {autoAge && dateValid && !eddDate && (
+              <Text style={styles.optionalNoteText}>
+                Tự tính cần ngày dự sinh trong hồ sơ thai kỳ. Bạn cũng có thể nhập tuổi thai trên phiếu.
               </Text>
-            </View>
+            )}
+            {activeWeek !== undefined && (
+              <View style={styles.stageBanner}>
+                <Ionicons name="analytics-outline" size={16} color="#0F766E" />
+                <Text style={styles.stageBannerText}>Tuổi thai tại ngày khám: {activeWeek} tuần {effectiveDays} ngày</Text>
+              </View>
+            )}
           </View>
 
           <View style={styles.sectionHeading}>
             <Text style={styles.sectionTitle}>
-              Chỉ số siêu âm bắt buộc (*) · Tuần {stageInfo.clampedWeek}
+              Chỉ số siêu âm bắt buộc (*)
             </Text>
             {(dangerCount > 0 || warningCount > 0) && (
               <View style={[styles.warningBadge, dangerCount > 0 && styles.dangerBadge]}>
                 <Text style={[styles.warningBadgeText, dangerCount > 0 && styles.dangerBadgeText]}>
                   {dangerCount > 0
-                    ? `${dangerCount} chỉ số báo ĐỎ`
-                    : `${warningCount} chỉ số báo VÀNG`}
+                    ? `${dangerCount} chỉ số cần nhập lại`
+                    : `${warningCount} chỉ số cần đối chiếu`}
                 </Text>
               </View>
             )}
           </View>
 
           <View style={styles.metricsList}>
-            {evaluatedCoreMetrics.map(({ meta, bounds, isFilled, isValidNumber, status, badgeText, message }) => {
-              const showInvalid = isFilled && !isValidNumber;
-              const frameStyle = showInvalid || (isFilled && status === 'danger')
+            {evaluatedCoreMetrics.map(({ meta, bounds, muted, status, badgeText, message }) => {
+              const frameStyle = status === 'danger'
                 ? styles.metricFrameDanger
-                : isFilled && status === 'warning'
+                : status === 'warning'
                 ? styles.metricFrameWarning
                 : styles.metricFrameNormal;
 
-              const pillStyle = !isFilled
-                ? styles.pillRequired
+              const pillStyle = muted
+                ? styles.pillMuted
                 : status === 'danger'
                 ? styles.pillDanger
                 : status === 'warning'
                 ? styles.pillWarning
                 : styles.pillNormal;
 
-              const pillTextStyle = !isFilled
-                ? styles.pillTextRequired
+              const pillTextStyle = muted
+                ? styles.pillTextMuted
                 : status === 'danger'
                 ? styles.pillTextDanger
                 : status === 'warning'
@@ -484,34 +493,38 @@ export default function ManualResultEntryScreen({ navigation }: Props) {
                     </View>
                   </View>
 
-                  <Text style={styles.rangeHintText}>
-                    Chuẩn Tuần {bounds.clampedWeek} (Tháng {stageInfo.month}): {bounds.minNormal} – {bounds.maxNormal} {meta.unit} · Báo đỏ khi {'<'} {bounds.dangerLow} hoặc {'>'} {bounds.dangerHigh} {meta.unit}
-                  </Text>
+                  {bounds && (
+                    <Text style={styles.rangeHintText}>
+                      {meta.key === 'bpd' ? 'WHO 2017 (ngoài–trong)' : 'WHO 2017'}: {bounds.p10.toLocaleString('vi-VN', { maximumFractionDigits: 1 })} – {bounds.p90.toLocaleString('vi-VN', { maximumFractionDigits: 1 })} {meta.unit}
+                    </Text>
+                  )}
 
                   <View
                     style={[
                       styles.inputBox,
-                      isFilled && status === 'danger' && styles.inputBoxDanger,
-                      isFilled && status === 'warning' && styles.inputBoxWarning,
+                      status === 'danger' && styles.inputBoxDanger,
+                      status === 'warning' && styles.inputBoxWarning,
                     ]}
                   >
                     <TextInput
                       accessibilityLabel={`${meta.label}, bắt buộc`}
                       value={values[meta.key]}
                       onChangeText={(val) => setFieldValue(meta.key, val)}
+                      onFocus={() => setEditingMetric(meta.key)}
+                      onBlur={() => setEditingMetric((current) => current === meta.key ? null : current)}
                       keyboardType="decimal-pad"
                       maxLength={8}
                       selectTextOnFocus
-                      placeholder="Bắt buộc nhập..."
+                      placeholder="Nhập số đo"
                       placeholderTextColor="#94A3B8"
                       style={[
                         styles.inputText,
-                        isFilled && status === 'danger' && styles.dangerInputText,
-                        isFilled && status === 'warning' && styles.warningInputText,
+                        status === 'danger' && styles.dangerInputText,
+                        status === 'warning' && styles.warningInputText,
                       ]}
                     />
                     <Text style={styles.unit}>{meta.unit}</Text>
-                    {isFilled && status !== 'normal' && (
+                    {status !== 'normal' && (
                       <Ionicons
                         name={status === 'danger' ? 'alert-circle' : 'warning'}
                         size={18}
@@ -521,16 +534,11 @@ export default function ManualResultEntryScreen({ navigation }: Props) {
                     )}
                   </View>
 
-                  <Text
-                    style={[
-                      styles.evalNoteText,
-                      !isFilled && styles.optionalNoteText,
-                      isFilled && status === 'warning' && styles.warningErrorText,
-                      isFilled && status === 'danger' && styles.dangerErrorText,
-                    ]}
-                  >
-                    {message}
-                  </Text>
+                  {message !== '' && (
+                    <Text style={[styles.evalNoteText, status === 'warning' ? styles.warningErrorText : styles.dangerErrorText]}>
+                      {message}
+                    </Text>
+                  )}
                 </View>
               );
             })}
@@ -690,7 +698,7 @@ export default function ManualResultEntryScreen({ navigation }: Props) {
         <View style={styles.footer}>
           <Text style={styles.saveHint}>
             {canSave
-              ? `Đã đủ các mục bắt buộc (*) theo ${stageInfo.stageLabel}. Bạn có thể gửi kết quả để Bác sĩ duyệt.`
+              ? 'Đã đủ các mục bắt buộc. Bạn có thể gửi kết quả để bác sĩ duyệt.'
               : 'Vui lòng nhập Ngày khám (*), Tuổi thai (*) và đủ 5 chỉ số siêu âm (*). Cân nặng mẹ và huyết áp có thể bỏ trống.'}
           </Text>
           <Pressable
@@ -937,13 +945,11 @@ const styles = StyleSheet.create({
   pillNormal: { backgroundColor: '#DCFCE7' },
   pillWarning: { backgroundColor: '#FEF08A' },
   pillDanger: { backgroundColor: '#FEE2E2' },
-  pillRequired: { backgroundColor: '#FEE2E2' },
   pillMuted: { backgroundColor: '#F1F5F9' },
   statusPillText: { fontSize: 10, fontWeight: '800' },
   pillTextNormal: { color: '#15803D' },
   pillTextWarning: { color: '#854D0E' },
   pillTextDanger: { color: '#991B1B' },
-  pillTextRequired: { color: '#B91C1C' },
   pillTextMuted: { color: '#64748B' },
   rangeHintText: { fontSize: 11, color: '#0F766E', fontWeight: '700', marginBottom: 8, lineHeight: 15 },
   inputBox: {

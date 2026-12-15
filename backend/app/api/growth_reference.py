@@ -8,7 +8,7 @@ from app.schemas.growth_reference import (
     BiometricMetric,
     GrowthReferenceCurveResponse,
     GrowthReferenceItemResponse,
-    GrowthStandard,
+    GrowthReferenceStandard,
     ZScoreEvaluateRequest,
     ZScoreEvaluateResponse,
 )
@@ -24,7 +24,7 @@ router = APIRouter()
 
 @router.get("/point", response_model=GrowthReferenceItemResponse)
 def get_growth_reference_point(
-    standard: GrowthStandard = Query(..., description="Chuẩn tham chiếu (intergrowth_21st | hadlock)"),
+    standard: GrowthReferenceStandard = Query(..., description="Chuẩn tham chiếu (intergrowth_21st | hadlock | who_2017)"),
     metric: BiometricMetric = Query(..., description="Chỉ số sinh trắc (crl | bpd | hc | ac | fl | efw)"),
     ga_days: int = Query(..., ge=14, le=310, description="Tuổi thai tính bằng tổng số ngày"),
     version: str = Query(DEFAULT_VERSION, description="Phiên bản bảng tham chiếu"),
@@ -49,7 +49,7 @@ def get_growth_reference_point(
 
 @router.get("/curves", response_model=GrowthReferenceCurveResponse)
 def get_growth_reference_curve(
-    standard: GrowthStandard = Query(..., description="Chuẩn tham chiếu (intergrowth_21st | hadlock)"),
+    standard: GrowthReferenceStandard = Query(..., description="Chuẩn tham chiếu (intergrowth_21st | hadlock | who_2017)"),
     metric: BiometricMetric = Query(..., description="Chỉ số sinh trắc (crl | bpd | hc | ac | fl | efw)"),
     min_ga_days: Optional[int] = Query(None, ge=14, le=310),
     max_ga_days: Optional[int] = Query(None, ge=14, le=310),

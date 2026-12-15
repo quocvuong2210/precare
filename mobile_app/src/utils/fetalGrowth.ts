@@ -19,6 +19,7 @@ export type GrowthMeasurement = {
 };
 
 const DAYS_PER_WEEK = 7;
+export const GROWTH_CHART_STANDARD = 'who_2017';
 
 export function getGrowthMeasurements(
   checkups: readonly CheckupRecordFromDB[],
@@ -48,7 +49,7 @@ export function getGrowthMeasurements(
     });
 }
 
-function indexGrowthReference(metric: GrowthMetric, curve: GrowthReferenceCurve | null) {
+export function indexGrowthReference(metric: GrowthMetric, curve: GrowthReferenceCurve | null) {
   const references = new Map<number, GrowthReferencePoint>();
   const unit = metric === 'efw' ? 'g' : 'mm';
   if (!curve || curve.metric !== metric || curve.unit !== unit) return references;
@@ -67,26 +68,6 @@ function indexGrowthReference(metric: GrowthMetric, curve: GrowthReferenceCurve 
     }
   }
   return references;
-}
-
-export function selectGrowthReferences(
-  metric: GrowthMetric,
-  measurements: readonly GrowthMeasurement[],
-  preferred: GrowthReferenceCurve | null,
-  fallback: GrowthReferenceCurve | null,
-): ReadonlyMap<number, GrowthReferencePoint> {
-  const preferredReferences = indexGrowthReference(metric, preferred);
-  const fallbackReferences = indexGrowthReference(metric, fallback);
-  if (!preferredReferences.size) return fallbackReferences;
-  if (!fallbackReferences.size) return preferredReferences;
-
-  const measuredDays = new Set(measurements.map(({ gaDays }) => gaDays));
-  const coverage = (references: ReadonlyMap<number, GrowthReferencePoint>) =>
-    [...measuredDays].filter((day) => references.has(day)).length;
-  // Use one table throughout the chart so a change in standard cannot look like a change in growth.
-  return coverage(fallbackReferences) > coverage(preferredReferences)
-    ? fallbackReferences
-    : preferredReferences;
 }
 
 export function splitGrowthReferences(
@@ -109,6 +90,33 @@ export function splitGrowthReferences(
     previous = point;
   }
   return segments;
+}
+
+export function getSharedReferenceDays(
+  curves: readonly ReadonlyMap<number, GrowthReferencePoint>[],
+) {
+  const [first, ...rest] = curves;
+  const shared = new Set<number>();
+  if (!first) return shared;
+
+  for (const [day, point] of first) {
+    if (rest.every((curve) => {
+      const other = curve.get(day);
+      return other?.standard === point.standard && other?.version === point.version;
+    })) {
+      shared.add(day);
+    }
+  }
+  return shared;
+}
+
+export function getSharedReferenceWindow(days: ReadonlySet<number>, selectedDay: number | undefined, throughDay: number) {
+  if (selectedDay === undefined || selectedDay > throughDay || !days.has(selectedDay)) return;
+  let startDay = selectedDay;
+  let endDay = selectedDay;
+  while (days.has(startDay - 1)) startDay -= 1;
+  while (endDay < throughDay && days.has(endDay + 1)) endDay += 1;
+  return endDay - startDay >= MIN_GROWTH_VIEW_DAYS ? { startDay, endDay } : undefined;
 }
 
 export function getGrowthPosition(value: number, band: GrowthReferencePoint) {
@@ -168,6 +176,7 @@ export function pickPercentileAtVerticalPosition(
 
 function valueFromLms(point: GrowthReferencePoint, z: number) {
   const { l_value: l, m_value: m, s_value: s } = point;
+  if (l === null || m === null || s === null) return;
   if (!Number.isFinite(l) || !Number.isFinite(m) || !Number.isFinite(s) || m <= 0 || s <= 0) return;
   if (Math.abs(l) < 1e-9) return m * Math.exp(s * z);
   const base = 1 + l * s * z;
@@ -186,12 +195,28 @@ export function getGrowthPercentiles(point: GrowthReferencePoint) {
   return { p5, p50: point.p50, p95 };
 }
 
-export function getGrowthHorizon(currentGaDays: number | undefined, measurements: readonly GrowthMeasurement[]) {
+export function getGrowthHorizon(
+  currentGaDays: number | undefined,
+  measurements: readonly Pick<GrowthMeasurement, 'gaDays'>[],
+) {
   const latestMeasurementDays = measurements.reduce((latest, point) => Math.max(latest, point.gaDays), 0);
   const startDays = currentGaDays !== undefined && Number.isInteger(currentGaDays) && currentGaDays >= 0
     ? currentGaDays
     : latestMeasurementDays;
   return startDays + 2 * DAYS_PER_WEEK;
+}
+
+export function getGrowthTimeline(
+  currentGaDays: number | undefined,
+  visits: readonly Pick<GrowthMeasurement, 'gaDays'>[],
+) {
+  const startDay = visits.reduce((earliest, visit) => Math.min(earliest, visit.gaDays), 14 * DAYS_PER_WEEK);
+  const throughGaDays = getGrowthHorizon(currentGaDays, visits);
+  const endDay = visits.reduce(
+    (latest, visit) => Math.max(latest, visit.gaDays),
+    Math.max(startDay + MIN_GROWTH_VIEW_DAYS, throughGaDays),
+  );
+  return { startDay, endDay, throughGaDays };
 }
 
 export function getGrowthViewport(firstDay: number, lastDay: number, focusDay: number, zoom: number) {
@@ -230,14 +255,20 @@ export function formatGrowthDifference(value: number, reference: number, isEn: b
   return `${label} ${formatGrowthValue(Math.abs(difference), isEn)} ${unit}`;
 }
 
-export function getGrowthWarningLevel(
+export function getGrowthMeasurementLevel(
   position: ReturnType<typeof getGrowthPosition> | undefined,
+): ClinicalWarningLevel | undefined {
+  if (position === 'within') return 'green';
+  if (position === 'below') return 'yellow';
+  if (position === 'above') return 'red';
+}
+
+export function getGrowthReviewLevel(
   savedLevel?: ClinicalWarningLevel,
   trajectoryDrop = false,
-): ClinicalWarningLevel | undefined {
+): 'red' | 'yellow' | undefined {
   if (savedLevel === 'red') return 'red';
-  if (savedLevel === 'yellow' || trajectoryDrop || position === 'below' || position === 'above') return 'yellow';
-  if (position === 'within' || savedLevel === 'green') return 'green';
+  if (savedLevel === 'yellow' || trajectoryDrop) return 'yellow';
 }
 export function getClinicalResult(
   results: readonly ClinicalRuleResult[],
@@ -269,20 +300,22 @@ export function getVerifiedTrajectoryDetails(
   const point = trajectory.measurements[index];
   if (!point || point.percentile == null || !Number.isFinite(point.percentile) || point.percentile < 0 || point.percentile > 100) return;
 
-  // The API delta is based on its immediately previous row, which may be unverified.
+  // Confirm that the previous API point matches the displayed checkup and reference.
   const previous = trajectory.measurements[index - 1];
   const previousBand = previous && curve.get(previous.ga_days);
   const comparable = previous && previousBand &&
     previous.ga_days < selected.gaDays &&
+    previous.percentile != null && Number.isFinite(previous.percentile) &&
     previous.checkup_date != null && previous.checkup_date < selected.date &&
     previousBand.standard === band.standard && previousBand.version === band.version &&
     measurements.some((measurement) => matchesVerifiedMeasurement(previous, measurement));
   return {
     percentile: point.percentile,
+    previousPercentile: comparable ? previous.percentile : null,
     deltaPercentile: comparable ? point.delta_percentile_from_prev : null,
     deltaValue: comparable ? point.delta_value_from_prev : null,
     dropAlert: Boolean(
-      comparable && (trajectory.metric === 'efw' || trajectory.metric === 'ac') &&
+      comparable &&
       point.is_trajectory_drop_alert && point.delta_percentile_from_prev != null &&
       point.delta_percentile_from_prev < -20,
     ),

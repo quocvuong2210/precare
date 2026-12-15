@@ -18,12 +18,16 @@
 ### 1.1 `GET /api/records/{record_id}/trajectory` (Alias: `GET /api/v1/records/{record_id}/trajectory`)
 Trả về chuỗi điểm đo sinh trắc học theo thứ tự thời gian (`gestational_age_days` tăng dần), độ lệch Delta (so với trung vị P50 và so với lần khám liền trước), cờ cảnh báo tụt `> 20` điểm bách phân vị, và đường cong chuẩn LMS 5 mốc (`3rd`, `10th`, `50th`, `90th`, `97th`).
 
+- Chuỗi biểu đồ chỉ gồm số đo đã xác nhận (`verified`).
+- Điểm đo ngoài dữ liệu của chuẩn và phiên bản được yêu cầu vẫn có giá trị gốc. `percentile`, `z_score`, `classification` và độ lệch P50 là `null` khi thiếu tham chiếu đúng ngày tuổi thai.
+- Delta bách phân vị và cờ tụt chỉ áp dụng cho hai lần khám liên tiếp có tuổi thai tăng và có tham chiếu cùng chuẩn. `warning_level` là mức cảnh báo lâm sàng đã lưu của lần khám, có thể được đánh giá riêng với bách phân vị hiển thị.
+
 - **Quyền truy cập (RBAC):** `doctor`, `admin`, `pregnant_woman` (với `pregnant_woman`, chỉ được xem hồ sơ mà `profile.patient_id == current_user.id`, vi phạm trả `403 Forbidden`).
 - **Path Parameter:**
   - `record_id` (`UUID`, required): ID của `pregnancy_profiles`.
 - **Query Parameters:**
   - `metric` (`string`, default `"efw"`): `"crl" | "bpd" | "hc" | "ac" | "fl" | "efw"`
-  - `standard` (`string`, default `"intergrowth_21st"`): `"intergrowth_21st" | "hadlock"`
+  - `standard` (`string`, default `"intergrowth_21st"`): `"intergrowth_21st" | "hadlock" | "who_2017"`
   - `version` (`string`, default `"v1.0"`): Phiên bản bảng tham chiếu LMS.
   - `min_ga_days` (`int`, optional, `14..310`): Lọc tuổi thai tối thiểu (ngày).
   - `max_ga_days` (`int`, optional, `14..310`): Lọc tuổi thai tối đa (ngày).
@@ -116,16 +120,20 @@ Trả về chuỗi điểm đo sinh trắc học theo thứ tự thời gian (`g
 
 ---
 
-## 2. ĐƯỜNG CONG CHUẨN LMS & ĐÁNH GIÁ Z-SCORE (PRC-59 / PRC-60)
+## 2. ĐƯỜNG CONG THAM CHIẾU & ĐÁNH GIÁ BÁCH PHÂN VỊ (PRC-59 / PRC-60)
+
+Chuẩn `who_2017` có đầy đủ BPD, HC, AC, FL và EFW từ **14 tuần 0 ngày đến 40 tuần 0 ngày** (`98..280`) và dùng `version=v1.0`. API nội suy tuyến tính các mốc công bố theo số ngày tuổi thai. P3 và P97 được nội suy lần lượt giữa P2,5–P5 và P95–P97,5. Các trường `l_value`, `m_value`, `s_value` là `null` vì bộ WHO dùng hồi quy phân vị. Bách phân vị của số đo là giá trị nội suy giữa các mốc, Z-score là mốc chuẩn tương đương. Ngoài P2,5–P97,5, API trả `percentile` và `z_score` là `null` cùng phân loại phía thấp hoặc cao.
+
+Dữ liệu WHO được chép từ Bảng 6–9 và 11 của Kiserud và cộng sự, PLOS Medicine (2017), giấy phép CC BY. EFW dùng bảng gộp giới tính và BPD dùng phép đo ngoài–trong. Nguồn được lưu trong [bài báo gốc](https://doi.org/10.1371/journal.pmed.1002220). Phiên bản biểu đồ mobile dùng WHO cho cả 5 chỉ số. Web có thể chọn WHO để đối chiếu. Động cơ luật lâm sàng tiếp tục sử dụng hợp đồng chuẩn riêng ở mục 3.
 
 ### 2.1 `GET /api/v1/growth-references/point`
-Tra cứu thông số LMS và 5 mốc bách phân vị (`p3`, `p10`, `p50`, `p90`, `p97`) tại đúng 1 ngày tuổi thai (`ga_days`).
+Tra cứu 5 mốc bách phân vị (`p3`, `p10`, `p50`, `p90`, `p97`) tại đúng 1 ngày tuổi thai (`ga_days`) và thông số LMS nếu bộ chuẩn có cung cấp.
 - **RBAC:** Authenticated User (`get_current_user`).
 - **Query Params:** `standard`, `metric`, `ga_days` (`14..310`), `version` (default `"v1.0"`).
 - **Response `200 OK`:** `GrowthReferenceItemResponse`.
 
 ### 2.2 `GET /api/v1/growth-references/curves`
-Tra cứu chuỗi đường cong tham chiếu LMS theo khoảng tuổi thai.
+Tra cứu chuỗi đường cong tham chiếu theo khoảng tuổi thai.
 - **RBAC:** Authenticated User (`get_current_user`).
 - **Query Params:** `standard`, `metric`, `min_ga_days` (optional), `max_ga_days` (optional), `version`.
 - **Response `200 OK`:** `{ "standard": "...", "metric": "...", "unit": "...", "version": "...", "points": [...] }`.

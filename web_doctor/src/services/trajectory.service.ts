@@ -1,13 +1,13 @@
 import api from './api';
 import {
   BiometricMetric,
-  GrowthStandard,
+  GrowthReferenceStandard,
   TrajectoryResponse,
 } from '../types/trajectory.types';
 
 export interface FetchTrajectoryOptions {
   metric?: BiometricMetric;
-  standard?: GrowthStandard;
+  standard?: GrowthReferenceStandard;
   version?: string;
   minGaDays?: number;
   maxGaDays?: number;

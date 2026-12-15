@@ -13,7 +13,7 @@ from app.models.analysis_result import AnalysisResult
 from app.models.biometric_data import BiometricData
 from app.models.checkup import Checkup
 from app.models.pregnancy_profile import PregnancyProfile
-from app.schemas.growth_reference import BiometricMetric, GrowthStandard
+from app.schemas.growth_reference import BiometricMetric, GrowthReferenceStandard
 from app.schemas.trajectory import (
     TrajectoryPoint,
     TrajectoryResponse,
@@ -39,41 +39,12 @@ def _format_ga(ga_days: int) -> str:
     return f"{ga_days // 7}w {ga_days % 7}d"
 
 
-def _evaluate_point_against_lms(
-    db: Session,
-    standard: GrowthStandard,
-    metric: BiometricMetric,
-    ga_days: int,
-    value: float,
-    version: str,
-) -> Optional[Dict[str, object]]:
-    res = evaluate_biometric_zscore(
-        db=db,
-        standard=standard,
-        metric=metric,
-        ga_days=ga_days,
-        value=value,
-        version=version,
-    )
-    if res is not None:
-        return res
-    fallback_std = "hadlock" if standard == "intergrowth_21st" else "intergrowth_21st"
-    return evaluate_biometric_zscore(
-        db=db,
-        standard=fallback_std,
-        metric=metric,
-        ga_days=ga_days,
-        value=value,
-        version=version,
-    )
-
-
 def get_pregnancy_trajectory(
     db: Session,
     pregnancy_profile_id: UUID,
     *,
     metric: BiometricMetric = "efw",
-    standard: GrowthStandard = "intergrowth_21st",
+    standard: GrowthReferenceStandard = "intergrowth_21st",
     version: str = DEFAULT_VERSION,
     min_ga_days: Optional[int] = None,
     max_ga_days: Optional[int] = None,
@@ -99,6 +70,7 @@ def get_pregnancy_trajectory(
         .filter(
             BiometricData.pregnancy_profile_id == pregnancy_profile_id,
             BiometricData.is_deleted.is_(False),
+            BiometricData.status == "verified",
             Checkup.is_deleted.is_(False),
         )
         .order_by(
@@ -145,7 +117,7 @@ def get_pregnancy_trajectory(
             continue
 
         val = float(raw_val)
-        eval_res = _evaluate_point_against_lms(
+        eval_res = evaluate_biometric_zscore(
             db=db,
             standard=standard,
             metric=metric,
@@ -161,11 +133,11 @@ def get_pregnancy_trajectory(
         delta_from_median_pct: Optional[float] = None
 
         if eval_res is not None:
-            z_score = float(eval_res["z_score"])  # type: ignore[arg-type]
-            percentile = float(eval_res["percentile"])  # type: ignore[arg-type]
+            z_score = eval_res["z_score"]  # type: ignore[assignment]
+            percentile = eval_res["percentile"]  # type: ignore[assignment]
             classification = str(eval_res["classification"])
             ref = eval_res["reference"]
-            median_m = float(getattr(ref, "m_value", 0.0) or 0.0)
+            median_m = float(getattr(ref, "p50", 0.0))
             if median_m > 0:
                 delta_from_median = round(val - median_m, 2)
                 delta_from_median_pct = round(((val - median_m) / median_m) * 100.0, 2)
@@ -184,7 +156,7 @@ def get_pregnancy_trajectory(
                     (delta_value_from_prev / delta_ga_days_from_prev) * 7.0,
                     2,
                 )
-            if percentile is not None and prev_point.percentile is not None:
+            if delta_ga_days_from_prev > 0 and percentile is not None and prev_point.percentile is not None:
                 delta_percentile_from_prev = round(percentile - prev_point.percentile, 2)
                 is_drop_alert = delta_percentile_from_prev < -20.0
 
@@ -216,13 +188,13 @@ def get_pregnancy_trajectory(
         overall_delta_value = (
             round(last_pt.value - first_pt.value, 2) if len(measurements) >= 2 else 0.0
         )
-        overall_delta_percentile = (
-            round(last_pt.percentile - first_pt.percentile, 2)
-            if len(measurements) >= 2
-            and last_pt.percentile is not None
-            and first_pt.percentile is not None
-            else (0.0 if len(measurements) == 1 and last_pt.percentile is not None else None)
-        )
+        first_percentile = next((pt for pt in measurements if pt.percentile is not None), None)
+        overall_delta_percentile = None
+        if first_percentile is not None and first_percentile.percentile is not None and last_pt.percentile is not None:
+            if first_percentile.ga_days < last_pt.ga_days:
+                overall_delta_percentile = round(last_pt.percentile - first_percentile.percentile, 2)
+            elif len(measurements) == 1:
+                overall_delta_percentile = 0.0
         summary = TrajectorySummary(
             total_points=len(measurements),
             latest_ga_days=last_pt.ga_days,

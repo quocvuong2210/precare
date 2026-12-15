@@ -12,6 +12,7 @@ function transpileTs(relativePath) {
       module: ts.ModuleKind.CommonJS,
       target: ts.ScriptTarget.ES2020,
       esModuleInterop: true,
+      jsx: ts.JsxEmit.React,
     },
   }).outputText;
 }
@@ -61,6 +62,75 @@ function loadManualEntryService() {
   const apiMod = runModule(apiCode, {});
   return runModule(manualCode, { './api': apiMod });
 }
+
+test('the blank manual form shows no errors or reference week, then validates an invalid date after blur', () => {
+  const states = [];
+  let cursor = 0;
+  const react = {
+    useEffect: () => {},
+    useState: (initial) => {
+      const index = cursor++;
+      if (!(index in states)) states[index] = typeof initial === 'function' ? initial() : initial;
+      return [states[index], (value) => {
+        states[index] = typeof value === 'function' ? value(states[index]) : value;
+      }];
+    },
+    createElement: (type, props, ...children) => ({ type, props, children }),
+  };
+  const module = { exports: {} };
+  const native = Object.fromEntries([
+    'ActivityIndicator', 'KeyboardAvoidingView', 'Modal', 'Pressable', 'ScrollView', 'Switch', 'Text', 'TextInput', 'View',
+  ].map((name) => [name, name]));
+  const imports = {
+    react,
+    'react-native': { ...native, Platform: { OS: 'android' }, StyleSheet: { create: (styles) => styles } },
+    'expo-status-bar': { StatusBar: 'StatusBar' },
+    'react-native-safe-area-context': { SafeAreaView: 'SafeAreaView' },
+    '@expo/vector-icons': { Ionicons: 'Ionicons' },
+    '../components/ScreenHeader': 'ScreenHeader',
+    '../context/AppSettingsContext': { useAppSettings: () => ({ preferences: { language: 'vi' }, theme: {} }) },
+    '../theme/colors': { colors: {} },
+    '../services/manualEntry.service': loadManualEntryService(),
+    './UploadScreen': {},
+    '../services/api': {},
+    '../utils/fetalGrowth': {},
+  };
+  vm.runInNewContext(transpileTs('../src/screens/ManualResultEntryScreen.tsx'), {
+    module,
+    exports: module.exports,
+    require: (name) => {
+      if (name in imports) return imports[name];
+      throw new Error(`Unexpected import: ${name}`);
+    },
+  });
+
+  function flatten(node) {
+    if (Array.isArray(node)) return node.flatMap(flatten);
+    if (node && typeof node === 'object') return [node, ...node.children.flatMap(flatten)];
+    return typeof node === 'string' ? [node] : [];
+  }
+  function render() {
+    cursor = 0;
+    return flatten(module.exports.default({ navigation: {} }));
+  }
+  const hasText = (tree, text) => tree.some((node) => typeof node === 'string' && node.includes(text));
+  const tree = render();
+  assert.equal(hasText(tree, 'Nhập ngày hợp lệ'), false);
+  assert.equal(hasText(tree, 'nằm ngoài khoảng 12–41 tuần'), false);
+  assert.equal(hasText(tree, 'Tuần 24'), false);
+  assert.equal(hasText(tree, 'Số đo không hợp lệ'), false);
+  assert.ok(tree.some((node) => node.type === 'Pressable' && node.props.disabled && hasText(flatten(node), 'Gửi kết quả cho bác sĩ duyệt')));
+
+  const date = tree.find((node) => node.type === 'TextInput' && node.props.placeholder === 'DD/MM/YYYY');
+  date.props.onFocus();
+  date.props.onChangeText('31/02/2026');
+  assert.equal(hasText(render(), 'Nhập ngày hợp lệ'), false);
+  date.props.onBlur();
+  assert.equal(hasText(render(), 'Nhập ngày hợp lệ'), true);
+  assert.equal(hasText(render(), 'nằm ngoài khoảng 12–41 tuần'), false);
+  date.props.onChangeText('');
+  assert.equal(hasText(render(), 'Nhập ngày hợp lệ'), false);
+});
 
 test('buildManualFormPayload requires all 5 core fetal biometrics and rejects future dates or half-filled BP', () => {
   const svc = loadManualEntryService();
@@ -118,7 +188,7 @@ test('buildManualFormPayload requires all 5 core fetal biometrics and rejects fu
   );
 });
 
-test('buildManualFormPayload allows null for all optional fields when 5 core metrics are present, and maps optional vitals/labs when provided', () => {
+test('buildManualFormPayload allows blank optional vitals and includes entered vitals and notes', () => {
   const svc = loadManualEntryService();
   const profileId = '10000000-0000-0000-0000-000000000002';
 
@@ -142,7 +212,7 @@ test('buildManualFormPayload allows null for all optional fields when 5 core met
   assert.equal(coreOnly.weight_kg, null);
   assert.equal(coreOnly.blood_pressure_systolic, null);
   assert.equal(coreOnly.blood_pressure_diastolic, null);
-  assert.deepEqual(coreOnly.biometrics, {
+  assert.deepEqual({ ...coreOnly.biometrics }, {
     bpd: 80.5,
     hc: 295,
     ac: 275,
@@ -160,13 +230,9 @@ test('buildManualFormPayload allows null for all optional fields when 5 core met
         ac: '275',
         fl: '60',
         efw: '1850',
-        fhr: '146',
-        afi: '13.5',
         weight: '59.2',
         systolicBp: '118',
         diastolicBp: '76',
-        hgb: '11.8',
-        pro: 'Âm tính',
         notes: 'Ngôi đầu thuận',
       },
       gestationalAge: { weeks: '32', days: '2' },
@@ -178,9 +244,5 @@ test('buildManualFormPayload allows null for all optional fields when 5 core met
   assert.equal(fullEntry.weight_kg, 59.2);
   assert.equal(fullEntry.blood_pressure_systolic, 118);
   assert.equal(fullEntry.blood_pressure_diastolic, 76);
-  assert.match(fullEntry.notes, /FHR.*146 bpm/);
-  assert.match(fullEntry.notes, /AFI.*13\.5 cm/);
-  assert.match(fullEntry.notes, /HGB.*11\.8 g\/dL/);
-  assert.match(fullEntry.notes, /Protein niệu: Âm tính/);
   assert.match(fullEntry.notes, /Ngôi đầu thuận/);
 });
