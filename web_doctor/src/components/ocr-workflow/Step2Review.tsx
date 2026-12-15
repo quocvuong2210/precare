@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ChevronLeft,
@@ -21,13 +21,35 @@ import {
   Loader2,
   X,
 } from 'lucide-react';
-import { DocumentExtractionData, UploadFileItem } from './mockOcrData';
+import { BiometricMetric, DocumentExtractionData, UploadFileItem } from './mockOcrData';
 import { DocumentViewer } from './DocumentViewer';
 import {
   getConfidenceTone,
   getExtractionBadgeInfo,
   isFastPathExtraction,
 } from '../../lib/extractionDisplay';
+import {
+  evaluateNonLmsMetric,
+  formatPercentileLabel,
+  formatStandardRange,
+  NonLmsMetricCode,
+  parseGestationalAgeDays,
+} from '../../lib/biometricReference';
+import { evaluateGrowthBatch } from '../../services/growthReference.service';
+import type { GrowthBiometricMetric } from '../../types/growthReference.types';
+
+const LMS_METRIC_CODES = ['BPD', 'HC', 'AC', 'FL', 'EFW', 'CRL'] as const;
+type LmsMetricCode = (typeof LMS_METRIC_CODES)[number];
+
+const NON_LMS_METRIC_CODES: readonly NonLmsMetricCode[] = ['FHR', 'AFI', 'NT'];
+
+function isLmsCode(code: BiometricMetric['code']): code is LmsMetricCode {
+  return (LMS_METRIC_CODES as readonly string[]).includes(code);
+}
+
+function isNonLmsCode(code: BiometricMetric['code']): code is NonLmsMetricCode {
+  return (NON_LMS_METRIC_CODES as readonly string[]).includes(code);
+}
 
 interface Step2ReviewProps {
   files: UploadFileItem[];
@@ -60,6 +82,173 @@ export const Step2Review: React.FC<Step2ReviewProps> = ({
   const [openSection, setOpenSection] = useState<'vitals' | 'biometrics' | 'labs' | 'conclusions'>('biometrics');
   const [hasModified, setHasModified] = useState(false);
   const [isDeleteConfirmOpen, setIsDeleteConfirmOpen] = useState(false);
+
+  const activeFileId = files[activeFileIndex]?.id ?? extractionData.fileId;
+  const latestExtractionRef = useRef(extractionData);
+  latestExtractionRef.current = extractionData;
+  const onUpdateRef = useRef(onUpdateExtractionData);
+  onUpdateRef.current = onUpdateExtractionData;
+
+  const lmsValuesKey = LMS_METRIC_CODES.map((code) => {
+    const bio = extractionData.biometrics.find((b) => b.code === code);
+    return `${code}:${bio?.value ?? ''}`;
+  }).join('|');
+
+  const nonLmsValuesKey = NON_LMS_METRIC_CODES.map((code) => {
+    const bio = extractionData.biometrics.find((b) => b.code === code);
+    return `${code}:${bio?.value ?? ''}:${bio?.unit ?? ''}`;
+  }).join('|');
+
+  // Synchronously evaluate non-LMS metrics (FHR, AFI, NT)
+  useEffect(() => {
+    const current = latestExtractionRef.current;
+    const gaDays = parseGestationalAgeDays(current.gestationalAgeFormatted || '');
+    let changed = false;
+
+    const nextBiometrics = current.biometrics.map((m) => {
+      if (!isNonLmsCode(m.code)) return m;
+      const numericValue =
+        m.code === 'AFI' && m.unit === 'mm' ? m.value / 10 : m.value;
+      const evaluated = evaluateNonLmsMetric(m.code, gaDays, numericValue);
+      if (
+        m.standardRange === evaluated.standardRange &&
+        m.percentile === evaluated.badge
+      ) {
+        return m;
+      }
+      changed = true;
+      return {
+        ...m,
+        standardRange: evaluated.standardRange,
+        percentile: evaluated.badge,
+      };
+    });
+
+    if (changed) {
+      onUpdateRef.current({
+        ...current,
+        biometrics: nextBiometrics,
+      });
+    }
+  }, [activeFileId, extractionData.gestationalAgeFormatted, nonLmsValuesKey]);
+
+  // Debounced (300ms) LMS biometric evaluation against backend growth references
+  useEffect(() => {
+    const current = latestExtractionRef.current;
+    const gaDays = parseGestationalAgeDays(current.gestationalAgeFormatted || '');
+
+    if (gaDays === null || gaDays < 14 || gaDays > 310) {
+      let changed = false;
+      const nextBiometrics = current.biometrics.map((m) => {
+        if (!isLmsCode(m.code)) return m;
+        const nextRange = 'Cần tuổi thai';
+        const nextPct = '--';
+        if (m.standardRange === nextRange && m.percentile === nextPct) return m;
+        changed = true;
+        return { ...m, standardRange: nextRange, percentile: nextPct };
+      });
+      if (changed) {
+        onUpdateRef.current({ ...current, biometrics: nextBiometrics });
+      }
+      return;
+    }
+
+    let loadingChanged = false;
+    const loadingBiometrics = current.biometrics.map((m) => {
+      if (!isLmsCode(m.code)) return m;
+      if (m.standardRange === 'Đang tính...') return m;
+      loadingChanged = true;
+      return { ...m, standardRange: 'Đang tính...' };
+    });
+    if (loadingChanged) {
+      onUpdateRef.current({ ...current, biometrics: loadingBiometrics });
+    }
+
+    const controller = new AbortController();
+    const metrics: Partial<Record<GrowthBiometricMetric, number | null>> = {};
+    for (const code of LMS_METRIC_CODES) {
+      const bio = current.biometrics.find((b) => b.code === code);
+      const key = code.toLowerCase() as GrowthBiometricMetric;
+      metrics[key] =
+        bio && Number.isFinite(bio.value) && bio.value > 0 ? bio.value : null;
+    }
+
+    const timer = window.setTimeout(async () => {
+      try {
+        const response = await evaluateGrowthBatch(
+          {
+            ga_days: gaDays,
+            standard: 'intergrowth_21st',
+            metrics,
+          },
+          controller.signal,
+        );
+        if (controller.signal.aborted) return;
+
+        const latest = latestExtractionRef.current;
+        let changed = false;
+        const nextBiometrics = latest.biometrics.map((m) => {
+          if (!isLmsCode(m.code)) return m;
+          const res =
+            response.results[m.code.toLowerCase() as GrowthBiometricMetric];
+          if (
+            !res ||
+            !res.available ||
+            res.p10 == null ||
+            res.p90 == null ||
+            !res.unit
+          ) {
+            const nextRange = 'Ngoài cửa sổ đo';
+            const nextPct = '--';
+            if (m.standardRange === nextRange && m.percentile === nextPct) {
+              return m;
+            }
+            changed = true;
+            return { ...m, standardRange: nextRange, percentile: nextPct };
+          }
+          const nextRange = formatStandardRange(res.p10, res.p90, res.unit);
+          const nextPct = formatPercentileLabel(res.percentile, m.value);
+          if (m.standardRange === nextRange && m.percentile === nextPct) {
+            return m;
+          }
+          changed = true;
+          return { ...m, standardRange: nextRange, percentile: nextPct };
+        });
+
+        if (changed) {
+          onUpdateRef.current({ ...latest, biometrics: nextBiometrics });
+        }
+      } catch (err: unknown) {
+        if (
+          controller.signal.aborted ||
+          (err instanceof Error &&
+            (err.name === 'AbortError' || err.name === 'CanceledError'))
+        ) {
+          return;
+        }
+        const latest = latestExtractionRef.current;
+        let changed = false;
+        const nextBiometrics = latest.biometrics.map((m) => {
+          if (!isLmsCode(m.code)) return m;
+          const nextRange = 'Không thể tính chuẩn';
+          const nextPct = '--';
+          if (m.standardRange === nextRange && m.percentile === nextPct) {
+            return m;
+          }
+          changed = true;
+          return { ...m, standardRange: nextRange, percentile: nextPct };
+        });
+        if (changed) {
+          onUpdateRef.current({ ...latest, biometrics: nextBiometrics });
+        }
+      }
+    }, 300);
+
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [activeFileId, extractionData.gestationalAgeFormatted, lmsValuesKey]);
 
   const formattedVisitDate = (() => {
     if (!extractionData.visitDate) return 'Chưa rõ ngày';
@@ -428,6 +617,9 @@ export const Step2Review: React.FC<Step2ReviewProps> = ({
 
           {/* 2. Rule Engine Clinical Screening Card (Deterministic Hadlock/Obstetric Rules) */}
           {(() => {
+            const gaDays = parseGestationalAgeDays(
+              extractionData.gestationalAgeFormatted || '',
+            );
             const getBio = (code: string) =>
               extractionData.biometrics.find((b) => b.code === code);
             const nt = getBio('NT')?.value || 0;
@@ -435,18 +627,11 @@ export const Step2Review: React.FC<Step2ReviewProps> = ({
             const afiCm = afiBio ? (afiBio.unit === 'mm' ? afiBio.value / 10 : afiBio.value) : 0;
             const fhr = getBio('FHR')?.value || 0;
 
-            const flags: string[] = [];
-            if (nt >= 3.0) {
-              flags.push(`Độ mờ da gáy (NT = ${nt} mm) >= 3.0 mm: Cần sàng lọc bất thường nhiễm sắc thể.`);
-            }
-            if (afiCm > 0 && afiCm < 5) {
-              flags.push(`Chỉ số ối (AFI = ${afiCm.toFixed(1)} cm) < 5 cm: Cảnh báo thiểu ối.`);
-            } else if (afiCm > 24) {
-              flags.push(`Chỉ số ối (AFI = ${afiCm.toFixed(1)} cm) > 24 cm: Cảnh báo đa ối.`);
-            }
-            if (fhr > 0 && (fhr < 110 || fhr > 160)) {
-              flags.push(`Nhịp tim thai (FHR = ${fhr} bpm) ngoài khoảng bình thường (110–160 bpm).`);
-            }
+            const flags = [
+              evaluateNonLmsMetric('NT', gaDays, nt).alertMessage,
+              evaluateNonLmsMetric('AFI', gaDays, afiCm).alertMessage,
+              evaluateNonLmsMetric('FHR', gaDays, fhr).alertMessage,
+            ].filter((msg): msg is string => msg !== null);
 
             const hasFlags = flags.length > 0;
             const hasAnyBio = extractionData.biometrics.some((b) => b.value > 0);
