@@ -1,3 +1,4 @@
+import { useSettings } from '../../context/SettingsContext';
 import React, { useState } from 'react';
 import {
   ChevronLeft,
@@ -32,6 +33,8 @@ export const Step3Approval: React.FC<Step3ApprovalProps> = ({
   onConfirmAndSave,
   patientName,
 }) => {
+  const { preferences } = useSettings();
+  const isEn = preferences.language === 'en';
   const [isChecked1, setIsChecked1] = useState(true);
   const [isChecked2, setIsChecked2] = useState(true);
   const [isPreviewModalOpen, setIsPreviewModalOpen] = useState(false);
@@ -66,7 +69,7 @@ export const Step3Approval: React.FC<Step3ApprovalProps> = ({
           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold text-slate-700 bg-white border border-slate-200/80 hover:bg-slate-50 transition-colors shadow-2xs cursor-pointer"
         >
           <ChevronLeft className="w-4 h-4 text-slate-500" />
-          <span>Quay lại Bước 2 (Đối chiếu)</span>
+          <span>{isEn ? "Back to step 2 (reconcile)" : "Quay lại Bước 2 (Đối chiếu)"}</span>
         </button>
 
         <div className="flex items-center gap-2">
@@ -80,10 +83,10 @@ export const Step3Approval: React.FC<Step3ApprovalProps> = ({
       {/* Main Title */}
       <div>
         <h2 className="text-2xl font-black text-slate-900 tracking-tight">
-          Kiểm tra tổng hợp &amp; Phê duyệt lưu vào hồ sơ điện tử
+          {isEn ? "Review and approve for the medical record" : "Kiểm tra tổng hợp & Phê duyệt lưu vào hồ sơ điện tử"}
         </h2>
         <p className="text-xs text-slate-500 mt-1">
-          Đảm bảo toàn bộ chỉ số trích xuất đã được bác sĩ xác minh tính chính xác trước khi lưu vào CSDL.
+          {isEn ? "Verify all extracted values before saving them to the medical record." : "Đảm bảo toàn bộ chỉ số trích xuất đã được bác sĩ xác minh tính chính xác trước khi lưu vào CSDL."}
         </p>
       </div>
 
@@ -95,8 +98,8 @@ export const Step3Approval: React.FC<Step3ApprovalProps> = ({
             ✓
           </div>
           <div className="min-w-0">
-            <div className="text-xs font-bold text-slate-800">1. Chọn &amp; tải tệp</div>
-            <div className="text-[10px] text-emerald-700 font-semibold truncate">Đã xong</div>
+            <div className="text-xs font-bold text-slate-800">{isEn ? "1. Choose and upload files" : "1. Chọn & tải tệp"}</div>
+            <div className="text-[10px] text-emerald-700 font-semibold truncate">{isEn ? "Complete" : "Đã xong"}</div>
           </div>
         </div>
 
@@ -106,8 +109,8 @@ export const Step3Approval: React.FC<Step3ApprovalProps> = ({
             ✓
           </div>
           <div className="min-w-0">
-            <div className="text-xs font-bold text-slate-800">2. Xử lý &amp; đối chiếu tài liệu</div>
-            <div className="text-[10px] text-emerald-700 font-semibold truncate">Đã xong</div>
+            <div className="text-xs font-bold text-slate-800">{isEn ? "2. Process and reconcile files" : "2. Xử lý & đối chiếu tài liệu"}</div>
+            <div className="text-[10px] text-emerald-700 font-semibold truncate">{isEn ? "Complete" : "Đã xong"}</div>
           </div>
         </div>
 
@@ -117,8 +120,8 @@ export const Step3Approval: React.FC<Step3ApprovalProps> = ({
             3
           </div>
           <div className="min-w-0">
-            <div className="text-xs font-bold text-[#275248]">3. Kiểm tra &amp; xác nhận</div>
-            <div className="text-[10px] text-slate-500 font-medium truncate">Đang làm</div>
+            <div className="text-xs font-bold text-[#275248]">{isEn ? "3. Review and confirm" : "3. Kiểm tra & xác nhận"}</div>
+            <div className="text-[10px] text-slate-500 font-medium truncate">{isEn ? "In progress" : "Đang làm"}</div>
           </div>
         </div>
       </div>
@@ -139,14 +142,14 @@ export const Step3Approval: React.FC<Step3ApprovalProps> = ({
               </span>
             </div>
             <div className="text-xs text-slate-500 mt-0.5 truncate">
-              {extractionData.fileSizeFormatted} • Ngày khám:{' '}
+              {extractionData.fileSizeFormatted} • {isEn ? 'Visit date:' : 'Ngày khám:'}{' '}
               <strong className="text-slate-700">
                 {(() => {
                   const m = extractionData.visitDate?.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-                  return m ? `${m[3]}/${m[2]}/${m[1]}` : extractionData.visitDate || 'Hôm nay';
+                  return m ? `${m[3]}/${m[2]}/${m[1]}` : extractionData.visitDate || (isEn ? "Today" : "Hôm nay");
                 })()}
               </strong>{' '}
-              • BS thực hiện:{' '}
+              • {isEn ? 'Clinician:' : 'BS thực hiện:'}{' '}
               <strong className="text-slate-700">{extractionData.doctorPerformer}</strong> •{' '}
               {extractionData.department}
             </div>
@@ -159,7 +162,7 @@ export const Step3Approval: React.FC<Step3ApprovalProps> = ({
           className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 transition-colors shadow-2xs shrink-0 cursor-pointer"
         >
           <Eye className="w-3.5 h-3.5 text-slate-500" />
-          <span>Xem file gốc</span>
+          <span>{isEn ? "View original file" : "Xem file gốc"}</span>
         </button>
       </div>
 
@@ -172,19 +175,19 @@ export const Step3Approval: React.FC<Step3ApprovalProps> = ({
             const v = extractionData.vitals;
             const vitalCards = [
               v.bloodPressureSystolic > 0 && v.bloodPressureDiastolic > 0
-                ? { label: 'Huyết áp', value: `${v.bloodPressureSystolic}/${v.bloodPressureDiastolic}`, unit: 'mmHg' }
+                ? { label: (isEn ? "Blood pressure" : "Huyết áp"), value: `${v.bloodPressureSystolic}/${v.bloodPressureDiastolic}`, unit: 'mmHg' }
                 : null,
-              v.weightKg > 0 ? { label: 'Cân nặng', value: `${v.weightKg}`, unit: 'kg' } : null,
-              v.heartRateBpm > 0 ? { label: 'Mạch', value: `${v.heartRateBpm}`, unit: 'lần/phút' } : null,
-              v.temperatureC > 0 ? { label: 'Thân nhiệt', value: `${v.temperatureC}`, unit: '°C' } : null,
-              v.bmi > 0 ? { label: 'Chỉ số BMI', value: `${v.bmi}`, unit: 'kg/m²' } : null,
+              v.weightKg > 0 ? { label: (isEn ? "Weight" : "Cân nặng"), value: `${v.weightKg}`, unit: 'kg' } : null,
+              v.heartRateBpm > 0 ? { label: (isEn ? "Pulse" : "Mạch"), value: `${v.heartRateBpm}`, unit: (isEn ? "bpm" : "lần/phút") } : null,
+              v.temperatureC > 0 ? { label: (isEn ? "Temperature" : "Thân nhiệt"), value: `${v.temperatureC}`, unit: '°C' } : null,
+              v.bmi > 0 ? { label: (isEn ? "BMI" : "Chỉ số BMI"), value: `${v.bmi}`, unit: 'kg/m²' } : null,
             ].filter((item): item is { label: string; value: string; unit: string } => item !== null);
 
             return (
               <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs space-y-4">
                 <div className="flex items-center justify-between pb-2 border-b border-slate-100">
                   <h3 className="text-xs font-bold text-slate-900 tracking-wider uppercase">
-                    I. THÔNG TIN THAI PHỤ &amp; CHỈ SỐ SINH HIỆU
+                    {isEn ? "I. PATIENT DETAILS AND VITAL SIGNS" : "I. THÔNG TIN THAI PHỤ & CHỈ SỐ SINH HIỆU"}
                   </h3>
                   <span
                     className={`text-[10px] font-bold px-2.5 py-0.5 rounded border ${
@@ -193,13 +196,13 @@ export const Step3Approval: React.FC<Step3ApprovalProps> = ({
                         : 'text-slate-500 bg-slate-100 border-slate-200'
                     }`}
                   >
-                    {vitalsFilledCount}/5 chỉ số đã có
+                    {vitalsFilledCount}/5 {isEn ? 'values available' : 'chỉ số đã có'}
                   </span>
                 </div>
 
                 {vitalCards.length === 0 ? (
                   <div className="p-4 rounded-xl bg-slate-50/70 border border-slate-200/80 text-xs text-slate-500 text-center">
-                    Không có chỉ số sinh hiệu nào được ghi nhận trên phiếu này.
+                    {isEn ? "No vital signs were recorded on this document." : "Không có chỉ số sinh hiệu nào được ghi nhận trên phiếu này."}
                   </div>
                 ) : (
                   <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
@@ -232,7 +235,7 @@ export const Step3Approval: React.FC<Step3ApprovalProps> = ({
               <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs space-y-4">
                 <div className="flex items-center justify-between pb-2 border-b border-slate-100">
                   <h3 className="text-xs font-bold text-slate-900 tracking-wider uppercase">
-                    II. SINH TRẮC HỌC THAI NHI (SIÊU ÂM)
+                    {isEn ? "II. FETAL BIOMETRY (ULTRASOUND)" : "II. SINH TRẮC HỌC THAI NHI (SIÊU ÂM)"}
                   </h3>
                   <span
                     className={`text-[10px] font-bold px-2.5 py-0.5 rounded border ${
@@ -241,24 +244,24 @@ export const Step3Approval: React.FC<Step3ApprovalProps> = ({
                         : 'text-slate-500 bg-slate-100 border-slate-200'
                     }`}
                   >
-                    {bioFilledCount}/{extractionData.biometrics.length} chỉ số đã có
+                    {bioFilledCount}/{extractionData.biometrics.length} {isEn ? 'values available' : 'chỉ số đã có'}
                   </span>
                 </div>
 
                 {filledBiometrics.length === 0 ? (
                   <div className="p-4 rounded-xl bg-slate-50/70 border border-slate-200/80 text-xs text-slate-500 text-center">
-                    Không có chỉ số sinh trắc học thai nhi nào được ghi nhận trên phiếu này.
+                    {isEn ? "No fetal biometry was recorded on this document." : "Không có chỉ số sinh trắc học thai nhi nào được ghi nhận trên phiếu này."}
                   </div>
                 ) : (
                   <div className="overflow-x-auto">
                     <table className="w-full text-left border-collapse text-xs">
                       <thead>
                         <tr className="border-b border-slate-100 text-slate-500 text-[11px] font-semibold">
-                          <th className="py-2.5 px-2">CHỈ SỐ</th>
-                          <th className="py-2.5 px-2 text-center">GIÁ TRỊ TRÍCH XUẤT</th>
-                          <th className="py-2.5 px-2 text-center">KHOẢNG CHUẨN THAM CHIẾU</th>
-                          <th className="py-2.5 px-2 text-center">BÁCH PHÂN VỊ (GA)</th>
-                          <th className="py-2.5 px-2 text-right">ĐÁNH GIÁ</th>
+                          <th className="py-2.5 px-2">{isEn ? "MEASUREMENT" : "CHỈ SỐ"}</th>
+                          <th className="py-2.5 px-2 text-center">{isEn ? "EXTRACTED VALUE" : "GIÁ TRỊ TRÍCH XUẤT"}</th>
+                          <th className="py-2.5 px-2 text-center">{isEn ? "REFERENCE RANGE" : "KHOẢNG CHUẨN THAM CHIẾU"}</th>
+                          <th className="py-2.5 px-2 text-center">{isEn ? "PERCENTILE (GA)" : "BÁCH PHÂN VỊ (GA)"}</th>
+                          <th className="py-2.5 px-2 text-right">{isEn ? "ASSESSMENT" : "ĐÁNH GIÁ"}</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
@@ -305,26 +308,26 @@ export const Step3Approval: React.FC<Step3ApprovalProps> = ({
               <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs space-y-4">
                 <div className="flex items-center justify-between pb-2 border-b border-slate-100">
                   <h3 className="text-xs font-bold text-slate-900 tracking-wider uppercase">
-                    III. XÉT NGHIỆM HUYẾT HỌC &amp; SINH HÓA NƯỚC TIỂU
+                    {isEn ? "III. BLOOD TESTS AND URINALYSIS" : "III. XÉT NGHIỆM HUYẾT HỌC & SINH HÓA NƯỚC TIỂU"}
                   </h3>
                   {abnormalLabsCount > 0 ? (
                     <span className="text-[10px] font-bold text-amber-800 bg-amber-50 px-2.5 py-0.5 rounded border border-amber-200">
-                      {abnormalLabsCount} chỉ số cần chú ý
+                      {abnormalLabsCount} {isEn ? 'values need attention' : 'chỉ số cần chú ý'}
                     </span>
                   ) : filledLabs.length > 0 ? (
                     <span className="text-[10px] font-bold text-emerald-800 bg-emerald-50 px-2.5 py-0.5 rounded border border-emerald-200">
-                      {filledLabs.length}/{extractionData.labs.length} chỉ số đã có
+                      {filledLabs.length}/{extractionData.labs.length} {isEn ? 'values available' : 'chỉ số đã có'}
                     </span>
                   ) : (
                     <span className="text-[10px] font-bold text-slate-500 bg-slate-100 px-2.5 py-0.5 rounded border border-slate-200">
-                      0/{extractionData.labs.length} chỉ số đã có
+                      0/{extractionData.labs.length} {isEn ? 'values available' : 'chỉ số đã có'}
                     </span>
                   )}
                 </div>
 
                 {filledLabs.length === 0 ? (
                   <div className="p-4 rounded-xl bg-slate-50/70 border border-slate-200/80 text-xs text-slate-500 text-center">
-                    Không có chỉ số xét nghiệm huyết học / sinh hóa nước tiểu nào được ghi nhận trên phiếu này.
+                    {isEn ? "No blood or urine test values were recorded on this document." : "Không có chỉ số xét nghiệm huyết học / sinh hóa nước tiểu nào được ghi nhận trên phiếu này."}
                   </div>
                 ) : (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
@@ -397,10 +400,10 @@ export const Step3Approval: React.FC<Step3ApprovalProps> = ({
           <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs space-y-3">
             <div className="flex items-center justify-between pb-2 border-b border-slate-100">
               <h3 className="text-xs font-bold text-slate-900 tracking-wider uppercase">
-                IV. KẾT LUẬN CHUYÊN MÔN &amp; DẶN DÒ ĐIỀU TRỊ
+                {isEn ? "IV. CLINICAL FINDINGS AND CARE INSTRUCTIONS" : "IV. KẾT LUẬN CHUYÊN MÔN & DẶN DÒ ĐIỀU TRỊ"}
               </h3>
               <span className="text-[10px] font-bold text-slate-600 bg-slate-100 px-2 py-0.5 rounded">
-                Đã hiệu chỉnh bởi BS
+                {isEn ? "Edited by a doctor" : "Đã hiệu chỉnh bởi BS"}
               </span>
             </div>
 
@@ -408,25 +411,25 @@ export const Step3Approval: React.FC<Step3ApprovalProps> = ({
             !extractionData.conclusions.maternalNotes?.trim() &&
             !extractionData.conclusions.followUpAdvice?.trim() ? (
               <div className="p-4 rounded-xl bg-slate-50/70 border border-slate-200/80 text-xs text-slate-500 text-center">
-                Không có kết luận chuyên môn hoặc dặn dò điều trị nào được ghi nhận trên phiếu này.
+                {isEn ? "No clinical findings or care instructions were recorded on this document." : "Không có kết luận chuyên môn hoặc dặn dò điều trị nào được ghi nhận trên phiếu này."}
               </div>
             ) : (
               <div className="p-4 bg-slate-50/70 rounded-xl border border-slate-200/80 text-xs text-slate-800 space-y-2 leading-relaxed">
                 {extractionData.conclusions.fetalCondition?.trim() && (
                   <p>
-                    <strong>1. Tình trạng thai:</strong>{' '}
+                    <strong>{isEn ? "1. Fetal status:" : "1. Tình trạng thai:"}</strong>{' '}
                     {extractionData.conclusions.fetalCondition}
                   </p>
                 )}
                 {extractionData.conclusions.maternalNotes?.trim() && (
                   <p>
-                    <strong>2. Lưu ý y mẹ:</strong>{' '}
+                    <strong>{isEn ? "2. Maternal care notes:" : "2. Lưu ý y mẹ:"}</strong>{' '}
                     {extractionData.conclusions.maternalNotes}
                   </p>
                 )}
                 {extractionData.conclusions.followUpAdvice?.trim() && (
                   <p>
-                    <strong>3. Hẹn tái khám:</strong>{' '}
+                    <strong>{isEn ? "3. Follow-up:" : "3. Hẹn tái khám:"}</strong>{' '}
                     {extractionData.conclusions.followUpAdvice}
                   </p>
                 )}
@@ -443,7 +446,7 @@ export const Step3Approval: React.FC<Step3ApprovalProps> = ({
               <div className="flex items-center gap-2">
                 <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
                 <h3 className="text-xs font-bold text-amber-900 uppercase tracking-tight">
-                  LƯU Ý LÂM SÀNG (MỨC CAM)
+                  {isEn ? "CLINICAL ADVISORY (ORANGE)" : "LƯU Ý LÂM SÀNG (MỨC CAM)"}
                 </h3>
               </div>
               <span className="text-[10px] font-black tracking-wider px-2 py-0.5 rounded bg-amber-200 text-amber-900">
@@ -458,7 +461,7 @@ export const Step3Approval: React.FC<Step3ApprovalProps> = ({
             <div className="p-3 bg-amber-100/70 rounded-xl text-xs text-amber-950 space-y-1">
               <div className="font-bold flex items-center gap-1.5">
                 <Stethoscope className="w-3.5 h-3.5 text-amber-800" />
-                <span>Đề xuất đánh giá bổ sung:</span>
+                <span>{isEn ? "Suggested further assessment:" : "Đề xuất đánh giá bổ sung:"}</span>
               </div>
               <p className="leading-relaxed text-[11px]">
                 {extractionData.racaNetAlert.recommendation.replace(
@@ -476,7 +479,7 @@ export const Step3Approval: React.FC<Step3ApprovalProps> = ({
           {/* Card 2: Phân quyền & Chữ ký điện tử duyệt hồ sơ (Matching Image 3) */}
           <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs space-y-4">
             <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wider pb-2 border-b border-slate-100">
-              Phân quyền &amp; Chữ ký điện tử duyệt hồ sơ
+              {isEn ? "Authorization and digital approval" : "Phân quyền & Chữ ký điện tử duyệt hồ sơ"}
             </h3>
 
             {/* Doctor 1 Item */}
@@ -490,7 +493,7 @@ export const Step3Approval: React.FC<Step3ApprovalProps> = ({
                     BS. Lê Minh
                   </div>
                   <div className="text-[10px] text-slate-500 truncate">
-                    Bác sĩ ký duyệt • Đã xác thực sinh trắc học
+                    {isEn ? "Approving doctor • Biometric verification complete" : "Bác sĩ ký duyệt • Đã xác thực sinh trắc học"}
                   </div>
                 </div>
               </div>
@@ -508,7 +511,7 @@ export const Step3Approval: React.FC<Step3ApprovalProps> = ({
                     BS. CKI. Trần Ngọc Thảo Vy
                   </div>
                   <div className="text-[10px] text-slate-500 truncate">
-                    Bác sĩ siêu âm &amp; lập phiếu • Đã ghi nhận
+                    {isEn ? "Ultrasound and reporting doctor • Recorded" : "Bác sĩ siêu âm & lập phiếu • Đã ghi nhận"}
                   </div>
                 </div>
               </div>
@@ -525,7 +528,7 @@ export const Step3Approval: React.FC<Step3ApprovalProps> = ({
                   className="mt-0.5 rounded text-[#275248] focus:ring-[#275248] accent-[#275248]"
                 />
                 <span className="text-[11px] font-medium">
-                  Tôi đã kiểm tra đối chiếu dữ liệu trích xuất với phiếu khám gốc và chịu trách nhiệm chuyên môn.
+                  {isEn ? "I verified the extracted data against the original document and take clinical responsibility." : "Tôi đã kiểm tra đối chiếu dữ liệu trích xuất với phiếu khám gốc và chịu trách nhiệm chuyên môn."}
                 </span>
               </label>
 
@@ -537,7 +540,7 @@ export const Step3Approval: React.FC<Step3ApprovalProps> = ({
                   className="mt-0.5 rounded text-[#275248] focus:ring-[#275248] accent-[#275248]"
                 />
                 <span className="text-[11px] font-medium">
-                  Gửi thông báo và cập nhật dữ liệu vào ứng dụng dành cho mẹ bầu (PreCare Mom App).
+                  {isEn ? "Notify the patient and update the PreCare Mom app." : "Gửi thông báo và cập nhật dữ liệu vào ứng dụng dành cho mẹ bầu (PreCare Mom App)."}
                 </span>
               </label>
             </div>
@@ -552,8 +555,8 @@ export const Step3Approval: React.FC<Step3ApprovalProps> = ({
               <ShieldCheck className="w-4 h-4" />
               <span>
                 {isSaving
-                  ? 'Đang đồng bộ hồ sơ...'
-                  : 'Xác nhận & Đồng bộ vào Hồ sơ bệnh nhân'}
+                  ? (isEn ? "Syncing record…" : "Đang đồng bộ hồ sơ...")
+                  : (isEn ? "Confirm and sync to the patient record" : "Xác nhận & Đồng bộ vào Hồ sơ bệnh nhân")}
               </span>
             </button>
           </div>
@@ -567,7 +570,7 @@ export const Step3Approval: React.FC<Step3ApprovalProps> = ({
           onClick={onBackToStep2}
           className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 transition-colors cursor-pointer"
         >
-          <span>Xem lại đối chiếu OCR</span>
+          <span>{isEn ? "Review the OCR comparison" : "Xem lại đối chiếu OCR"}</span>
         </button>
 
         <button
@@ -578,7 +581,7 @@ export const Step3Approval: React.FC<Step3ApprovalProps> = ({
         >
           <CheckCircle2 className="w-4 h-4" />
           <span>
-            {isSaving ? 'Đang lưu vào hồ sơ...' : 'Xác nhận & Lưu hồ sơ'}
+            {isSaving ? (isEn ? "Saving to the medical record…" : "Đang lưu vào hồ sơ...") : (isEn ? "Confirm and save record" : "Xác nhận & Lưu hồ sơ")}
           </span>
         </button>
       </div>
@@ -592,7 +595,7 @@ export const Step3Approval: React.FC<Step3ApprovalProps> = ({
               <div className="flex items-center gap-2">
                 <FileText className="w-4 h-4 text-[#275248]" />
                 <span className="text-xs font-bold text-slate-800">
-                  Tài liệu gốc: {extractionData.fileName}
+                  {isEn ? "Original document:" : "Tài liệu gốc:"} {extractionData.fileName}
                 </span>
               </div>
               <button

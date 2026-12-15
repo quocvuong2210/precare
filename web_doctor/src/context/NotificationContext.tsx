@@ -18,6 +18,7 @@ import {
   ToastPopup,
   ToastVariant,
 } from '../types/notification.types';
+import { localizeNotificationText } from '../lib/notificationNavigation';
 
 interface NotifyFnOptions {
   title?: string;
@@ -155,8 +156,9 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({
         incoming.slice(0, 3).forEach((item) => {
           const variant: ToastVariant =
             item.type === 'new_analysis' ? 'warning' : 'info';
-          showToast(variant, item.content, {
-            title: item.title,
+          const isEnglish = preferences.language === 'en';
+          showToast(variant, localizeNotificationText(item.content, isEnglish), {
+            title: localizeNotificationText(item.title, isEnglish),
             durationMs: item.type === 'new_analysis' ? 6000 : 4500,
           });
         });

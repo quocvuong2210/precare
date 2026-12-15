@@ -1,3 +1,4 @@
+import { useSettings } from '../../context/SettingsContext';
 import React, { useRef, useState, useEffect } from 'react';
 import {
   UploadCloud,
@@ -17,13 +18,6 @@ import {
 import { UploadFileItem, formatFileSize } from './mockOcrData';
 import { fetchPregnancyProfilesApi } from '../../services/pregnancyProfile.service';
 import { isValidUuid } from '../../services/ingest.service';
-
-const PATIENT_OPTIONS = [
-  { id: 'prof-001', name: 'Nguyễn Thảo Chi', gestationalAge: '32 tuần 4 ngày' },
-  { id: 'prof-002', name: 'Phạm Minh Thư', gestationalAge: '18 tuần 2 ngày' },
-  { id: 'prof-003', name: 'Trần Hồng Nhung', gestationalAge: '36 tuần 1 ngày' },
-  { id: 'prof-004', name: 'Nguyễn Thị Hương', gestationalAge: '32 tuần 4 ngày' },
-];
 
 interface Step1UploadProps {
   files: UploadFileItem[];
@@ -48,10 +42,12 @@ export const Step1Upload: React.FC<Step1UploadProps> = ({
   visitDate,
   onVisitDateChange,
 }) => {
+  const { preferences } = useSettings();
+  const isEn = preferences.language === 'en';
   const todayIso = new Date().toISOString().slice(0, 10);
   const [isDragOver, setIsDragOver] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
-  const [patientOptions, setPatientOptions] = useState(PATIENT_OPTIONS);
+  const [patientOptions, setPatientOptions] = useState<{ id: string; name: string; gestationalAge: string }[]>([]);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Nạp danh sách hồ sơ thai kỳ thật từ API để có UUID thật khi gọi Fast Path
@@ -59,16 +55,16 @@ export const Step1Upload: React.FC<Step1UploadProps> = ({
     let isMounted = true;
     fetchPregnancyProfilesApi({ page: 1, page_size: 50, status: 'active' })
       .then((res) => {
-        if (!isMounted || !res?.items?.length) return;
-        const apiOptions = res.items.map((item) => ({
+        if (!isMounted) return;
+        const apiOptions = (res?.items ?? []).map((item) => ({
           id: item.id,
           name: item.patientName,
-          gestationalAge: item.gestationalAgeDisplay || 'Đang theo dõi',
+          gestationalAge: item.gestationalAgeDisplay || '',
         }));
         setPatientOptions(apiOptions);
       })
       .catch(() => {
-        // Fallback giữ nguyên PATIENT_OPTIONS khi chưa bật backend
+        if (isMounted) setPatientOptions([]);
       });
     return () => {
       isMounted = false;
@@ -83,7 +79,7 @@ export const Step1Upload: React.FC<Step1UploadProps> = ({
     const maxSizeBytes = 20 * 1024 * 1024; // 20MB
 
     if (files.length + incomingFiles.length > maxFiles) {
-      setUploadError(`Bạn chỉ có thể tải lên tối đa ${maxFiles} tệp trong một lần.`);
+      setUploadError(isEn ? `You can upload up to ${maxFiles} files at a time.` : `Bạn chỉ có thể tải lên tối đa ${maxFiles} tệp trong một lần.`);
       return;
     }
 
@@ -93,12 +89,12 @@ export const Step1Upload: React.FC<Step1UploadProps> = ({
       const fileExt = file.name.split('.').pop()?.toLowerCase();
 
       if (!validTypes.includes(file.type) && !['pdf', 'jpg', 'jpeg', 'png'].includes(fileExt || '')) {
-        setUploadError(`Tệp "${file.name}" không hợp lệ. Chỉ chấp nhận định dạng PDF, JPG, PNG.`);
+        setUploadError(isEn ? `File "${file.name}" must be a PDF, JPG, or PNG.` : `Tệp "${file.name}" không hợp lệ. Chỉ chấp nhận định dạng PDF, JPG, PNG.`);
         continue;
       }
 
       if (file.size > maxSizeBytes) {
-        setUploadError(`Tệp "${file.name}" vượt quá dung lượng tối đa cho phép (20 MB).`);
+        setUploadError(isEn ? `File "${file.name}" exceeds the 20 MB limit.` : `Tệp "${file.name}" vượt quá dung lượng tối đa cho phép (20 MB).`);
         continue;
       }
 
@@ -189,20 +185,22 @@ export const Step1Upload: React.FC<Step1UploadProps> = ({
           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold text-slate-700 bg-white border border-slate-200/80 hover:bg-slate-50 transition-colors shadow-2xs cursor-pointer"
         >
           <ChevronLeft className="w-4 h-4 text-slate-500" />
-          <span>Quay lại hàng đợi tiếp nhận &amp; đối chiếu</span>
+          <span>{isEn ? "Back to the review queue" : "Quay lại hàng đợi tiếp nhận & đối chiếu"}</span>
         </button>
       </div>
 
       {/* Main Page Title */}
       <div>
         <h2 className="text-2xl font-black text-slate-900 tracking-tight">
-          Tải phiếu khám
+          {isEn ? "Upload clinical documents" : "Tải phiếu khám"}
         </h2>
         <p className="text-xs text-slate-500 mt-1">
-          Tải lên tài liệu để tự động trích xuất thông tin vào hồ sơ thai kỳ{' '}
+          {isEn
+            ? 'Upload documents to extract information into the pregnancy record'
+            : 'Tải lên tài liệu để tự động trích xuất thông tin vào hồ sơ thai kỳ'}{' '}
           {patientName && (
             <span>
-              của thai phụ <strong className="text-slate-700">{patientName}</strong>
+              {isEn ? 'for' : 'của thai phụ'} <strong className="text-slate-700">{patientName}</strong>
             </span>
           )}.
         </p>
@@ -216,8 +214,8 @@ export const Step1Upload: React.FC<Step1UploadProps> = ({
             1
           </div>
           <div className="min-w-0">
-            <div className="text-xs font-bold text-[#275248]">Chọn &amp; tải tệp</div>
-            <div className="text-[10px] text-slate-500 truncate">Tiếp nhận tài liệu cận lâm sàng</div>
+            <div className="text-xs font-bold text-[#275248]">{isEn ? "Choose and upload files" : "Chọn & tải tệp"}</div>
+            <div className="text-[10px] text-slate-500 truncate">{isEn ? "Receive clinical documents" : "Tiếp nhận tài liệu cận lâm sàng"}</div>
           </div>
         </div>
 
@@ -227,8 +225,8 @@ export const Step1Upload: React.FC<Step1UploadProps> = ({
             2
           </div>
           <div className="min-w-0">
-            <div className="text-xs font-bold text-slate-700">Xử lý &amp; đối chiếu tài liệu</div>
-            <div className="text-[10px] text-slate-400 truncate">Đối chiếu OCR &amp; RACA-Net</div>
+            <div className="text-xs font-bold text-slate-700">{isEn ? "Process and reconcile files" : "Xử lý & đối chiếu tài liệu"}</div>
+            <div className="text-[10px] text-slate-400 truncate">{isEn ? "OCR and RACA-Net review" : "Đối chiếu OCR & RACA-Net"}</div>
           </div>
         </div>
 
@@ -238,8 +236,8 @@ export const Step1Upload: React.FC<Step1UploadProps> = ({
             3
           </div>
           <div className="min-w-0">
-            <div className="text-xs font-bold text-slate-700">Kiểm tra &amp; xác nhận</div>
-            <div className="text-[10px] text-slate-400 truncate">Ký số &amp; đồng bộ bệnh án</div>
+            <div className="text-xs font-bold text-slate-700">{isEn ? "Review and confirm" : "Kiểm tra & xác nhận"}</div>
+            <div className="text-[10px] text-slate-400 truncate">{isEn ? "Sign and sync the medical record" : "Ký số & đồng bộ bệnh án"}</div>
           </div>
         </div>
       </div>
@@ -264,10 +262,10 @@ export const Step1Upload: React.FC<Step1UploadProps> = ({
               </div>
               <div>
                 <label className="text-xs font-bold text-slate-800 block">
-                  Thai phụ gắn hồ sơ phiếu khám
+                  {isEn ? "Patient for this document" : "Thai phụ gắn hồ sơ phiếu khám"}
                 </label>
                 <div className="text-[10px] text-slate-500">
-                  AI sẽ tự động kiểm tra tên bệnh nhân trên phiếu khớp với hồ sơ được chọn
+                  {isEn ? "AI checks the document name against the selected patient record" : "AI sẽ tự động kiểm tra tên bệnh nhân trên phiếu khớp với hồ sơ được chọn"}
                 </div>
               </div>
             </div>
@@ -275,7 +273,7 @@ export const Step1Upload: React.FC<Step1UploadProps> = ({
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
               <div className="min-w-[220px]">
                 <select
-                  aria-label="Chọn thai phụ gắn hồ sơ"
+                  aria-label={isEn ? "Select a patient" : "Chọn thai phụ gắn hồ sơ"}
                   value={selectedPatientId || ''}
                   onChange={(e) => {
                     const selId = e.target.value;
@@ -290,10 +288,10 @@ export const Step1Upload: React.FC<Step1UploadProps> = ({
                       : 'border-slate-200 text-slate-800'
                   }`}
                 >
-                  <option value="">-- Chọn thai phụ cần tiếp nhận phiếu --</option>
+                  <option value="">{isEn ? "-- Select a patient for this document --" : "-- Chọn thai phụ cần tiếp nhận phiếu --"}</option>
                   {patientOptions.map((p) => (
                     <option key={p.id} value={p.id}>
-                      {p.name} ({p.gestationalAge})
+                      {p.name} ({isEn ? p.gestationalAge.replace(/(\d+) tuần (\d+) ngày/, '$1w $2d') : p.gestationalAge})
                     </option>
                   ))}
                 </select>
@@ -301,11 +299,11 @@ export const Step1Upload: React.FC<Step1UploadProps> = ({
 
               <div className="flex items-center gap-1.5">
                 <label className="text-[11px] font-semibold text-slate-600 whitespace-nowrap">
-                  Ngày khám:
+                  {isEn ? "Visit date:" : "Ngày khám:"}
                 </label>
                 <input
                   type="date"
-                  aria-label="Ngày khám thực hiện"
+                  aria-label={isEn ? "Visit date" : "Ngày khám thực hiện"}
                   max={todayIso}
                   value={visitDate || todayIso}
                   onChange={(e) => onVisitDateChange?.(e.target.value)}
@@ -340,10 +338,10 @@ export const Step1Upload: React.FC<Step1UploadProps> = ({
             </div>
 
             <h3 className="text-base font-bold text-slate-800">
-              Kéo thả phiếu khám vào đây
+              {isEn ? "Drop clinical documents here" : "Kéo thả phiếu khám vào đây"}
             </h3>
             <p className="text-xs text-slate-500 mt-1">
-              Chọn nhiều tệp PDF hoặc ảnh JPG, PNG cùng lúc
+              {isEn ? "Select multiple PDFs or JPG or PNG images" : "Chọn nhiều tệp PDF hoặc ảnh JPG, PNG cùng lúc"}
             </p>
 
             <button
@@ -352,11 +350,11 @@ export const Step1Upload: React.FC<Step1UploadProps> = ({
               className="mt-4 inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-[#275248] hover:bg-[#1f423a] text-white text-xs font-semibold shadow-sm transition-all cursor-pointer"
             >
               <FileUp className="w-4 h-4" />
-              <span>+ Chọn tệp từ máy tính</span>
+              <span>{isEn ? "+ Choose files" : "+ Chọn tệp từ máy tính"}</span>
             </button>
 
             <div className="text-[11px] text-slate-400 mt-3 font-medium">
-              Tối đa 10 tệp/lần • Dung lượng tối đa 20 MB/tệp
+              {isEn ? "Up to 10 files per upload • 20 MB per file" : "Tối đa 10 tệp/lần • Dung lượng tối đa 20 MB/tệp"}
             </div>
           </div>
 
@@ -370,15 +368,15 @@ export const Step1Upload: React.FC<Step1UploadProps> = ({
                 </div>
                 <div>
                   <div className="text-xs font-bold text-slate-700">
-                    Chưa có phiếu khám nào được chọn
+                    {isEn ? "No documents selected" : "Chưa có phiếu khám nào được chọn"}
                   </div>
                   <div className="text-[11px] text-slate-400 mt-0.5">
-                    Danh sách tệp và tiến trình tải lên sẽ hiển thị tại đây.
+                    {isEn ? "Selected files and upload progress will appear here." : "Danh sách tệp và tiến trình tải lên sẽ hiển thị tại đây."}
                   </div>
                 </div>
                 <div className="pt-2 text-[10px] text-slate-400 border-t border-slate-100 flex flex-wrap justify-between items-center gap-2">
-                  <span>Hỗ trợ phiếu khám, kết quả xét nghiệm và ảnh siêu âm.</span>
-                  <span>Định dạng: PDF, JPEG, PNG</span>
+                  <span>{isEn ? "Supports visit records, lab results, and ultrasound images." : "Hỗ trợ phiếu khám, kết quả xét nghiệm và ảnh siêu âm."}</span>
+                  <span>{isEn ? "Formats: PDF, JPEG, PNG" : "Định dạng: PDF, JPEG, PNG"}</span>
                 </div>
               </div>
             ) : (
@@ -386,14 +384,14 @@ export const Step1Upload: React.FC<Step1UploadProps> = ({
               <div className="space-y-3">
                 <div className="flex items-center justify-between pb-2 border-b border-slate-100 text-xs">
                   <span className="font-bold text-slate-800">
-                    Tệp đã chọn ({files.length} tệp)
+                    {isEn ? `Selected files (${files.length})` : `Tệp đã chọn (${files.length} tệp)`}
                   </span>
                   <button
                     type="button"
                     onClick={() => onFilesChange([])}
                     className="text-[11px] font-semibold text-rose-600 hover:underline cursor-pointer"
                   >
-                    Xóa tất cả
+                    {isEn ? "Remove all" : "Xóa tất cả"}
                   </button>
                 </div>
 
@@ -425,7 +423,7 @@ export const Step1Upload: React.FC<Step1UploadProps> = ({
                                 {file.name}
                               </div>
                               <div className="text-[10px] text-slate-400">
-                                {file.sizeFormatted} • {isPdf ? 'Tài liệu PDF' : 'Ảnh Scan'}
+                                {file.sizeFormatted} • {isPdf ? (isEn ? 'PDF document' : 'Tài liệu PDF') : (isEn ? 'Scanned image' : 'Ảnh Scan')}
                               </div>
                             </div>
                           </div>
@@ -434,7 +432,7 @@ export const Step1Upload: React.FC<Step1UploadProps> = ({
                             {file.status === 'completed' ? (
                               <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200/60">
                                 <CheckCircle2 className="w-3 h-3 text-emerald-600" />
-                                Đã tải xong
+                                {isEn ? "Upload complete" : "Đã tải xong"}
                               </span>
                             ) : (
                               <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-teal-800 bg-teal-50 px-2 py-0.5 rounded-md">
@@ -447,7 +445,7 @@ export const Step1Upload: React.FC<Step1UploadProps> = ({
                               type="button"
                               onClick={() => handleRemoveFile(file.id)}
                               className="p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
-                              title="Xóa tệp"
+                              title={isEn ? "Remove file" : "Xóa tệp"}
                             >
                               <Trash2 className="w-4 h-4" />
                             </button>
@@ -479,7 +477,7 @@ export const Step1Upload: React.FC<Step1UploadProps> = ({
           {/* Card 1: Để trích xuất chính xác hơn */}
           <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs space-y-4">
             <h3 className="text-xs font-bold text-slate-800 uppercase tracking-wider">
-              Để trích xuất chính xác hơn
+              {isEn ? "Tips for better extraction" : "Để trích xuất chính xác hơn"}
             </h3>
 
             <div className="space-y-3.5">
@@ -490,10 +488,10 @@ export const Step1Upload: React.FC<Step1UploadProps> = ({
                 </div>
                 <div>
                   <div className="text-xs font-bold text-slate-800">
-                    Chụp rõ toàn bộ phiếu khám
+                    {isEn ? "Capture the full document" : "Chụp rõ toàn bộ phiếu khám"}
                   </div>
                   <div className="text-[11px] text-slate-500 leading-relaxed mt-0.5">
-                    Giữ ảnh thẳng, đủ sáng, không bị lóa hoặc bóng mờ.
+                    {isEn ? "Keep the image straight and well lit. Avoid glare and shadows." : "Giữ ảnh thẳng, đủ sáng, không bị lóa hoặc bóng mờ."}
                   </div>
                 </div>
               </div>
@@ -505,10 +503,10 @@ export const Step1Upload: React.FC<Step1UploadProps> = ({
                 </div>
                 <div>
                   <div className="text-xs font-bold text-slate-800">
-                    Giữ nguyên nội dung gốc
+                    {isEn ? "Keep all original content" : "Giữ nguyên nội dung gốc"}
                   </div>
                   <div className="text-[11px] text-slate-500 leading-relaxed mt-0.5">
-                    Không cắt mất tên, ngày khám, chữ ký và các chỉ số sinh hóa.
+                    {isEn ? "Keep names, visit dates, signatures, and lab values in the image." : "Không cắt mất tên, ngày khám, chữ ký và các chỉ số sinh hóa."}
                   </div>
                 </div>
               </div>
@@ -520,10 +518,10 @@ export const Step1Upload: React.FC<Step1UploadProps> = ({
                 </div>
                 <div>
                   <div className="text-xs font-bold text-slate-800">
-                    Kiểm tra trước khi lưu
+                    {isEn ? "Review before saving" : "Kiểm tra trước khi lưu"}
                   </div>
                   <div className="text-[11px] text-slate-500 leading-relaxed mt-0.5">
-                    Dữ liệu trích xuất cần bác sĩ đối chiếu và xác nhận tính chuẩn xác.
+                    {isEn ? "A doctor must verify the extracted data against the original." : "Dữ liệu trích xuất cần bác sĩ đối chiếu và xác nhận tính chuẩn xác."}
                   </div>
                 </div>
               </div>
@@ -535,14 +533,14 @@ export const Step1Upload: React.FC<Step1UploadProps> = ({
             <div className="flex items-center gap-2 text-slate-800">
               <ShieldCheck className="w-4 h-4 text-emerald-700" />
               <h3 className="text-xs font-bold text-slate-800 uppercase tracking-wider">
-                Bảo mật hồ sơ y tế
+                {isEn ? "Medical record privacy" : "Bảo mật hồ sơ y tế"}
               </h3>
             </div>
             <p className="text-[11px] text-slate-500 leading-relaxed">
-              Tệp được gắn trực tiếp với hồ sơ đang mở. Vui lòng kiểm tra đúng người bệnh trước khi tải lên.
+              {isEn ? "Files go directly to the open record. Check the patient before uploading." : "Tệp được gắn trực tiếp với hồ sơ đang mở. Vui lòng kiểm tra đúng người bệnh trước khi tải lên."}
             </p>
             <p className="text-[11px] text-slate-500 leading-relaxed border-t border-slate-100 pt-2 font-medium">
-              Chỉ lưu dữ liệu sau khi bạn kiểm tra và xác nhận kết quả trích xuất ở bước cuối cùng.
+              {isEn ? "Save the data after reviewing and confirming it in the final step." : "Chỉ lưu dữ liệu sau khi bạn kiểm tra và xác nhận kết quả trích xuất ở bước cuối cùng."}
             </p>
           </div>
         </div>
@@ -553,15 +551,15 @@ export const Step1Upload: React.FC<Step1UploadProps> = ({
         <div className="text-xs text-slate-500">
           {!selectedPatientId ? (
             <span className="text-amber-700 font-medium">
-              Vui lòng chọn thai phụ gắn hồ sơ trước khi trích xuất.
+              {isEn ? "Select a patient before starting extraction." : "Vui lòng chọn thai phụ gắn hồ sơ trước khi trích xuất."}
             </span>
           ) : files.length === 0 ? (
-            <span>Chọn ít nhất một tệp để bắt đầu trích xuất.</span>
+            <span>{isEn ? "Select at least one file to start extraction." : "Chọn ít nhất một tệp để bắt đầu trích xuất."}</span>
           ) : isUploadingAny ? (
-            <span>Đang hoàn tất tải lên tệp...</span>
+            <span>{isEn ? "Finishing upload…" : "Đang hoàn tất tải lên tệp..."}</span>
           ) : (
             <span className="text-emerald-700 font-semibold">
-              Đã sẵn sàng trích xuất {files.length} tệp cận lâm sàng.
+              {isEn ? `${files.length} files ready for extraction.` : `Đã sẵn sàng trích xuất ${files.length} tệp cận lâm sàng.`}
             </span>
           )}
         </div>
@@ -572,7 +570,7 @@ export const Step1Upload: React.FC<Step1UploadProps> = ({
           disabled={!selectedPatientId || !allCompleted || files.length === 0}
           className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl text-xs font-bold text-white bg-[#275248] hover:bg-[#1f423a] disabled:opacity-40 disabled:cursor-not-allowed shadow-sm transition-all cursor-pointer"
         >
-          <span>Bắt đầu trích xuất (OCR)</span>
+          <span>{isEn ? "Start extraction (OCR)" : "Bắt đầu trích xuất (OCR)"}</span>
           <ArrowRight className="w-4 h-4" />
         </button>
       </div>

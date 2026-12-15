@@ -18,6 +18,45 @@ export interface NotificationTarget {
 
 const UUID_REGEX = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
 
+export function localizeNotificationText(
+  value: string,
+  isEnglish: boolean
+): string {
+  if (!isEnglish) return value;
+
+  const translations: Record<string, string> = {
+    'Tin nhắn tư vấn mới': 'New consultation message',
+    'Thai phụ vừa gửi một tin nhắn tư vấn mới.':
+      'A patient sent a new consultation message.',
+    'Ca tư vấn mới đang chờ': 'New consultation waiting',
+    'Có tin nhắn tư vấn mới trong hàng đợi chung.':
+      'A new consultation message is waiting in the shared queue.',
+    'Hồ sơ thai kỳ mới': 'New pregnancy record',
+    'Một hồ sơ thai kỳ mới đã được thêm vào danh sách bạn phụ trách.':
+      'A new pregnancy record was added to your assigned patients.',
+    'Cập nhật hồ sơ thai kỳ': 'Pregnancy record updated',
+    'Yêu cầu xóa hồ sơ mới': 'New record deletion request',
+    'Có yêu cầu xóa hồ sơ trong danh sách bạn phụ trách đang chờ thẩm định.':
+      'A record deletion request for one of your assigned patients is awaiting review.',
+  };
+  const exact = translations[value];
+  if (exact) return exact;
+
+  if (/^(Đã khởi tạo hồ sơ thai kỳ|Đã cập nhật thông tin hồ sơ thai kỳ)\b/i.test(value)) {
+    return value.startsWith('Đã khởi tạo')
+      ? 'A pregnancy record was created.'
+      : 'A pregnancy record was updated.';
+  }
+  if (value.startsWith('Cảnh báo lâm sàng mức ')) {
+    return value.replace('Cảnh báo lâm sàng mức ', 'Clinical alert: ');
+  }
+  if (value.startsWith('Phân tích tầng L5 phát hiện cảnh báo mức ')) {
+    return 'An L5 analysis raised a clinical alert for one of your assigned patients.';
+  }
+
+  return value;
+}
+
 export function resolveNotificationTarget(
   item: NotificationItem
 ): NotificationTarget {

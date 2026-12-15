@@ -13,18 +13,19 @@ import {
   consultationApi,
 } from '../services/consultation.service';
 import type {
+  ConsultationMessageResponse,
   WsClientEvent,
   WsSendMessagePayload,
   WsServerEvent,
 } from '../types/consultation.types';
+import { useSettings } from './SettingsContext';
 
 type WsEventListener = (event: WsServerEvent) => void;
 
 interface ConsultationToast {
   id: string;
   threadId: string;
-  title: string;
-  body: string;
+  message?: ConsultationMessageResponse;
   variant: 'message' | 'queue';
 }
 
@@ -82,6 +83,8 @@ function getDoctorAuthState(): { authenticated: boolean; token: string | null } 
 export const ConsultationSocketProvider: React.FC<{
   children: React.ReactNode;
 }> = ({ children }) => {
+  const { preferences } = useSettings();
+  const isEn = preferences.language === 'en';
   const [authVersion, setAuthVersion] = useState<number>(0);
   const [isConnected, setIsConnected] = useState<boolean>(false);
   const [unreadTotal, setUnreadTotal] = useState<number>(0);
@@ -315,37 +318,19 @@ export const ConsultationSocketProvider: React.FC<{
               setUnreadTotal((prev) => prev + 1);
               scheduleRefreshCounts();
 
-              const senderLabel = message.sender_name || 'Thai phụ';
-              const preview =
-                message.message_type === 'image'
-                  ? 'Đã gửi một hình ảnh'
-                  : message.message_type === 'biometric_snapshot'
-                    ? 'Đã gửi chỉ số siêu âm mới'
-                    : message.content || 'Tin nhắn mới';
-
               pushToast({
                 threadId: thread_id,
-                title: `Tin nhắn mới từ ${senderLabel}`,
-                body: preview,
+                message,
                 variant: 'message',
               });
             }
             break;
           }
           case 'queue_alert': {
-            const { thread, message } = parsed.payload;
+            const { thread } = parsed.payload;
             scheduleRefreshCounts();
-            const patientLabel = thread.patient_name || 'Thai phụ';
-            const body =
-              message?.content ||
-              thread.last_message_preview ||
-              thread.subject ||
-              'Có ca tư vấn mới trong hàng đợi chung';
-
             pushToast({
               threadId: thread.id,
-              title: `Hàng đợi tư vấn: ${patientLabel}`,
-              body,
               variant: 'queue',
             });
             break;
@@ -368,8 +353,6 @@ export const ConsultationSocketProvider: React.FC<{
             scheduleRefreshCounts();
             pushToast({
               threadId: parsed.payload.thread_id,
-              title: parsed.payload.title || 'Tin nhắn tư vấn mới',
-              body: parsed.payload.content,
               variant: 'message',
             });
             break;
@@ -470,11 +453,24 @@ export const ConsultationSocketProvider: React.FC<{
       {toasts.length > 0 && (
         <div
           aria-live="polite"
-          aria-label="Thông báo tư vấn trực tuyến"
+          aria-label={isEn ? 'Consultation notifications' : 'Thông báo tư vấn trực tuyến'}
           className="fixed bottom-5 right-5 z-[100] flex flex-col gap-3 w-full max-w-sm pointer-events-none px-4 sm:px-0"
         >
           {toasts.map((toast) => {
             const isQueue = toast.variant === 'queue';
+            const sender = toast.message?.sender_name;
+            const title = isQueue
+              ? (isEn ? 'Shared consultation queue' : 'Hàng đợi tư vấn')
+              : sender
+                ? (isEn ? `New message from ${sender}` : `Tin nhắn mới từ ${sender}`)
+                : (isEn ? 'New consultation message' : 'Tin nhắn tư vấn mới');
+            const body = isQueue
+              ? (isEn ? 'A consultation is waiting in the shared queue.' : 'Có ca tư vấn mới trong hàng đợi chung.')
+              : toast.message?.message_type === 'image'
+                ? (isEn ? 'Sent an image' : 'Đã gửi một hình ảnh')
+                : toast.message?.message_type === 'biometric_snapshot'
+                  ? (isEn ? 'Sent ultrasound measurements' : 'Đã gửi chỉ số siêu âm mới')
+                  : toast.message?.content || (isEn ? 'A patient sent you a message.' : 'Thai phụ vừa gửi tin nhắn.');
             return (
               <div
                 key={toast.id}
@@ -501,24 +497,24 @@ export const ConsultationSocketProvider: React.FC<{
                   </div>
                   <div className="flex-1 min-w-0">
                     <p className="text-sm font-bold text-slate-800 leading-snug truncate">
-                      {toast.title}
+                      {title}
                     </p>
                     <p className="text-xs text-slate-600 mt-1 line-clamp-2 break-words">
-                      {toast.body}
+                      {body}
                     </p>
                     <button
                       type="button"
                       onClick={() => navigateToThread(toast.threadId, toast.id)}
                       className="mt-2.5 inline-flex items-center gap-1.5 text-xs font-semibold text-[#4D7D74] hover:text-[#3a6159] cursor-pointer"
                     >
-                      <span>Xem ngay</span>
+                      <span>{isEn ? 'View now' : 'Xem ngay'}</span>
                       <ArrowRight className="w-3.5 h-3.5" />
                     </button>
                   </div>
                   <button
                     type="button"
                     onClick={() => dismissToast(toast.id)}
-                    aria-label="Đóng thông báo tư vấn"
+                    aria-label={isEn ? 'Dismiss consultation notification' : 'Đóng thông báo tư vấn'}
                     className="text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg p-1 transition-colors cursor-pointer shrink-0"
                   >
                     <X className="w-4 h-4" />

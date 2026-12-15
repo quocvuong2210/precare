@@ -1,5 +1,6 @@
 import React from 'react';
 import { Activity, AlertTriangle, Calendar } from 'lucide-react';
+import { useSettings } from '../context/SettingsContext';
 import type { BiometricSnapshot } from '../types/consultation.types';
 
 interface BiometricSnapshotCardProps {
@@ -14,12 +15,12 @@ export function formatGaDays(gaDays: number): string {
   return `${weeks}w ${days}d`;
 }
 
-function formatRecordedDate(isoDate: string): string {
+function formatRecordedDate(isoDate: string, locale: string): string {
   const parsed = new Date(isoDate);
   if (Number.isNaN(parsed.getTime())) {
     return isoDate;
   }
-  return parsed.toLocaleDateString('vi-VN', {
+  return parsed.toLocaleDateString(locale, {
     day: '2-digit',
     month: '2-digit',
     year: 'numeric',
@@ -30,6 +31,8 @@ export const BiometricSnapshotCard: React.FC<BiometricSnapshotCardProps> = ({
   snapshot,
   isOwn = false,
 }) => {
+  const { preferences } = useSettings();
+  const isEn = preferences.language === 'en';
   const hasAnomalies = snapshot.anomaly_flags.length > 0;
 
   const metrics: Array<{ label: string; value: string | null; unit: string }> = [
@@ -88,11 +91,11 @@ export const BiometricSnapshotCard: React.FC<BiometricSnapshotCardProps> = ({
           </div>
           <div>
             <div className="text-xs font-bold text-slate-800">
-              Chỉ số sinh trắc thai nhi
+              {isEn ? 'Fetal biometry' : 'Chỉ số sinh trắc thai nhi'}
             </div>
             <div className="flex items-center gap-1 text-[11px] text-slate-500">
               <Calendar className="w-3 h-3" />
-              <span>{formatRecordedDate(snapshot.recorded_at)}</span>
+              <span>{formatRecordedDate(snapshot.recorded_at, isEn ? 'en-US' : 'vi-VN')}</span>
             </div>
           </div>
         </div>
@@ -129,7 +132,7 @@ export const BiometricSnapshotCard: React.FC<BiometricSnapshotCardProps> = ({
         <div className="mt-2.5 rounded-xl border border-rose-200 bg-rose-100/80 px-2.5 py-2">
           <div className="flex items-center gap-1.5 text-[11px] font-bold text-rose-700 mb-1">
             <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-            <span>Cờ cảnh báo lâm sàng</span>
+            <span>{isEn ? 'Clinical alerts' : 'Cờ cảnh báo lâm sàng'}</span>
           </div>
           <div className="flex flex-wrap gap-1">
             {snapshot.anomaly_flags.map((flag) => (
