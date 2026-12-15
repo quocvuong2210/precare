@@ -319,18 +319,19 @@ export function mapFileDetailToExtractionData(
         : base.ocrConfidence;
 
   // Format tuổi thai (nếu backend trả về tổng số ngày)
-  let gaFormatted = '';
-  if (typeof fields.gestational_age_days === 'number') {
-    const w = Math.floor(fields.gestational_age_days / 7);
-    const d = fields.gestational_age_days % 7;
-    gaFormatted = `${w} tuần ${d} ngày`;
-  }
   const gaDays =
     typeof fields.gestational_age_days === 'number' &&
     Number.isFinite(fields.gestational_age_days) &&
     fields.gestational_age_days > 0
       ? Math.round(fields.gestational_age_days)
-      : parseGestationalAgeDays(gaFormatted);
+      : null;
+  let gaFormatted = '';
+  if (gaDays !== null) {
+    const w = Math.floor(gaDays / 7);
+    const d = gaDays % 7;
+    gaFormatted = `${w} tuần ${d} ngày`;
+  }
+  const resolvedGaDays = gaDays ?? parseGestationalAgeDays(gaFormatted);
 
   // Cập nhật các chỉ số sinh trắc học từ kết quả trích xuất thật (không điền số giả nếu phiếu không có)
   const updatedBiometrics = base.biometrics.map((metric) => {
@@ -372,7 +373,7 @@ export function mapFileDetailToExtractionData(
     if (isNonLms) {
       const nonLmsEval = evaluateNonLmsMetric(
         metric.code as NonLmsMetricCode,
-        gaDays,
+        resolvedGaDays,
         nextVal ?? 0,
       );
       return {
@@ -386,7 +387,7 @@ export function mapFileDetailToExtractionData(
           nextVal !== null
             ? nonLmsEval.badge !== '--'
               ? nonLmsEval.badge
-              : 'Bình thường'
+              : 'Chờ đánh giá'
             : 'Chưa có trên phiếu',
       };
     }
@@ -395,7 +396,7 @@ export function mapFileDetailToExtractionData(
       ...metric,
       value: nextVal ?? 0,
       confidence: nextConf,
-      standardRange: gaDays ? 'Đang tính...' : 'Cần tuổi thai',
+      standardRange: resolvedGaDays ? 'Đang tính...' : 'Cần tuổi thai',
       percentile: '--',
       assessment: nextVal !== null ? 'Chờ đánh giá' : 'Chưa có trên phiếu',
     };
