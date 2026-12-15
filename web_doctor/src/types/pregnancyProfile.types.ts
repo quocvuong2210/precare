@@ -133,4 +133,25 @@ export interface CalculateGestationalAgeResponseData {
 
 import type { ApiResponse } from './auth.types';
 
+export interface UnassignedProfileLookupBackend {
+  profile_id: string;
+  patient: PatientSummary;
+  edd: string;
+  current_gestational_age: GestationalAgeDetail;
+  created_at: string;
+}
+
+export interface UnassignedProfileLookupItem {
+  profileId: string;
+  patientId: string;
+  patientName: string;
+  phoneNumber: string;
+  email: string;
+  edd: string;
+  displayEdd: string;
+  gestationalAgeDisplay: string;
+  gestationalAgeFormatted: string;
+  createdAt: string;
+}
+
 export type { ApiResponse };

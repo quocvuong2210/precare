@@ -43,8 +43,10 @@ import {
   getUniquePatientsFromRecords,
   fetchEligiblePatientsApi,
   EligiblePatient,
+  lookupUnassignedProfileApi,
+  claimPregnancyProfileApi,
 } from '../services/pregnancyProfile.service';
-import { CalculationMethod } from '../types';
+import { CalculationMethod, UnassignedProfileLookupItem } from '../types/pregnancyProfile.types';
 import { DataTable, DataTableColumn } from '../components/ui/DataTable';
 import {
   calculatePregnancyDates,
@@ -107,6 +109,86 @@ export const PregnancyProfile: React.FC<PregnancyProfileProps> = ({ onSelectPati
 
   // 6. Create Modal State & Validation State
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
+
+  // 6b. Claim Unassigned Profile Modal State
+  const [isClaimModalOpen, setIsClaimModalOpen] = useState(false);
+  const [claimContactInput, setClaimContactInput] = useState('');
+  const [claimLookupResult, setClaimLookupResult] = useState<UnassignedProfileLookupItem | null>(null);
+  const [claimLookupError, setClaimLookupError] = useState<string | null>(null);
+  const [isClaimSearching, setIsClaimSearching] = useState(false);
+  const [isClaimSubmitting, setIsClaimSubmitting] = useState(false);
+
+  const handleOpenClaimModal = () => {
+    setClaimContactInput('');
+    setClaimLookupResult(null);
+    setClaimLookupError(null);
+    setIsClaimModalOpen(true);
+  };
+
+  const extractApiErrorMessage = (err: unknown, fallback: string): string => {
+    if (isAxiosError<ProfileUpdateErrorBody>(err)) {
+      const detail = err.response?.data?.detail;
+      if (typeof detail === 'string') return detail;
+      if (detail && !Array.isArray(detail) && typeof detail === 'object' && detail.message) {
+        return detail.message;
+      }
+      if (err.response?.data?.message) return err.response.data.message;
+    }
+    if (err instanceof Error && err.message) return err.message;
+    return fallback;
+  };
+
+  const handleLookupUnassignedProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = claimContactInput.trim();
+    if (!trimmed) {
+      setClaimLookupError(
+        isEn ? 'Please enter the exact phone number or email.' : 'Vui lòng nhập số điện thoại hoặc email chính xác của thai phụ.'
+      );
+      return;
+    }
+    setIsClaimSearching(true);
+    setClaimLookupError(null);
+    setClaimLookupResult(null);
+    try {
+      const found = await lookupUnassignedProfileApi(trimmed);
+      setClaimLookupResult(found);
+    } catch (err) {
+      setClaimLookupError(
+        extractApiErrorMessage(
+          err,
+          isEn ? 'No unassigned active profile found for this contact.' : 'Không tìm thấy hồ sơ thai kỳ chưa phân công khớp với thông tin này.'
+        )
+      );
+    } finally {
+      setIsClaimSearching(false);
+    }
+  };
+
+  const handleConfirmClaimProfile = async () => {
+    if (!claimLookupResult) return;
+    setIsClaimSubmitting(true);
+    setClaimLookupError(null);
+    try {
+      const claimed = await claimPregnancyProfileApi(claimLookupResult.profileId);
+      setIsClaimModalOpen(false);
+      notify.success(
+        isEn
+          ? `Successfully claimed pregnancy profile for ${claimed.patientName}.`
+          : `Đã tiếp nhận hồ sơ thai kỳ thành công cho ${claimed.patientName}!`
+      );
+      await loadProfiles();
+    } catch (err) {
+      setClaimLookupError(
+        extractApiErrorMessage(
+          err,
+          isEn ? 'Unable to claim this pregnancy profile.' : 'Không thể tiếp nhận hồ sơ thai kỳ này.'
+        )
+      );
+    } finally {
+      setIsClaimSubmitting(false);
+    }
+  };
   const [selectedPatientId, setSelectedPatientId] = useState('');
   const [selectedDoctorId, setSelectedDoctorId] = useState('');
   const [eligiblePatients, setEligiblePatients] = useState<EligiblePatient[]>([]);
@@ -915,14 +997,24 @@ export const PregnancyProfile: React.FC<PregnancyProfileProps> = ({ onSelectPati
               )}
             </div>
 
-            {/* Action Button: "+ Tạo Hồ sơ Thai kỳ" */}
-            <button
-              onClick={handleOpenCreateModal}
-              className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#275248] hover:bg-[#1f423a] text-white rounded-xl text-xs font-semibold shadow-xs transition-all cursor-pointer whitespace-nowrap shrink-0"
-            >
-              <Plus className="w-4 h-4 stroke-[2.5]" />
-              <span>{isEn ? 'Create Pregnancy Profile' : 'Tạo Hồ sơ Thai kỳ'}</span>
-            </button>
+            {/* Action Buttons */}
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={handleOpenClaimModal}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-white hover:bg-slate-50 text-[#275248] border border-[#275248]/30 rounded-xl text-xs font-semibold shadow-xs transition-all cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <UserCheck className="w-4 h-4" />
+                <span>{isEn ? 'Claim Profile' : 'Tiếp nhận hồ sơ'}</span>
+              </button>
+              <button
+                onClick={handleOpenCreateModal}
+                className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#275248] hover:bg-[#1f423a] text-white rounded-xl text-xs font-semibold shadow-xs transition-all cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <Plus className="w-4 h-4 stroke-[2.5]" />
+                <span>{isEn ? 'Create Pregnancy Profile' : 'Tạo Hồ sơ Thai kỳ'}</span>
+              </button>
+            </div>
           </div>
         </div>
 
@@ -1271,6 +1363,124 @@ export const PregnancyProfile: React.FC<PregnancyProfileProps> = ({ onSelectPati
           </div>
         </div>
       </div>
+
+      {/* 2b. MODAL: TIẾP NHẬN HỒ SƠ TỪ MOBILE (TRA CỨU CHÍNH XÁC SĐT/EMAIL) */}
+      {isClaimModalOpen && (
+        <ModalPortal>
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4 overflow-y-auto">
+            <div className="bg-white rounded-2xl shadow-xl w-full max-w-lg overflow-hidden border border-slate-200 my-8 animate-scale-up">
+              <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-8 h-8 rounded-lg bg-[#4D7D74]/15 flex items-center justify-center text-[#275248]">
+                    <UserCheck className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-bold text-slate-900">
+                      {isEn ? 'Claim Unassigned Pregnancy Profile' : 'Tiếp nhận Hồ sơ Thai kỳ'}
+                    </h3>
+                    <p className="text-xs text-slate-500">
+                      {isEn
+                        ? 'Look up a self-registered patient by exact phone or email.'
+                        : 'Tra cứu hồ sơ thai phụ tự đăng ký theo SĐT hoặc Email chính xác.'}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsClaimModalOpen(false)}
+                  className="p-1.5 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="p-6 space-y-4">
+                <form onSubmit={handleLookupUnassignedProfile} className="flex gap-2">
+                  <input
+                    type="text"
+                    value={claimContactInput}
+                    onChange={(e) => setClaimContactInput(e.target.value)}
+                    placeholder={isEn ? 'Enter exact phone or email...' : 'Nhập SĐT hoặc Email chính xác...'}
+                    className="flex-1 px-3.5 py-2.5 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#4D7D74]/25 focus:border-[#275248]"
+                  />
+                  <button
+                    type="submit"
+                    disabled={isClaimSearching}
+                    className="inline-flex items-center gap-1.5 px-4 py-2.5 bg-[#275248] hover:bg-[#1f423a] text-white rounded-xl text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50"
+                  >
+                    {isClaimSearching ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <Search className="w-4 h-4" />
+                    )}
+                    <span>{isEn ? 'Look up' : 'Tra cứu'}</span>
+                  </button>
+                </form>
+
+                {claimLookupError && (
+                  <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl flex items-start gap-2 text-xs text-rose-700">
+                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span>{claimLookupError}</span>
+                  </div>
+                )}
+
+                {claimLookupResult && (
+                  <div className="p-4 bg-emerald-50/60 border border-emerald-200 rounded-xl space-y-2.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-semibold uppercase tracking-wide text-emerald-700">
+                        {isEn ? 'Unassigned Profile Found' : 'Thông tin hồ sơ tìm thấy'}
+                      </span>
+                      <span className="px-2 py-0.5 text-[11px] font-semibold bg-emerald-100 text-emerald-800 rounded-full">
+                        {claimLookupResult.gestationalAgeFormatted || claimLookupResult.gestationalAgeDisplay}
+                      </span>
+                    </div>
+                    <div className="text-sm font-bold text-slate-900">
+                      {claimLookupResult.patientName}
+                    </div>
+                    <div className="grid grid-cols-2 gap-2 text-xs text-slate-600">
+                      <div>
+                        <span className="text-slate-400">{isEn ? 'Phone: ' : 'SĐT: '}</span>
+                        <span className="font-medium text-slate-800">{claimLookupResult.phoneNumber || '—'}</span>
+                      </div>
+                      <div>
+                        <span className="text-slate-400">Email: </span>
+                        <span className="font-medium text-slate-800">{claimLookupResult.email || '—'}</span>
+                      </div>
+                      <div className="col-span-2">
+                        <span className="text-slate-400">{isEn ? 'EDD: ' : 'Ngày dự sinh (EDD): '}</span>
+                        <span className="font-semibold text-slate-800">{claimLookupResult.displayEdd}</span>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div className="px-6 py-4 border-t border-slate-100 bg-slate-50/50 flex items-center justify-end gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setIsClaimModalOpen(false)}
+                  className="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-xl transition-colors cursor-pointer"
+                >
+                  {isEn ? 'Cancel' : 'Hủy'}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleConfirmClaimProfile}
+                  disabled={!claimLookupResult || isClaimSubmitting}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#275248] hover:bg-[#1f423a] text-white rounded-xl text-xs font-semibold transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                >
+                  {isClaimSubmitting ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <CheckCircle2 className="w-4 h-4" />
+                  )}
+                  <span>{isEn ? 'Confirm Claim' : 'Xác nhận tiếp nhận'}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </ModalPortal>
+      )}
 
       {/* 3. MODAL: KHỞI TẠO HỒ SƠ THAI KỲ MỚI (CÓ INLINE FIELD VALIDATION & LOAD ĐỘNG BÁC SĨ/BỆNH NHÂN) */}
       {isCreateModalOpen && (

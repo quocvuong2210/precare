@@ -322,3 +322,17 @@ class EligiblePatientsResponse(BaseModel):
     total: int
     data: List[PatientSummary]
     message: str = "Lấy danh sách thai phụ chưa có hồ sơ thai kỳ thành công"
+
+
+class UnassignedProfileLookupData(BaseModel):
+    profile_id: UUID
+    patient: PatientSummary
+    edd: date
+    current_gestational_age: GestationalAgeDetail
+    created_at: datetime
+
+
+class UnassignedProfileLookupResponse(BaseModel):
+    success: bool = True
+    data: UnassignedProfileLookupData
+    message: str = "Tìm thấy hồ sơ thai kỳ chưa có bác sĩ phụ trách"
